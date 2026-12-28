@@ -1,3 +1,4 @@
+import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -117,4 +118,14 @@ test('nothing starts once it is closed', async (t) => {
   const boundary = await open()
   await boundary.close()
   await assert.rejects(boundary.start(['true'], {}), /closed/)
+})
+
+test('the limits hold after the sandbox package resets itself, as it does on Ctrl+C', async (t) => {
+  const { home, copy, outside, open, run } = pretendHome(t)
+  await open()
+  await SandboxManager.reset()
+  const { stdout } = await run(['sh', '-c', `touch in.txt '${outside}/x'; cat '${home}/secret.txt'; curl -s -m 5 https://example.com`])
+  assert.equal(stdout, '')
+  assert.ok(existsSync(join(copy, 'in.txt')))
+  assert.ok(!existsSync(join(outside, 'x')))
 })

@@ -87,7 +87,6 @@ async function open(policy: Policy & { privateRoots: string[] }): Promise<Bounda
   const running = new Set<ConfinedProcess>()
   let closing: Promise<void> | undefined
   const assertOpen = () => {
-    // Without the limits in place, the sandbox package would run the command unconfined.
     if (closing) throw new Error('This boundary is closed, so nothing can start in it.')
   }
 
