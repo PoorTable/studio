@@ -1,0 +1,13 @@
+{
+  "name": "@studio/agents",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
+    "@studio/boundary": "0.0.0",
+    "zod": "4.6.7"
+  }
+}

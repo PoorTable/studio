@@ -1,8 +1,8 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import { execFile, spawn } from 'node:child_process'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { sep } from 'node:path'
+import { isAbsolute, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { defaultPrivateRoots, toSandboxConfig, type Policy } from './policy.ts'
@@ -63,7 +63,7 @@ export async function openBoundary(requested: Policy): Promise<Boundary> {
   }
 }
 
-async function open(policy: Policy): Promise<Boundary> {
+async function open(policy: Policy & { privateRoots: string[] }): Promise<Boundary> {
   const { workingCopy, agentHome, tempDir } = policy
   const refused = new Map<string, Refusal>()
   const record = (kind: Refusal['kind'], target: string, at: Date) => {
@@ -105,7 +105,7 @@ async function open(policy: Policy): Promise<Boundary> {
         detached: true,
         cwd: workingCopy,
         env: {
-          PATH: process.env.PATH ?? '/usr/bin:/bin',
+          PATH: readablePath(process.env.PATH ?? '/usr/bin:/bin', policy),
           LANG: process.env.LANG ?? 'C.UTF-8',
           HOME: agentHome,
           NODE_USE_ENV_PROXY: '1',
@@ -151,8 +151,7 @@ async function open(policy: Policy): Promise<Boundary> {
 }
 
 /** macOS links `/tmp` and `/var` elsewhere, and the limits apply to where a folder really is. */
-function withRealPaths(policy: Policy): Policy {
-  const real = (path: string) => realpathSync.native(path)
+function withRealPaths(policy: Policy): Policy & { privateRoots: string[] } {
   return {
     ...policy,
     workingCopy: real(policy.workingCopy),
@@ -161,6 +160,22 @@ function withRealPaths(policy: Policy): Policy {
     readable: policy.readable.map(real),
     privateRoots: policy.privateRoots?.map(real) ?? defaultPrivateRoots(homedir(), process.platform),
   }
+}
+
+const real = (path: string) => realpathSync.native(path)
+
+const isInside = (path: string, folders: string[]) => folders.some((f) => path === f || path.startsWith(f + sep))
+
+/**
+ * Drops folders the job can't read from PATH. macOS answers "not permitted" for some of them
+ * instead of "not found", and then the search for a program stops there.
+ */
+function readablePath(path: string, { workingCopy, agentHome, tempDir, readable, privateRoots }: Policy & { privateRoots: string[] }): string {
+  return path.split(':').filter((folder) => {
+    if (!isAbsolute(folder) || !existsSync(folder)) return false
+    const place = real(folder)
+    return !isInside(place, privateRoots) || isInside(place, [workingCopy, agentHome, tempDir, ...readable])
+  }).join(':')
 }
 
 /** Asks a process group to end, then ends it. */
@@ -215,7 +230,7 @@ async function processesIn(folders: string[]): Promise<number[]> {
   for (const line of listing.split('\n')) {
     if (line.startsWith('p')) pid = Number(line.slice(1))
     const folder = line.startsWith('n') ? line.slice(1) : undefined
-    if (folder && pid !== process.pid && folders.some((f) => folder === f || folder.startsWith(f + sep))) found.push(pid)
+    if (folder && pid !== process.pid && isInside(folder, folders)) found.push(pid)
   }
   return found
 }

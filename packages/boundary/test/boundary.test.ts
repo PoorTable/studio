@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -67,6 +67,21 @@ test('sees only named variables', async (t) => {
   assert.match(stdout, /^NAMED=yes$/m)
   assert.match(stdout, new RegExp(`^HOME=${RegExp.escape(agentHome)}$`, 'm'))
   assert.match(stdout, new RegExp(`^TMPDIR=${RegExp.escape(tempDir)}$`, 'm'))
+})
+
+test('programs still start when PATH has private folders on it', async (t) => {
+  const { home, policy, run } = pretendHome(t)
+  const [closed, opened] = [join(home, 'closed', 'bin'), join(home, 'opened', 'bin')]
+  for (const folder of [closed, opened]) mkdirSync(folder, { recursive: true })
+  symlinkSync(join(home, 'closed'), join(home, 'linked')) // looking behind a private link fails with EPERM, which ends the search
+  policy.readable = [join(home, 'opened')]
+  const before = process.env.PATH
+  t.after(() => { process.env.PATH = before })
+  process.env.PATH = [join(home, 'linked', 'bin'), closed, opened, join(home, 'missing'), '', before].join(':')
+  const script = "const { error, stdout } = require('node:child_process').spawnSync('sh', ['-c', 'echo $PATH']); console.log(error ?? String(stdout))"
+  const { stdout } = await run([process.execPath, '-e', script])
+  assert.doesNotMatch(stdout, /Error/)
+  assert.ok(stdout.startsWith(`${opened}:`), stdout)
 })
 
 test('reaches the allowed local port and no other', async (t) => {
