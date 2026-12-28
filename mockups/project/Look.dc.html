@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Look</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Nunito:wght@600;800&family=Outfit:wght@400;600&family=DM+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#b23a10}a:hover{color:#7d2708}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #ff6a3d;outline-offset:2px}
+textarea::placeholder{color:#6d6d67}
+select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2319191b' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}
+select:disabled{opacity:1;color:#62625d}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{text-align:left;vertical-align:top;padding:15px 16px;border-top:1px solid #e7e7e2}
+.t thead th{border-top:0;font-weight:500;color:#62625d}
+</style>
+</helmet>
+<div style="min-height: 900px; box-sizing: border-box; background: #ffffff; color: #19191b; font-family: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif; font-size: 16px; line-height: 1.5; display: flex; flex-wrap: wrap">
+<nav aria-label="Your apps" style="flex: 1 0 69px; box-sizing: border-box; background: #f4f4f1; border-right: 1px solid #e7e7e2; padding: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 12px">
+<a href="Main.dc.html" aria-label="Studio home" style="width: 44px; height: 44px; border-radius: 13px; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="16" height="16" rx="5" fill="#19191b"></rect><rect x="9" y="9" width="16" height="16" rx="5" fill="#ff6a3d"></rect><rect x="9" y="9" width="8" height="8" rx="2.5" fill="#ffffff"></rect></svg></a>
+<a href="Building.dc.html" aria-label="Twosome" title="Twosome" style="width: 44px; height: 44px; border-radius: 13px; background: #ffd84d; box-shadow: 0 0 0 2px #f4f4f1, 0 0 0 4px #19191b; display: flex; align-items: center; justify-content: center"><svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><rect x="1" y="1" width="17" height="17" rx="5" fill="#c8321f"></rect><rect x="12" y="8" width="17" height="17" rx="5" fill="#1d4f9c"></rect></svg></a>
+<a href="Look.dc.html" aria-label="Choir rota" title="Choir rota" style="width: 44px; height: 44px; border-radius: 13px; background: #3f2150; box-shadow: none; display: flex; align-items: center; justify-content: center"><svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true"><path d="M7 20V8M15 17V4M23 20V9" stroke="#ffb59c" stroke-width="2.4" stroke-linecap="round"></path><circle cx="4.8" cy="20" r="3.6" fill="#ffb59c"></circle><circle cx="12.8" cy="17" r="3.6" fill="#ffb59c"></circle><circle cx="20.8" cy="20" r="3.6" fill="#ffb59c"></circle></svg></a>
+<a href="Tests.dc.html" aria-label="Plot diary" title="Plot diary" style="width: 44px; height: 44px; border-radius: 13px; background: #cfe6b4; box-shadow: none; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="11" height="15" rx="3" fill="#2f6b34"></rect><rect x="14" y="1" width="11" height="7" rx="3" fill="#2f6b34"></rect><rect x="14" y="10" width="11" height="15" rx="3" fill="#e2762b"></rect><rect x="1" y="18" width="11" height="7" rx="3" fill="#2f6b34"></rect></svg></a>
+<a href="Main.dc.html" aria-label="New app" style="width: 44px; height: 44px; border-radius: 13px; color: #19191b; display: flex; align-items: center; justify-content: center; background: #e9e9e4"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4v12M4 10h12"></path></svg></a>
+<a href="Models.dc.html" aria-label="Models and settings" style="width: 44px; height: 44px; border-radius: 13px; color: #19191b; display: flex; align-items: center; justify-content: center; background: transparent"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6.6M14.4 6H17M3 14h2.6M10.4 14H17M12 3.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 1 0 0-4.8zM8 11.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 1 0 0-4.8z"></path></svg></a>
+</nav>
+<div style="flex: 9999 1 280px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 10px 18px; border-bottom: 1px solid #e7e7e2">
+<h1 style="margin: 0; font-size: 18px; line-height: 1.3; font-weight: 600">Twosome</h1>
+<div role="navigation" aria-label="Parts of this app" style="display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: #f1f1ed; border-radius: 13px"><a href="Questions.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 clamp(11px, 1.3vw, 16px); border-radius: 10px; font-weight: 500; text-decoration: none; color: #575752; background: transparent; box-shadow: none">Brief</a><a href="Look.dc.html" aria-current="page" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 clamp(11px, 1.3vw, 16px); border-radius: 10px; font-weight: 600; text-decoration: none; color: #19191b; background: #ffffff; box-shadow: 0 1px 3px #19191b26">Look</a><a href="Building.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 clamp(11px, 1.3vw, 16px); border-radius: 10px; font-weight: 500; text-decoration: none; color: #575752; background: transparent; box-shadow: none">Preview</a><a href="Tests.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 clamp(11px, 1.3vw, 16px); border-radius: 10px; font-weight: 500; text-decoration: none; color: #575752; background: transparent; box-shadow: none">Tests</a></div>
+<div style="margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px"><a href="Models.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid #e7e7e2; border-radius: 12px; color: #19191b; text-decoration: none; font-weight: 500">DeepSeek and Claude</a></div>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap">
+<section aria-label="Conversation" style="flex: 1 1 340px; min-width: 0; box-sizing: border-box; background: #fbfbf9; border-right: 1px solid #e7e7e2; padding: 22px 20px 20px; display: flex; flex-direction: column; gap: 16px">
+<span>The brief is approved. Here are three looks on a real page of your app, so what you pick is what gets built.</span>
+<div role="group" aria-label="Looks" style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ choices }}" as="c" hint-placeholder-count="3">
+<button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="padding: 10px; border: 2px solid {{ c.line }}; border-radius: 16px; background: #ffffff; display: flex; align-items: center; gap: 14px; text-align: left; cursor: pointer">
+<span aria-hidden="true" style="flex: none; width: 58px; height: 58px; border-radius: 11px; background: {{ c.bg }}; box-shadow: inset 0 0 0 1px #19191b1f; display: flex; align-items: center; justify-content: center; gap: 4px"><span style="width: 18px; height: 26px; border-radius: {{ c.rr }}; background: {{ c.a }}"></span><span style="width: 18px; height: 26px; border-radius: {{ c.rr }}; background: {{ c.b }}"></span></span>
+<span style="display: flex; flex-direction: column"><strong style="font-size: 17px; font-weight: 600">{{ c.name }}</strong><span style="color: #575752; line-height: 1.35">{{ c.about }}</span></span>
+</button>
+</sc-for>
+</div>
+<dl style="margin: 0; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px 12px"><dt style="color: #62625d">Name</dt><dd style="margin: 0">Twosome</dd><dt style="color: #62625d">Voice</dt><dd style="margin: 0">Warm and short. Never nags.</dd><dt style="color: #62625d">Type</dt><dd style="margin: 0">{{ d.type }}</dd></dl>
+<sc-if value="{{ reply }}" hint-placeholder-val="{{ false }}"><span role="status">{{ reply }}</span></sc-if>
+<div style="margin-top: auto; background: #ffffff; border: 1px solid #d9d9d3; border-radius: 18px; box-shadow: 0 6px 20px #19191b12; padding: 12px; display: flex; flex-direction: column; gap: 6px">
+<label for="say" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Message Studio</label>
+<textarea id="say" rows="2" value="{{ say }}" onChange="{{ setSay }}" placeholder="Softer colors, rounder corners, a new name" style="width: 100%; box-sizing: border-box; padding: 6px 8px; border: 0; background: transparent; font-size: 16px; line-height: 1.45; resize: none"></textarea>
+<div style="display: flex; align-items: center; justify-content: space-between"><button type="button" aria-label="Add files" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 9.4 10 15.9a3.9 3.9 0 0 1-5.5-5.5l6.9-6.9a2.6 2.6 0 0 1 3.7 3.7l-6.9 6.8a1.3 1.3 0 0 1-1.8-1.8l6.3-6.3"></path></svg></button><button type="button" aria-label="Send" onClick="{{ send }}" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: #19191b; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5"></path></svg></button></div>
+</div></section>
+<main style="flex: 999 1 520px; min-width: 0; box-sizing: border-box; background: {{ d.tint }}; padding: clamp(16px, 2.4vw, 30px); display: flex; flex-direction: column; gap: 18px">
+<div style="border-radius: 18px; box-shadow: 0 16px 44px #19191b26"><div style="background: #ffffff; border-radius: 18px 18px 0 0; padding: 12px 16px; display: flex; align-items: center; gap: 12px"><span aria-hidden="true" style="display: flex; gap: 6px"><span style="width: 11px; height: 11px; border-radius: 6px; background: #d9d9d3"></span><span style="width: 11px; height: 11px; border-radius: 6px; background: #d9d9d3"></span><span style="width: 11px; height: 11px; border-radius: 6px; background: #d9d9d3"></span></span><span style="flex: 1; min-width: 0; background: #f1f1ed; border-radius: 9px; padding: 5px 12px; font-size: 14px; color: #575752">localhost:3000</span></div><div style="background: {{ d.paper }}; color: {{ d.ink }}; font-family: {{ d.font }}; border-radius: 0 0 18px 18px; padding: clamp(16px, 3vw, 38px); min-height: 610px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 23px; font-weight: {{ d.bold }}"><svg width="38" height="30" viewBox="0 0 38 30" aria-hidden="true"><rect x="0" y="0" width="22" height="22" rx="{{ d.r }}" fill="{{ d.a }}"></rect><rect x="15" y="8" width="22" height="22" rx="{{ d.r }}" fill="{{ d.b }}"></rect></svg><span>Twosome</span></div>
+<div style="display: flex; gap: 18px"><span style="font-weight: {{ d.bold }}">This week</span><span>Habits</span><span>History</span></div>
+</div>
+<div style="font-size: clamp(28px, 3.4vw, 44px); line-height: 1.05; font-weight: {{ d.bold }}; letter-spacing: {{ d.track }}">Your week, both of you</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: grid; grid-template-columns: minmax(62px, 1.7fr) repeat(7, minmax(0, 1fr)); gap: clamp(3px, 0.5vw, 6px); font-size: 14px; text-align: center"><span></span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+<sc-for list="{{ week }}" as="h" hint-placeholder-count="4">
+<div style="display: grid; grid-template-columns: minmax(62px, 1.7fr) repeat(7, minmax(0, 1fr)); gap: clamp(3px, 0.5vw, 6px); align-items: center"><span style="line-height: 1.2">{{ h.name }}</span><sc-for list="{{ h.days }}" as="x" hint-placeholder-count="7"><span style="height: 40px; display: flex; overflow: hidden; border-radius: {{ d.radius }}; background: {{ d.empty }}"><span style="flex: 1; background: {{ x.l }}"></span><span style="flex: 1; background: {{ x.r }}"></span></span></sc-for></div>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto"><span style="padding: 12px 22px; border-radius: {{ d.radius }}; background: {{ d.a }}; color: {{ d.onA }}; font-size: 17px; font-weight: {{ d.bold }}">Tick for Ana</span><span style="padding: 12px 22px; border-radius: {{ d.radius }}; background: {{ d.b }}; color: {{ d.onB }}; font-size: 17px; font-weight: {{ d.bold }}">Tick for Ben</span></div>
+</div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; color: {{ d.tintInk }}"><span style="flex: 1 1 280px">Every page and later feature follows this look. After you approve, Studio builds without you.</span><a href="Building.dc.html" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; box-sizing: border-box; padding: 0 20px; border: 0; border-radius: 13px; background: #19191b; color: #ffffff; font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer; ">Approve and build</a></div>
+</main>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { i: 0, say: '', reply: '' };
+  }
+  renderVals() {
+    const s = this.state;
+    const dirs = [
+      { name: 'Kitchen wall', about: 'Bright and chunky, like a chart on the fridge', type: 'Nunito, extra bold', font: "'Nunito', 'Trebuchet MS', sans-serif", bold: '800', track: '-0.02em', paper: '#ffd84d', ink: '#2b1608', a: '#c8321f', b: '#1d4f9c', onA: '#ffffff', onB: '#ffffff', empty: '#fff3c2', radius: '12px', r: '6', rr: '6px', tint: '#fff0b8', tintInk: '#2b1608' },
+      { name: 'Night in', about: 'Dim and calm, for ticking off from the sofa', type: 'Outfit, semi bold', font: "'Outfit', 'Century Gothic', sans-serif", bold: '600', track: '-0.01em', paper: '#2a1833', ink: '#fbeff4', a: '#ff9a8b', b: '#9fd8d0', onA: '#2a1833', onB: '#2a1833', empty: '#45304f', radius: '20px', r: '11', rr: '9px', tint: '#e6d9ec', tintInk: '#2a1833' },
+      { name: 'Squared paper', about: 'Plain and precise, like a kept notebook', type: 'DM Mono, medium', font: "'DM Mono', 'Courier New', monospace", bold: '500', track: '-0.04em', paper: '#ffffff', ink: '#11301f', a: '#0c6b43', b: '#e58a00', onA: '#ffffff', onB: '#11301f', empty: '#e6efe9', radius: '0px', r: '0', rr: '0px', tint: '#dcebe2', tintInk: '#11301f' }
+    ];
+    const d = dirs[s.i];
+    const rows = [['Walk after dinner', '11 11 10 11 11 00 00'], ['Read 20 minutes', '10 11 11 01 11 00 00'], ['No phones in bed', '11 01 11 11 10 00 00'], ['Water the plants', '01 00 11 00 11 00 00']];
+    return {
+      d, say: s.say, reply: s.reply,
+      choices: dirs.map((x, n) => ({ name: x.name, about: x.about, bg: x.paper, a: x.a, b: x.b, rr: x.rr, on: n === s.i, line: n === s.i ? '#19191b' : '#e7e7e2', pick: () => this.setState({ i: n, reply: '' }) })),
+      week: rows.map(([name, t]) => ({ name, days: t.split(' ').map((p) => ({ l: p[0] === '1' ? d.a : 'transparent', r: p[1] === '1' ? d.b : 'transparent' })) })),
+      setSay: (e) => this.setState({ say: e.target.value }),
+      send: () => { if (s.say.trim()) this.setState({ say: '', reply: 'Redrawing ' + d.name + ' with your change. You approve it again before building.' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

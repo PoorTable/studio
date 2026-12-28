@@ -1,0 +1,8 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-28T21:00:00Z"},"title":"Studio main screens","launch":{"view":"canvas"},"pages":[],"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1280,"h":900,"title":"Home","expand":"fill","is_interactive":true},
+"Questions.dc.html":{"x":1360,"y":0,"w":1280,"h":960,"title":"Questions and brief","expand":"fill","is_interactive":true},
+"Look.dc.html":{"x":2720,"y":0,"w":1280,"h":900,"title":"Look","expand":"fill","is_interactive":true},
+"Building.dc.html":{"x":0,"y":1120,"w":1280,"h":1000,"title":"Building","expand":"fill","is_interactive":true},
+"Tests.dc.html":{"x":1360,"y":1120,"w":1280,"h":960,"title":"Tests","expand":"fill","is_interactive":true},
+"Models.dc.html":{"x":2720,"y":1120,"w":1280,"h":1000,"title":"Models","expand":"fill","is_interactive":true}
+},"order":["Main.dc.html","Questions.dc.html","Look.dc.html","Building.dc.html","Tests.dc.html","Models.dc.html"],"notes":{},"designSystems":[]}

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Models</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#b23a10}a:hover{color:#7d2708}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #ff6a3d;outline-offset:2px}
+textarea::placeholder{color:#6d6d67}
+select{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2319191b' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}
+select:disabled{opacity:1;color:#62625d}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t th,.t td{text-align:left;vertical-align:top;padding:15px 16px;border-top:1px solid #e7e7e2}
+.t thead th{border-top:0;font-weight:500;color:#62625d}
+</style>
+</helmet>
+<div style="min-height: 1000px; box-sizing: border-box; background: #ffffff; color: #19191b; font-family: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif; font-size: 16px; line-height: 1.5; display: flex; flex-wrap: wrap">
+<nav aria-label="Your apps" style="flex: 1 0 69px; box-sizing: border-box; background: #f4f4f1; border-right: 1px solid #e7e7e2; padding: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 12px">
+<a href="Main.dc.html" aria-label="Studio home" style="width: 44px; height: 44px; border-radius: 13px; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="16" height="16" rx="5" fill="#19191b"></rect><rect x="9" y="9" width="16" height="16" rx="5" fill="#ff6a3d"></rect><rect x="9" y="9" width="8" height="8" rx="2.5" fill="#ffffff"></rect></svg></a>
+<a href="Building.dc.html" aria-label="Twosome" title="Twosome" style="width: 44px; height: 44px; border-radius: 13px; background: #ffd84d; box-shadow: none; display: flex; align-items: center; justify-content: center"><svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><rect x="1" y="1" width="17" height="17" rx="5" fill="#c8321f"></rect><rect x="12" y="8" width="17" height="17" rx="5" fill="#1d4f9c"></rect></svg></a>
+<a href="Look.dc.html" aria-label="Choir rota" title="Choir rota" style="width: 44px; height: 44px; border-radius: 13px; background: #3f2150; box-shadow: none; display: flex; align-items: center; justify-content: center"><svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true"><path d="M7 20V8M15 17V4M23 20V9" stroke="#ffb59c" stroke-width="2.4" stroke-linecap="round"></path><circle cx="4.8" cy="20" r="3.6" fill="#ffb59c"></circle><circle cx="12.8" cy="17" r="3.6" fill="#ffb59c"></circle><circle cx="20.8" cy="20" r="3.6" fill="#ffb59c"></circle></svg></a>
+<a href="Tests.dc.html" aria-label="Plot diary" title="Plot diary" style="width: 44px; height: 44px; border-radius: 13px; background: #cfe6b4; box-shadow: none; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="11" height="15" rx="3" fill="#2f6b34"></rect><rect x="14" y="1" width="11" height="7" rx="3" fill="#2f6b34"></rect><rect x="14" y="10" width="11" height="15" rx="3" fill="#e2762b"></rect><rect x="1" y="18" width="11" height="7" rx="3" fill="#2f6b34"></rect></svg></a>
+<a href="Main.dc.html" aria-label="New app" style="width: 44px; height: 44px; border-radius: 13px; color: #19191b; display: flex; align-items: center; justify-content: center; background: #e9e9e4"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4v12M4 10h12"></path></svg></a>
+<a href="Models.dc.html" aria-label="Models and settings" style="width: 44px; height: 44px; border-radius: 13px; color: #19191b; display: flex; align-items: center; justify-content: center; background: #ffffff"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6.6M14.4 6H17M3 14h2.6M10.4 14H17M12 3.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 1 0 0-4.8zM8 11.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 1 0 0-4.8z"></path></svg></a>
+</nav>
+<main style="flex: 9999 1 280px; min-width: 0; box-sizing: border-box; background: #f1f1ed; padding: clamp(24px, 3.4vw, 44px) clamp(16px, 3.4vw, 44px) 48px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px"><h1 style="margin: 0; font-size: clamp(28px, 3vw, 38px); line-height: 1.1; font-weight: 600; letter-spacing: -0.03em">Models</h1>
+<div style="display: flex; align-items: center; gap: 10px"><label for="which">Settings for</label><select id="which" value="{{ which }}" onChange="{{ setWhich }}" style="height: 46px; padding: 0 38px 0 14px; border: 1px solid #d9d9d3; border-radius: 12px; background-color: #ffffff; font-weight: 600"><option>Twosome</option><option>Choir rota</option><option>Plot diary</option><option>All new apps</option></select></div></div>
+<section style="background: #ffffff; border-radius: 20px; padding: 8px 8px 16px; box-shadow: 0 2px 10px #19191b0d; display: flex; flex-direction: column; gap: 8px">
+<div style="overflow-x: auto">
+<table class="t" style="width: 100%; min-width: 640px">
+<thead><tr><th scope="col" style="width: 18%">Model</th><th scope="col" style="width: 24%">Runs through</th><th scope="col" style="width: 24%">Access</th><th scope="col" style="width: 34%">Good for</th></tr></thead>
+<tbody>
+<tr><th scope="row" style="font-weight: 600">Claude</th><td>Claude Code</td><td>API key found</td><td>Every step</td></tr>
+<tr><th scope="row" style="font-weight: 600">ChatGPT</th><td>Codex</td><td>ChatGPT plan</td><td>Every step</td></tr>
+<tr><th scope="row" style="font-weight: 600">DeepSeek</th><td>OpenCode</td><td>API key found</td><td>Every step, but can't read images</td></tr>
+<tr><th scope="row" style="font-weight: 600">Local model</th><td>OpenCode with Ollama</td><td>None needed</td><td><span style="display: flex; flex-direction: column"><span>Questions, wording, small tasks</span><span style="color: #a83c00; font-weight: 600">Memory setting too low for building</span></span></td></tr>
+<tr><th scope="row" style="font-weight: 600">Gemini</th><td>OpenCode</td><td>Not set up</td><td>Not tested yet</td></tr>
+</tbody>
+</table>
+</div>
+<span style="padding: 4px 16px 0; color: #575752">You sign in to each agent yourself. Studio never asks for or stores your keys.</span>
+</section>
+<div style="display: flex; flex-wrap: wrap; gap: 24px">
+<section style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; background: #ffffff; border-radius: 20px; padding: 24px; box-shadow: 0 2px 10px #19191b0d; display: flex; flex-direction: column; gap: 14px">
+<div><h2 style="margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600">Who does what in {{ which }}</h2><span style="color: #575752">If the first choice fails three times, the second takes over.</span></div>
+<sc-for list="{{ steps }}" as="s" hint-placeholder-count="5">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span style="flex: 1 1 120px; font-weight: 600">{{ s.name }}</span><select aria-label="{{ s.l1 }}" value="{{ s.first }}" onChange="{{ s.set1 }}" disabled="{{ localOnly }}" style="flex: 1 1 150px; min-width: 0; height: 46px; padding: 0 36px 0 14px; border: 1px solid #d9d9d3; border-radius: 12px; background-color: #ffffff; font-weight: 500"><option>Claude</option><option>ChatGPT</option><option>DeepSeek</option><option>Local model</option></select><span style="color: #575752">then</span><select aria-label="{{ s.l2 }}" value="{{ s.next }}" onChange="{{ s.set2 }}" disabled="{{ localOnly }}" style="flex: 1 1 150px; min-width: 0; height: 46px; padding: 0 36px 0 14px; border: 1px solid #d9d9d3; border-radius: 12px; background-color: #ffffff; font-weight: 500"><option>Ask me</option><option>Claude</option><option>ChatGPT</option><option>DeepSeek</option><option>Local model</option></select></div>
+</sc-for>
+</section>
+<section style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; background: #ffffff; border-radius: 20px; padding: 24px; box-shadow: 0 2px 10px #19191b0d; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600">Who sees this app</h2><span style="font-size: 17px">{{ seen }}</span></div>
+<label for="lo" style="display: flex; align-items: flex-start; gap: 12px; min-height: 44px; cursor: pointer"><input id="lo" type="checkbox" checked="{{ localOnly }}" onChange="{{ toggleLocal }}" style="width: 22px; height: 22px; margin: 1px 0 0; accent-color: #19191b; flex: none"><span><strong style="font-weight: 600">Local only.</strong> Never use a cloud model here, even if the local one fails.</span></label>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px"><div style="display: flex; flex-direction: column; gap: 6px"><label for="cost">Stop at, dollars</label><input id="cost" type="number" min="0" value="{{ cost }}" onChange="{{ setCost }}" style="width: 100%; box-sizing: border-box; height: 48px; padding: 0 14px; border: 1px solid #d9d9d3; border-radius: 12px; background: #ffffff; font-size: 17px"></div><div style="display: flex; flex-direction: column; gap: 6px"><label for="hours">Stop at, hours</label><input id="hours" type="number" min="0" value="{{ hours }}" onChange="{{ setHours }}" style="width: 100%; box-sizing: border-box; height: 48px; padding: 0 14px; border: 1px solid #d9d9d3; border-radius: 12px; background: #ffffff; font-size: 17px"></div></div>
+<span style="color: #575752">Finished work is always kept.</span>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { which: 'Twosome', localOnly: false, cost: '20', hours: '6', plan: [['Questions', 'DeepSeek', 'Claude'], ['Brief and look', 'Claude', 'Ask me'], ['Planning', 'Claude', 'Ask me'], ['Writing tests', 'Claude', 'ChatGPT'], ['Building', 'DeepSeek', 'Claude']] };
+  }
+  renderVals() {
+    const s = this.state;
+    const put = (row, col) => (e) => this.setState({ plan: s.plan.map((r, n) => (n === row ? r.map((c, k) => (k === col ? e.target.value : c)) : r)) });
+    const steps = s.plan.map(([name, a, b], n) => ({ name, first: s.localOnly ? 'Local model' : a, next: s.localOnly ? 'Ask me' : b, l1: name + ', first choice', l2: name + ', second choice', set1: put(n, 1), set2: put(n, 2) }));
+    const firm = { Claude: 'Anthropic', ChatGPT: 'OpenAI', DeepSeek: 'DeepSeek' };
+    const used = [...new Set(steps.flatMap((x) => [x.first, x.next]).map((m) => firm[m]).filter(Boolean))];
+    return {
+      steps, which: s.which, setWhich: (e) => this.setState({ which: e.target.value }), localOnly: s.localOnly,
+      seen: used.length ? used.join(', ') : 'Only this computer', toggleLocal: () => this.setState({ localOnly: !s.localOnly }),
+      cost: s.cost, hours: s.hours, setCost: (e) => this.setState({ cost: e.target.value }), setHours: (e) => this.setState({ hours: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>
