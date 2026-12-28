@@ -76,7 +76,7 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
   const finish = (outcome: Outcome, detail: string, refusals: Refusal[] = []): JobResult => ({
     outcome,
     text: hide(heard.text).slice(-TEXT_LIMIT),
-    detail: hide(readable(detail)).slice(-DETAIL_LIMIT),
+    detail: hide(plainText(detail)).slice(-DETAIL_LIMIT),
     refusals: [...refusals, ...refusedRequests.values()].map((refusal) => ({ ...refusal, target: hide(refusal.target) })),
     costUsd: heard.costUsd,
     ms: Math.round(performance.now() - startedAt),
@@ -238,6 +238,6 @@ function endingFor({ code, message, data }: RequestError): Ending {
 }
 
 /** Agents write this text, so drop anything that could move the cursor or recolor a terminal. */
-function readable(text: string): string {
+export function plainText(text: string): string {
   return stripVTControlCharacters(text).replace(/[^\P{Cc}\n\t]/gu, '')
 }

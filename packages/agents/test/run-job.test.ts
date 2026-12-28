@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import type { Outcome } from '../src/index.ts'
 import type { Step } from './fake-agent.ts'
 import { fakeJobs } from './fixture.ts'
+import { ownTempFolder } from './own-temp.ts'
 
-const jobFolders = () => readdirSync(tmpdir()).filter((name) => name.startsWith('studio-job-'))
-const foldersBefore = jobFolders()
-after(() => assert.deepEqual(jobFolders(), foldersBefore, 'a temporary folder was left behind'))
+ownTempFolder()
 
 test('returns what the agent said and did', async (t) => {
   const { copy, job } = fakeJobs(t)

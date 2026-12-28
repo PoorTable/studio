@@ -1,4 +1,5 @@
-// A stand-in for real agents, so tests need no AI account. It follows the steps in FAKE_SCRIPT.
+// A stand-in for real agents, so tests need no AI account. It follows the steps in FAKE_SCRIPT:
+// a list, or an object that picks the list by words in the prompt. FAKE_MODELS names the models it offers.
 import { agent, methods, ndJsonStream, PROTOCOL_VERSION, RequestError, type SessionConfigOption } from '@agentclientprotocol/sdk'
 import { spawnSync } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
@@ -16,13 +17,14 @@ export type Step =
   | { stop: 'max_tokens' | 'refusal' }
   | { noise: string }
 
-const script: Step[] = JSON.parse(process.env.FAKE_SCRIPT ?? '[]')
-let model = 'fake/small'
+const scripts: Step[] | Record<string, Step[]> = JSON.parse(process.env.FAKE_SCRIPT ?? '[]')
+const offered = process.env.FAKE_MODELS?.split(',') ?? ['fake/small', 'fake/large']
+let model = offered[0]!
 const cancelled = Promise.withResolvers<void>()
 
 const configOptions = (): SessionConfigOption[] => [{
   type: 'select', id: 'the-model', name: 'Model', category: 'model', currentValue: model,
-  options: [{ group: 'fake', name: 'Fake', options: ['fake/small', 'fake/large'].map((value) => ({ value, name: value })) }],
+  options: [{ group: 'fake', name: 'Fake', options: offered.map((value) => ({ value, name: value })) }],
 }]
 
 agent({ name: 'fake' })
@@ -33,7 +35,9 @@ agent({ name: 'fake' })
     return { configOptions: configOptions() }
   })
   .onNotification(methods.agent.session.cancel, () => cancelled.resolve())
-  .onRequest(methods.agent.session.prompt, async ({ params: { sessionId }, client }) => {
+  .onRequest(methods.agent.session.prompt, async ({ params: { sessionId, prompt }, client }) => {
+    const asked = prompt.map((block) => (block.type === 'text' ? block.text : '')).join()
+    const script = Array.isArray(scripts) ? scripts : Object.entries(scripts).find(([words]) => asked.includes(words))?.[1] ?? []
     const say = (text: string) => client.notify(methods.client.session.update, {
       sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: text.replace('$MODEL', model) } },
     })
