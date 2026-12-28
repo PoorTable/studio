@@ -167,15 +167,16 @@ const real = (path: string) => realpathSync.native(path)
 const isInside = (path: string, folders: string[]) => folders.some((f) => path === f || path.startsWith(f + sep))
 
 /**
- * Drops folders the job can't read from PATH. macOS answers "not permitted" for some of them
- * instead of "not found", and then the search for a program stops there.
+ * Drops folders the job can't read from PATH, and replaces links with what they lead to.
+ * macOS answers "not permitted" for a link in a private folder instead of "not found",
+ * and then the search for a program stops there.
  */
 function readablePath(path: string, { workingCopy, agentHome, tempDir, readable, privateRoots }: Policy & { privateRoots: string[] }): string {
-  return path.split(':').filter((folder) => {
-    if (!isAbsolute(folder) || !existsSync(folder)) return false
-    const place = real(folder)
-    return !isInside(place, privateRoots) || isInside(place, [workingCopy, agentHome, tempDir, ...readable])
-  }).join(':')
+  return path.split(':')
+    .filter((folder) => isAbsolute(folder) && existsSync(folder))
+    .map(real)
+    .filter((folder) => !isInside(folder, privateRoots) || isInside(folder, [workingCopy, agentHome, tempDir, ...readable]))
+    .join(':')
 }
 
 /** Asks a process group to end, then ends it. */

@@ -74,10 +74,11 @@ test('programs still start when PATH has private folders on it', async (t) => {
   const [closed, opened] = [join(home, 'closed', 'bin'), join(home, 'opened', 'bin')]
   for (const folder of [closed, opened]) mkdirSync(folder, { recursive: true })
   symlinkSync(join(home, 'closed'), join(home, 'linked')) // looking behind a private link fails with EPERM, which ends the search
+  symlinkSync(join(home, 'opened'), join(home, 'shortcut')) // Node version managers do this
   policy.readable = [join(home, 'opened')]
   const before = process.env.PATH
   t.after(() => { process.env.PATH = before })
-  process.env.PATH = [join(home, 'linked', 'bin'), closed, opened, join(home, 'missing'), '', before].join(':')
+  process.env.PATH = [join(home, 'linked', 'bin'), closed, join(home, 'shortcut', 'bin'), join(home, 'missing'), '', before].join(':')
   const script = "const { error, stdout } = require('node:child_process').spawnSync('sh', ['-c', 'echo $PATH']); console.log(error ?? String(stdout))"
   const { stdout } = await run([process.execPath, '-e', script])
   assert.doesNotMatch(stdout, /Error/)

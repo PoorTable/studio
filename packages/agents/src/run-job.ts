@@ -9,12 +9,15 @@ import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
+import { createAgentHome, redact } from './home.ts'
 import { decidePermission } from './permissions.ts'
 
 /** How to start one agent, and what it needs. */
 export interface Launch {
   command: string[]
   env: Record<string, string>
+  /** Values that must never appear in a result, such as keys. */
+  secrets: string[]
   /** Read-only paths, such as the agent's own program. */
   readable: string[]
   hosts: string[]
@@ -67,16 +70,20 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
   const startedAt = performance.now()
   const heard = { text: '', costUsd: null as number | null }
   const refusedRequests = new Map<string, Refusal>()
+  const hide = (text: string) => redact(text, launch.secrets)
+  // Longer than the limit, so a key that the limit cuts in half is still whole when it's hidden.
+  const heardLimit = TEXT_LIMIT + Math.max(0, ...launch.secrets.map((secret) => secret.length))
   const finish = (outcome: Outcome, detail: string, refusals: Refusal[] = []): JobResult => ({
     outcome,
-    text: heard.text,
-    detail: readable(detail).slice(-DETAIL_LIMIT),
-    refusals: [...refusals, ...refusedRequests.values()],
+    text: hide(heard.text).slice(-TEXT_LIMIT),
+    detail: hide(readable(detail)).slice(-DETAIL_LIMIT),
+    refusals: [...refusals, ...refusedRequests.values()].map((refusal) => ({ ...refusal, target: hide(refusal.target) })),
     costUsd: heard.costUsd,
     ms: Math.round(performance.now() - startedAt),
   })
   if (job.signal?.aborted) return finish('cancelled', 'The job was cancelled.')
 
+  await createAgentHome(launch.agentHome)
   const workingCopy = await realpath(job.workingCopy)
   const agentHome = await realpath(launch.agentHome)
   const tempDir = await realpath(await mkdtemp(join(tmpdir(), 'studio-job-')))
@@ -98,7 +105,7 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
         roots: [workingCopy, tempDir, agentHome],
         onUpdate: (update) => {
           if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
-            heard.text = (heard.text + update.content.text).slice(-TEXT_LIMIT)
+            heard.text = (heard.text + update.content.text).slice(-heardLimit)
           }
           if (update.sessionUpdate === 'usage_update' && update.cost?.currency === 'USD') heard.costUsd = update.cost.amount
         },

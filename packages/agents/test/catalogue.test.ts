@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+import { launchFor, MODELS } from '../src/index.ts'
+
+const PATH = realpathSync.native(mkdtempSync(join(tmpdir(), 'studio-path-')))
+after(() => rmSync(PATH, { recursive: true, force: true }))
+const program = (path: string) => {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, '')
+  chmodSync(path, 0o755)
+  return path
+}
+for (const name of ['claude-agent-acp', 'codex-acp', 'codex', 'opencode']) program(join(PATH, name))
+const ready = { passEnv: [], env: { PATH } }
+
+test("each model has its own home, never the user's", () => {
+  assert.equal(launchFor('claude', { ...ready, studioHome: '/s' }).agentHome, '/s/agents/claude')
+  assert.equal(launchFor('deepseek', { ...ready, studioHome: '/s' }).agentHome, '/s/agents/deepseek')
+})
+
+test('local models get no internet at all', () => {
+  const l = launchFor('local', { ...ready, localModel: 'qwen3:8b' })
+  assert.deepEqual([l.hosts, l.localPorts, l.agentModel], [[], [11434], 'ollama/qwen3:8b'])
+  const m = launchFor('local', { ...ready, localModel: 'lmstudio/qwen3-8b' })
+  assert.deepEqual([m.hosts, m.localPorts, m.agentModel], [[], [1234], 'lmstudio/qwen3-8b'])
+})
+
+test('cloud models reach their own provider and nothing else', () => {
+  const reach = (id: 'claude' | 'chatgpt' | 'deepseek') => {
+    const { hosts, localPorts, agentModel } = launchFor(id, ready)
+    return { hosts, localPorts, agentModel }
+  }
+  assert.deepEqual(reach('claude'), { hosts: ['api.anthropic.com:443'], localPorts: [], agentModel: undefined })
+  assert.deepEqual(reach('chatgpt'), { hosts: ['chatgpt.com:443', 'auth.openai.com:443', 'api.openai.com:443'], localPorts: [], agentModel: undefined })
+  assert.deepEqual(reach('deepseek'), { hosts: ['api.deepseek.com:443'], localPorts: [], agentModel: 'deepseek/deepseek-v4-pro' })
+})
+
+test('Codex is told that Studio does the confining', () => {
+  const settings = { CODEX_ACP_EXTERNAL_SANDBOX: 'true', INITIAL_AGENT_MODE: 'external-sandbox', NO_BROWSER: '1' }
+  assert.deepEqual(launchFor('chatgpt', ready).env, settings)
+  for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY']) {
+    assert.deepEqual(launchFor('chatgpt', { passEnv: [name], env: { PATH, [name]: 'k1' } }).env,
+      { ...settings, [name]: 'k1', DEFAULT_AUTH_REQUEST: '{"methodId":"api-key"}' })
+  }
+})
+
+test('passes the named variable and no other key', () => {
+  const l = launchFor('deepseek', { passEnv: ['DEEPSEEK_API_KEY'], env: { PATH, DEEPSEEK_API_KEY: 'k1', OPENAI_API_KEY: 'k2' } })
+  assert.equal(l.env.DEEPSEEK_API_KEY, 'k1')
+  assert.ok(!('OPENAI_API_KEY' in l.env))
+  assert.deepEqual(l.secrets, ['k1'])
+})
+
+test('a named variable that is missing or empty stops here', () => {
+  for (const env of [{ PATH }, { PATH, DEEPSEEK_API_KEY: '' }]) {
+    assert.throws(() => launchFor('deepseek', { passEnv: ['DEEPSEEK_API_KEY'], env }),
+      { name: 'SetupError', message: "DEEPSEEK_API_KEY isn't set in this terminal." })
+  }
+})
+
+test('a missing agent names the exact install command', () => {
+  assert.throws(() => launchFor('claude', { passEnv: [], env: { PATH: '/nowhere' } }),
+    /npm install -g @agentclientprotocol\/claude-agent-acp@0\.120\.1/)
+})
+
+test('local needs a model name', () => {
+  assert.throws(() => launchFor('local', ready), /--model/)
+})
+
+test('runs the real program behind a link, and can read its packages', () => {
+  const real = program(join(PATH, 'lib', 'node_modules', '@opencode', 'cli', 'node_modules', 'x', 'opencode.js'))
+  const bin = join(PATH, 'bin')
+  mkdirSync(bin)
+  symlinkSync(real, join(bin, 'opencode'))
+  const { command, readable } = launchFor('deepseek', { passEnv: [], env: { PATH: bin } })
+  assert.deepEqual(command, [real, 'acp'])
+  assert.ok(readable.includes(join(PATH, 'lib', 'node_modules')), readable.join())
+})
+
+test('never opens the whole home folder', () => {
+  for (const id of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
+    for (const path of launchFor(id, { ...ready, localModel: 'x' }).readable) {
+      assert.ok(!`${homedir()}/`.startsWith(`${path}/`), path)
+    }
+  }
+})
