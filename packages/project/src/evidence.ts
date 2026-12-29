@@ -31,7 +31,8 @@ export const TaskEvidence = z.strictObject({
   module: z.string(),
   criteria: z.array(CriterionResult),
   checks: z.array(CheckResult),
-  builtBy: z.strictObject({ model: z.string(), agentModel: z.string().nullable(), attempts: z.number().int().positive() }),
+  /** No attempts when nothing had to be built, because it worked already. */
+  builtBy: z.strictObject({ model: z.string(), agentModel: z.string().nullable(), attempts: z.number().int().nonnegative() }),
   costUsd: z.number().nullable(),
   /** Titles of the lessons and guides that the agent was given. */
   hints: z.array(z.string()).default([]),
@@ -39,5 +40,7 @@ export const TaskEvidence = z.strictObject({
   finishedAt: z.iso.datetime(),
   /** The text of each requirement and criterion when it was tested, by id. Without it nothing counts as proven, because the brief can change. */
   words: z.record(z.string(), z.string()).optional(),
+  /** Criteria whose tests passed before anything was built. The user said that they work already, so nobody has seen these tests fail. */
+  neverFailed: z.array(z.string()).optional(),
 })
 export type TaskEvidence = z.infer<typeof TaskEvidence>

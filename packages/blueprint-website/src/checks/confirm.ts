@@ -45,7 +45,8 @@ export const confirmFailing: Checks['confirmFailing'] = async (request, signal) 
       runs.push(ran)
       left = left.filter(({ file, title }) => ran.result?.tests.some((each) => each.file === file && each.title === title && each.status === 'passed'))
     }
-    return refused(judgeMissing(own, runs))
+    const { problems: found, passing } = judgeMissing(own, runs)
+    return { ...refused(found), ...(passing.length > 0 && { passing }) }
   } finally {
     over.abort(new Error('The round is over.'))
     await site.then((each) => each.stop(), () => {})

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CHECKS, parseAs, proofOf, proofOfRequirement, TaskEvidence, WIDTHS, type Requirement } from '../src/index.ts'
+import { CHECKS, isNeverFailed, parseAs, proofOf, proofOfRequirement, TaskEvidence, WIDTHS, type Requirement } from '../src/index.ts'
 
 const criterion = { id: 'R1.1', text: 'The page shows the hours', test: 'browser' as const }
 const requirement: Requirement = { id: 'R1', title: 'Hours', text: 'Show the hours', criteria: [criterion] }
@@ -108,4 +108,38 @@ test('a result needs a real time, in the one form that Studio writes', () => {
   for (const finishedAt of ['soon', '2026-12-29', '2026-12-29T10:00:00+02:00', '']) {
     assert.throws(() => parseAs(TaskEvidence, JSON.stringify(evidence({ finishedAt }))), /finishedAt/)
   }
+})
+
+test('a criterion whose test was never seen failing is a state of its own, and never plain green', () => {
+  const waved = evidence({ neverFailed: ['R1.1'] })
+  assert.deepEqual(proofOf(criterion, [waved]), { outcome: 'works-already', why: 'Its test passes, but it was never seen failing. A person said that it works already.', evidence: waved })
+  assert.equal(proofOfRequirement(requirement, [waved]).outcome, 'works-already')
+  assert.equal(outcome(evidence({ neverFailed: ['R1.2'] })), 'passed', 'it is about that one criterion only')
+  assert.equal(outcome(evidence({ neverFailed: [] })), 'passed')
+})
+
+test('saying that it works already takes no other rule away', () => {
+  const waved = (change: Partial<TaskEvidence> = {}) => evidence({ neverFailed: ['R1.1'], ...change })
+  assert.equal(outcome(waved({ criteria: [result({ outcome: 'failed' })] })), 'failed')
+  assert.equal(outcome(waved({ checks: with_('unit', { outcome: 'failed' }) })), 'failed')
+  assert.equal(outcome(waved({ checks: with_('unit', { outcome: 'not-run' }) })), 'not-tested')
+  assert.equal(outcome(waved({ words: { R1: requirement.text, 'R1.1': 'Something else' } })), 'not-tested')
+  assert.equal(outcome(waved(), evidence({ task: 'T2', criteria: [], checks: with_('code', { outcome: 'failed' }), finishedAt: later })), 'failed')
+  assert.equal(proofOfRequirement(requirement, [waved({ criteria: [result({ screenshots: [] })] })]).outcome, 'not-tested')
+  assert.equal(proofOfRequirement({ ...requirement, text: 'Other words' }, [waved()]).outcome, 'not-tested')
+})
+
+test('only the newest result says whether a test was ever seen failing', () => {
+  const waved = evidence({ neverFailed: ['R1.1'] })
+  assert.equal(isNeverFailed('R1.1', [waved]), true)
+  assert.equal(isNeverFailed('R1.1', [waved, evidence({ task: 'T2', finishedAt: later })]), false)
+  assert.equal(isNeverFailed('R1.1', [evidence(), evidence({ task: 'T2', finishedAt: later, neverFailed: ['R1.1'] })]), true)
+  assert.equal(isNeverFailed('R1.1', []), false)
+  assert.equal(outcome(waved, evidence({ task: 'T2', finishedAt: later })), 'passed')
+})
+
+test('a result from before this state reads as it did, and one that needed no building can say so', () => {
+  const old = JSON.parse(JSON.stringify(evidence()))
+  assert.ok(!('neverFailed' in parseAs(TaskEvidence, JSON.stringify(old))))
+  assert.equal(parseAs(TaskEvidence, JSON.stringify({ ...old, neverFailed: ['R1.1'], builtBy: { model: 'claude', agentModel: null, attempts: 0 } })).builtBy.attempts, 0)
 })
