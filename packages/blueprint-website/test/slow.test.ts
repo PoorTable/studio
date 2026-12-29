@@ -90,13 +90,43 @@ test('a project from the first file to the finished site', { skip, timeout: 15 *
   })
   await says('check:unit', /^src\/features\/habits\/bad\.test\.ts:4 "counts" failed: .*expected 2 to be 3/m)
   await says('check:acceptance', /^tests\/acceptance\/R9\.spec\.ts:5 \[phone\] "R9\.1 there is a shop" failed: /m)
-  await says('check:accessibility', /^src\/app\/bad\/page\.tsx:1 \[phone\] .*\(image-alt\)/m)
+  // The second page has no fixed address, so only an acceptance test gets there.
+  write(folder, {
+    'src/app/one/[id]/page.tsx': `import { Page } from '@/ui'\n\nexport default function One() {\n  return <Page title="One"><img src="/logo.svg" /></Page>\n}\n`,
+    'tests/acceptance/R9.spec.ts': `import { expect, test } from '../support'\n\ntest('R9.1 there is one', async ({ page }) => {\n  await page.goto('/one/1')\n  await expect(page.getByRole('heading', { name: 'One' })).toBeVisible()\n})\n`,
+  })
+  await says('check:accessibility', /^src\/app\/bad\/page\.tsx:1 \[phone\] .*\(image-alt\)/m, /R9\.1 there is one.*\(image-alt\).*logo\.svg/)
+  write(folder, {
+    'src/app/one/actions.ts': `'use server'\n\nimport type { FormState } from '@/ui'\n\nexport async function save(): Promise<FormState> {\n  return { errors: {}, message: 'Saved.' }\n}\n`,
+    'src/app/one/[id]/page.tsx': `import { Form, Page, TextField } from '@/ui'\nimport { save } from '../actions'\n\nexport default function One() {\n  return <Page title="One"><Form action={save} submit="Save"><TextField name="name" label="Name" /></Form></Page>\n}\n`,
+    'tests/acceptance/R9.spec.ts': `import { expect, test } from '../support'
+
+test('R9.1 a form without errors has worked', async ({ page }) => {
+  await page.goto('/one/1')
+  await page.getByLabel('Name').fill('Ada')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  await expect(page.getByLabel('Name')).toHaveValue('')
+})
+
+test('R9.2 the keyboard gets past the menu', async ({ page }) => {
+  await page.goto('/one/1')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Name')).toBeFocused()
+})
+`,
+  })
+  await passes('check:acceptance')
 
   write(folder, { 'src/features/habits/bad.ts': `/* eslint-disable */\nconst unused = 1\nexport const wrong: number = 'one'\n` })
   await says('check:code', /^src\/features\/habits\/bad\.ts:3 Type 'string' is not assignable to type 'number'\. \(TypeScript 2322\)$/m, /^src\/features\/habits\/bad\.ts:2 'unused' .*no-unused-vars\)$/m)
   await assert.rejects(blueprint.serve(folder, 'built'), /bad\.ts/)
 
-  for (const name of ['src/app/bad', 'src/features/habits/bad.ts', 'src/features/habits/bad.test.ts']) rmSync(join(folder, name), { recursive: true })
+  for (const name of ['src/app/bad', 'src/app/one', 'src/features/habits/bad.ts', 'src/features/habits/bad.test.ts']) rmSync(join(folder, name), { recursive: true })
   const paths = await blueprint.addLookPages(folder, bakeryLook)
   const looks = await serve('built')
   for (const [index, path] of paths.entries()) {

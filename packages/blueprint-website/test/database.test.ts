@@ -65,3 +65,13 @@ test('a migration that ran is not edited afterwards', async (t) => {
   write(folder, { 'src/features/habits/migrations/001-habits.sql': 'CREATE TABLE habits (id INTEGER PRIMARY KEY) STRICT;' })
   assert.match(failure(folder, COUNTS), new RegExp(`${join('src/features/habits/migrations/001-habits.sql')} has changed since it ran`))
 })
+
+test('after a migration that failed, the built site stops at every request instead of going on with old tables', async (t) => {
+  const folder = await project(t)
+  run(folder, `${ONE_HABIT} ${COUNTS}`)
+  write(folder, { 'src/features/habits/migrations/002-broken.sql': 'ALTER TABLE habits ADD COLUMN color TEXT; DROP TABLE missing;' })
+  const tries = "process.env.NODE_ENV = 'production'; const said = []; for (let i = 0; i < 3; i++) try { said.push(rows('SELECT * FROM habits').length) } catch (error) { said.push(error.message) }"
+  const said = run(folder, `${tries} console.log(JSON.stringify(said))`) as string[]
+  assert.equal(said.length, 3)
+  for (const each of said) assert.match(String(each), /002-broken\.sql doesn't work: no such table: missing/)
+})

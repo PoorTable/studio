@@ -41,7 +41,7 @@ export function Form({ action, submit, kind = 'primary', children }: {
 
   useEffect(() => {
     if (state === START) return
-    if (state.errors) {
+    if (Object.keys(state.errors ?? {}).length > 0) {
       summary.current?.focus()
     } else {
       form.current?.reset()

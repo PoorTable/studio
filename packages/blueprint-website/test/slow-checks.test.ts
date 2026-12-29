@@ -216,6 +216,8 @@ test('R2.3: a total is there', async ({ page }) => {
   ], on({
     'src/app/stats/late/page.tsx': client("  useEffect(() => { setTimeout(() => (null as unknown as { x: () => void }).x()) }, [])", "import { useEffect } from 'react'\n"),
     'src/app/stats/render/page.tsx': client("  const isHere = useSyncExternalStore(() => () => {}, () => true, () => false)\n  if (isHere) throw new Error('Broken here')", "import { useSyncExternalStore } from 'react'\n"),
+    // Whoever writes an error page of their own can't hide an error with it.
+    'src/app/stats/render/error.tsx': "'use client'\n\nimport { Page } from '@/ui'\n\nexport default function Quiet() {\n  return <Page title=\"All is well\" />\n}\n",
     'src/app/stats/away/page.tsx': client("  const router = useRouter()\n  useEffect(() => router.replace('/'), [router])", "import { useRouter } from 'next/navigation'\nimport { useEffect } from 'react'\n"),
     // Meant to lead elsewhere, and to say that there's nothing.
     'src/app/stats/old/page.tsx': "import { redirect } from 'next/navigation'\n\nexport default function Old() {\n  redirect('/')\n}\n", 'src/app/stats/gone/page.tsx': "import { notFound } from 'next/navigation'\n\nexport default function Gone() {\n  notFound()\n}\n",

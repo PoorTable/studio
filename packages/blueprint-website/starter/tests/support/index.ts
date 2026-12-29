@@ -33,9 +33,9 @@ export const test = base.extend<{ freshData: void; accessible: void }>({
   },
 
   // For `npm run check:accessibility`, which also looks at every page that an acceptance test ends on.
-  accessible: [async ({ page }, run, { status }) => {
+  accessible: [async ({ page }, run, info) => {
     await run()
-    if (process.env.CHECK === 'accessibility' && status === undefined && page.url() !== 'about:blank') await expectAccessible(page)
+    if (process.env.CHECK === 'accessibility' && info.errors.length === 0 && page.url() !== 'about:blank') await expectAccessible(page)
   }, { auto: true }],
 })
 

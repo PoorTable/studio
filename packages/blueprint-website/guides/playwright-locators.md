@@ -14,3 +14,4 @@ Find things the way people do: `page.getByRole('button', { name: 'Book' })`, `pa
 - One row: `page.getByRole('listitem').filter({ hasText: 'Ana' })`.
 - On a phone the links at the top are in a menu. `followMenu(page, 'Bookings')` from `../support` opens it when it has to.
 - What isn't visible isn't found by role.
+- Only call methods on `page` and on locators, or give them to `expect` and `followMenu`. Studio refuses a test that does anything else with them.

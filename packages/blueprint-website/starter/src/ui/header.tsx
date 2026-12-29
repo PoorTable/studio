@@ -9,7 +9,7 @@ import styles from './header.module.css'
 
 /**
  * `<Header links={[{ href: '/about', label: 'About' }]} />`: the logo and the links to the main pages.
- * On a phone the links are in a menu that the button "Menu" opens.
+ * On a phone the links are in a menu that the button "Menu" opens. The keyboard comes to a link past all this first.
  */
 export function Header({ links, brand = ownBrand }: { links: { href: string; label: string }[]; brand?: Brand }) {
   const path = usePathname()
@@ -19,6 +19,7 @@ export function Header({ links, brand = ownBrand }: { links: { href: string; lab
   const isOpen = openOn === path
   return (
     <header className={styles.header} onKeyDown={(event) => event.key === 'Escape' && setOpenOn(null)}>
+      <a href="#main" className={styles.skip}>Skip to content</a>
       <div className={styles.inside}>
         <NextLink href="/" className={styles.home}><Logo brand={brand} /></NextLink>
         {links.length > 0 && (

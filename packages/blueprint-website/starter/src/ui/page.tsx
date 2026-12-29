@@ -3,11 +3,11 @@ import styles from './page.module.css'
 
 /**
  * What is between the header and the footer: `<Page title="Your habits" intro="…">…</Page>`.
- * Every page has one. Leave out `title` when it starts with a `Hero`, which has the main heading then.
+ * Every page has one, and the link "Skip to content" leads to it. Leave out `title` when it starts with a `Hero`, which has the main heading then.
  */
 export function Page({ title, intro, action, children }: { title?: string; intro?: string; action?: ReactNode; children?: ReactNode }) {
   return (
-    <main id="main" className={styles.page}>
+    <main id="main" tabIndex={-1} className={styles.page}>
       {title && (
         <div className={styles.top}>
           <div className={styles.words}>
