@@ -39,7 +39,7 @@ export function view(record: AppRecord, now: Now, around: Around): AppState {
     settings: record.settings,
     sentTo: sentTo(record, around),
     waiting,
-    doing: now.step ? doing(now.step, record) : isRunning(record, now, around) ? 'Waiting for its turn' : null,
+    doing: !isRunning(record, now, around) ? null : now.step ? doing(now.step, record) : 'Waiting for its turn',
     conversation: record.messages,
     brief: record.briefApproved ? record.brief : record.written ?? record.brief,
     look: record.look && { proposal: record.look.proposal, approved: record.look.approved, pages: isLookOpen(record) ? now.lookPages : [] },
@@ -69,7 +69,7 @@ export function stepOf(record: AppRecord): AppSummary['step'] {
 }
 
 function isRunning(record: AppRecord, { step, broken }: Now, { isCloud }: Around): boolean {
-  return broken === null && !record.paused && (step !== null || nextStep(record, isCloud) !== null)
+  return broken === null && !record.paused && !isDone(record) && (step !== null || nextStep(record, isCloud) !== null)
 }
 
 export function waitingFor(record: AppRecord, now: Pick<Now, 'broken'>): Waiting | null {

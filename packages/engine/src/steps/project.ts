@@ -1,0 +1,89 @@
+import { toYaml } from '@studio/project'
+import { cp } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import type { App } from '../app.ts'
+import { readOwn, readResult } from '../leftovers.ts'
+import type { Files } from '../repository.ts'
+
+/** Makes the project from the starter. Its folder stays as it is until the commit is in the journal. */
+export async function prepare(app: App): Promise<void> {
+  const { repository, workshop, options, signal } = app
+  const startedAt = performance.now()
+  await repository.create()
+  const place = await workshop.fresh('starter')
+  await options.blueprint.create(place, basename(app.folder))
+  const commit = await repository.write({ parent: null, files: await readOwn(place), message: 'Start with the starter project', name: 'start' })
+  await workshop.packagesFor(commit, signal) // Here, because it's the one step that needs the internet.
+  await workshop.remove(place)
+  app.append({ is: 'prepared', commit, ms: Math.round(performance.now() - startedAt) })
+}
+
+/** Brings the project's folder to what the journal says is finished. */
+export async function save(app: App): Promise<void> {
+  const commit = app.record.commit!
+  await app.repository.moveTo(commit)
+  await app.workshop.equipProject(commit, app.signal)
+  app.append({ is: 'moved', commit })
+}
+
+export async function saveBrief(app: App): Promise<void> {
+  const { record, repository, options } = app
+  const brief = record.brief!
+  const files: Files = new Map([['studio/brief.yaml', Buffer.from(toYaml(brief))]])
+  // The tests of a requirement that the user took out would keep asking for it.
+  const tree = await repository.tree(record.commit!)
+  for (const { id } of record.before?.requirements ?? []) {
+    const path = options.blueprint.checks.testFile(id)
+    if (!brief.requirements.some((each) => each.id === id) && tree.has(path)) files.set(path, null)
+  }
+  const message = record.request === null ? 'Approve the brief' : 'Approve a change to the brief'
+  app.append({ is: 'brief-saved', commit: await repository.write({ parent: record.commit, files, message, name: 'brief' }) })
+}
+
+export async function applyLook(app: App): Promise<void> {
+  const { record, repository, workshop, options } = app
+  const base = record.commit!
+  const { proposal, approved } = record.look!
+  const direction = proposal.directions[approved!]!
+  const brief = { ...record.brief!, name: record.brief!.name ?? direction.productName }
+  const copy = await workshop.copy('look', base)
+  await options.blueprint.applyLook(copy, direction)
+  const { files, problems } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
+  if (problems.length > 0) throw new Error(`The look can't be saved: ${problems.join(' ')}`)
+  await workshop.remove(copy)
+  files.set('studio/brief.yaml', Buffer.from(toYaml(brief)))
+  app.append({ is: 'look-applied', brief, commit: await repository.write({ parent: base, files, message: `Use the look “${direction.name}”`, name: 'look' }) })
+}
+
+/** Lets the reports be written in a copy with the whole history, and takes only their own files from it. */
+export async function report(app: App): Promise<void> {
+  const { record, repository, workshop, options } = app
+  const base = record.commit!
+  if (!options.report) return app.append({ is: 'reported', commit: null, problem: null })
+  const copy = await workshop.copy('report', base, { history: null })
+  try {
+    // Recordings aren't in Git, but the reports link to those that are there.
+    await cp(join(app.folder, EVIDENCE), join(copy, EVIDENCE), { recursive: true, force: false }).catch(() => {})
+    await options.report(copy)
+    const { files } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
+    const pages: Files = new Map([...files].filter(([path, content]) => content !== null && path.startsWith(`${EVIDENCE}/`) && path.endsWith('.html')))
+    const commit = pages.size > 0 ? await repository.write({ parent: base, files: pages, message: 'Write the reports', name: 'report' }) : null
+    app.append({ is: 'reported', commit, problem: null })
+  } catch (error) {
+    // The proof itself is saved. Pages that show it can be written again at any time.
+    app.append({ is: 'reported', commit: null, problem: (error as Error).message })
+  } finally {
+    await workshop.remove(copy)
+  }
+}
+
+const EVIDENCE = 'studio/evidence'
+
+async function inRules<T>(app: App, use: (rules: string) => Promise<T>): Promise<T> {
+  const rules = await app.workshop.fresh('rules')
+  try {
+    return await use(rules)
+  } finally {
+    await app.workshop.remove(rules)
+  }
+}

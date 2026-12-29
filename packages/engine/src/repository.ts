@@ -70,6 +70,16 @@ export function openRepository(folder: string) {
     return (await git(place, ['fast-import', '--quiet', '--done', '--force', '--date-format=raw'], { input })).toString('utf8').trim()
   }
 
+  /** The files of `commit` as a single commit on top of `parent`. */
+  async function squash(commit: string, parent: string, message: string): Promise<string> {
+    return (await git(place, ['commit-tree', `${commit}^{tree}`, '-p', parent], { input: message })).toString('utf8').trim()
+  }
+
+  /** The commit that a draft was made on. */
+  async function parentOf(commit: string): Promise<string> {
+    return gitLine(place, ['rev-parse', '--verify', `${commit}^`])
+  }
+
   async function head(): Promise<string | null> {
     return (await git(place, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allow: [1] })).toString('utf8').trim() || null
   }
@@ -101,18 +111,17 @@ export function openRepository(folder: string) {
     for (const [file, what] of Object.entries(UNFINISHED)) {
       if (existsSync(join(place.gitDir, file))) throw new GitError(`The project in ${folder} is in the middle of a ${what}. Finish it, then continue.`)
     }
-    const now = await head()
-    const shared = now && (await git(place, ['merge-base', now, last], { allow: [1] })).toString('utf8').trim()
-    if (shared !== last) {
-      throw new GitError(`The history of ${folder} no longer holds the work that Studio saved last (${last.slice(0, 10)}). Bring it back, for example with “git merge ${last.slice(0, 10)}”, then continue.`)
+    const [now, status] = await Promise.all([head(), git(place, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=all'])])
+    if (now !== last) {
+      const shared = now && (await git(place, ['merge-base', now, last], { allow: [1] })).toString('utf8').trim()
+      if (shared !== last) {
+        throw new GitError(`The history of ${folder} no longer holds the work that Studio saved last (${last.slice(0, 10)}). Bring it back, for example with “git merge ${last.slice(0, 10)}”, then continue.`)
+      }
     }
-    const isDirty = (await git(place, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=all'])).length > 0
-    if (isDirty) {
-      await git(place, ['add', '--all', '--', '.'])
-      await git(place, ['commit', '--quiet', '--no-verify', '--allow-empty', '-m', 'Keep changes made by hand'])
-    }
-    const mine = await head()
-    return mine === last ? null : mine
+    if (status.length === 0) return now === last ? null : now
+    await git(place, ['add', '--all', '--', '.'])
+    await git(place, ['commit', '--quiet', '--no-verify', '--allow-empty', '-m', 'Keep changes made by hand'])
+    return head()
   }
 
   /** The same work on top of another commit. Null when both changed the same file. */
@@ -147,7 +156,7 @@ export function openRepository(folder: string) {
     if (names.length > 0) await git(place, ['update-ref', '--stdin'], { input: names.map((name) => `delete ${name}\n`).join('') })
   }
 
-  return { folder, place, create, tree, read, write, moveTo, changedByUser, onto, copyTo, difference, forgetDrafts }
+  return { folder, place, create, tree, read, write, squash, parentOf, moveTo, changedByUser, onto, copyTo, difference, forgetDrafts }
 }
 
 const UNFINISHED = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase' }

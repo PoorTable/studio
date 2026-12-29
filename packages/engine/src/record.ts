@@ -72,6 +72,8 @@ export interface AppRecord {
   /** The last commit that belongs to the project, and the last that its folder is known to have. */
   commit: string | null
   moved: string | null
+  /** The last commit that changed what people see. */
+  shown: string | null
   /** The user changed the project, and no check has looked at it yet. */
   unchecked: boolean
 
@@ -99,7 +101,7 @@ export function recordOf(events: Event[]): AppRecord {
     request: null, before: null, questions: [], questionsDone: false, written: null, brief: null, briefApproved: false, briefSaved: false,
     lookWanted: true, look: null, comments: [], direction: null, looks: 0,
     architecture: null, plan: null, planned: false, tasks: [], current: null, lesson: null, reported: false,
-    commit: null, moved: null, unchecked: false, tries: {}, job: null, asked: [], costUsd: null, ms: 0, since: { costUsd: 0, ms: 0 },
+    commit: null, moved: null, shown: null, unchecked: false, tries: {}, job: null, asked: [], costUsd: null, ms: 0, since: { costUsd: 0, ms: 0 },
   }
   record.messages.push(...said(first, record))
   for (const event of rest) apply(record, event)
@@ -111,6 +113,7 @@ export function apply(record: AppRecord, event: Event): void {
   record.messages.push(...said(event, record))
   if ('ms' in event) record.ms += event.ms
   if ('commit' in event && event.commit !== null && !isDraft(event)) record.commit = event.commit
+  if (event.is === 'look-applied' || event.is === 'task-done' || event.is === 'adopted') record.shown = event.commit
   const task = 'task' in event && event.task !== null ? taskOf(record, event.task) : undefined
 
   switch (event.is) {

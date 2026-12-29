@@ -2,8 +2,8 @@
 // follows a link, waits for a pipe or lets Git look at a folder that something else could write to.
 import { createHash } from 'node:crypto'
 import { constants, type Dirent } from 'node:fs'
-import { chmod, lstat, mkdir, open, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, normalize } from 'node:path'
+import { chmod, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { git, parts } from './git.ts'
 import type { Files, Repository, Tree } from './repository.ts'
 
@@ -85,6 +85,16 @@ export async function readResult(repository: Repository, base: string, copy: str
   if (twice) problems.push(`${shown(twice)} differs from another name only in capital letters. Rename one of them.`)
   if (files.size > MOST_CHANGES) problems.push(`${files.size} files changed, which is far more than one part needs.`)
   return { files, problems }
+}
+
+/** Every file of a folder that only Studio's own code has written to. */
+export async function readOwn(folder: string): Promise<Files> {
+  const files: Files = new Map()
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+    const path = relative(folder, join(entry.parentPath, entry.name))
+    if (entry.isFile() && !SKIPPED.includes(path.split(sep)[0]!)) files.set(path.split(sep).join('/'), await readFile(join(folder, path)))
+  }
+  return files
 }
 
 const LINK = '120000'
