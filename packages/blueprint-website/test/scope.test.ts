@@ -141,3 +141,9 @@ test('work that was not saved is an error of whoever asks, and is never overlook
   write(copy, { 'src/ui/button.tsx': 'changed\n' })
   await assert.rejects(scopeProblems(requestFor(t, copy, base)), /aren't saved as a commit/)
 })
+
+test("a file that makes every fresh copy look changed is the work's fault, and no error", async (t) => {
+  const { copy, base } = repositoryWith(t, BEFORE, (folder) => write(folder, { 'src/features/habits/.gitattributes': '* text eol=crlf\n' }))
+  write(copy, { 'src/ui/button.tsx': 'changed\n' })
+  same(await scopeProblems(requestFor(t, copy, base)), [/\.gitattributes: Hidden files/])
+})

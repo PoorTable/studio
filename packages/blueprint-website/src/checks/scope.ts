@@ -18,9 +18,6 @@ interface Work { request: CheckRequest; before: Tree; after: Tree; only: 'tests'
  */
 export async function scopeProblems(request: CheckRequest, only?: 'tests'): Promise<string[]> {
   const { copy, base, task } = request
-  if ((await git(copy, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=all'])).length > 0) {
-    throw new Error("The copy to check holds changes that aren't saved as a commit, so nothing would look at them.")
-  }
   const [before, after] = await Promise.all([treeOf(copy, base), treeOf(copy, 'HEAD')])
   const work = { request, before, after, only }
   const changed = changesBetween(before, after)
@@ -34,6 +31,10 @@ export async function scopeProblems(request: CheckRequest, only?: 'tests'): Prom
   if (task.packages.length > 0 && changed.some((path) => PACKAGE_FILES.includes(path))) {
     const read = (tree: Tree) => Promise.all(PACKAGE_FILES.map((path) => textAt(copy, tree, path)))
     problems.push(...packageProblems(await read(before), await read(after), task.packages))
+  }
+  // Some of what is refused above, such as Git's own settings, can make a fresh copy look changed.
+  if (problems.length === 0 && (await git(copy, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=all'])).length > 0) {
+    throw new Error("The copy to check holds changes that aren't saved as a commit, so nothing would look at them.")
   }
   return problems
 }
