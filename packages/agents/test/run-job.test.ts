@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout } from 'node:timers/promises'
 import { listen } from '../../boundary/test/helpers.ts'
 import type { Outcome } from '../src/index.ts'
 import type { Step } from './fake-agent.ts'
@@ -40,10 +41,16 @@ for (const [script, outcome, detail] of endings) {
 }
 
 test('an aborted job is stopped at once when the agent cooperates', async (t) => {
-  const r = await fakeJobs(t).job([{ say: 'started' }, { waitForCancel: true }], { signal: AbortSignal.timeout(1000) })
+  const { copy, job } = fakeJobs(t)
+  const stop = new AbortController()
+  const running = job([{ say: 'started' }, { run: ['touch', 'ready'] }, { waitForCancel: true }], { signal: stop.signal })
+  while (!existsSync(join(copy, 'ready'))) await setTimeout(20)
+  const start = performance.now()
+  stop.abort()
+  const r = await running
   assert.equal(r.outcome, 'cancelled')
   assert.equal(r.text, 'started')
-  assert.ok(r.ms < 4_000, `took ${r.ms} ms`)
+  assert.ok(performance.now() - start < 4000)
 })
 
 test('a job aborted beforehand never starts', async (t) => {

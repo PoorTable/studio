@@ -1,0 +1,4 @@
+.status { padding-left: var(--space-3); border-left: var(--line-focus) solid currentColor; }
+.success { color: var(--color-success); font-weight: var(--weight-strong); }
+.problem { color: var(--color-danger); font-weight: var(--weight-strong); }
+.note { color: var(--color-text); }

@@ -1,0 +1,57 @@
+/* How plain text looks. Everything here gives way to a component's own styles. */
+@layer base {
+  *, ::before, ::after { box-sizing: border-box; }
+
+  html {
+    background: var(--color-background);
+    color: var(--color-text);
+    font-family: var(--font-body);
+    font-weight: var(--weight-body);
+    line-height: var(--line-height-body);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: var(--size-body);
+  }
+
+  h1, h2, h3, p, ul, ol, dl, dd, figure, blockquote { margin: 0; }
+
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+    font-weight: var(--weight-heading);
+    line-height: var(--line-height-heading);
+    letter-spacing: var(--tracking-heading);
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+
+  h1 { font-size: var(--size-title); }
+  h2 { font-size: var(--size-heading); }
+  h3 { font-size: var(--size-subheading); }
+
+  p, li, dd { max-width: var(--width-text); text-wrap: pretty; }
+  strong { font-weight: var(--weight-strong); }
+  img, svg { display: block; max-width: 100%; }
+  img { height: auto; }
+
+  button, input, select, textarea {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: var(--line-focus) solid var(--color-focus);
+    outline-offset: var(--space-1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; animation: none !important; }
+}

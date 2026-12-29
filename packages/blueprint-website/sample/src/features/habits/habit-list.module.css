@@ -1,0 +1,5 @@
+.list { max-width: var(--width-text); }
+
+@media (min-width: 48rem) {
+  .list { padding-top: var(--space-2); }
+}
