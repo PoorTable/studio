@@ -17,11 +17,12 @@ export interface Engine extends Studio {
 /** Opens every app and goes on where each one stopped. */
 export async function openStudio(given: Options): Promise<Engine> {
   await mkdir(given.home, { recursive: true, mode: 0o700 })
-  await mkdir(given.projects, { recursive: true })
-  const options = { ...given, home: await realpath(given.home), projects: await realpath(given.projects) }
-  const unlock = lockHome(options.home)
+  const home = await realpath(given.home)
+  const unlock = lockHome(home)
   try {
-    return await open(options, unlock)
+    // Only now, so that a second Studio leaves nothing behind.
+    await mkdir(given.projects, { recursive: true })
+    return await open({ ...given, home, projects: await realpath(given.projects) }, unlock)
   } catch (error) {
     unlock()
     throw error

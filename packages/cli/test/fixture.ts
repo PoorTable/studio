@@ -30,7 +30,7 @@ export function computer(t: TestContext, programs: Record<string, Program> = {},
   const home = join(root, 'studio')
   const start = (args: string[], env: Record<string, string> = {}, cwd?: string) => spawn(process.execPath, [MAIN, ...args], {
     cwd,
-    env: { PATH: `${bin}:${resolve(process.execPath, '..')}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, STUDIO_HOME: home, ...env },
+    env: { PATH: `${bin}:${resolve(process.execPath, '..')}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, STUDIO_HOME: home, STUDIO_APPS: join(root, 'apps'), ...env },
   })
   const studio = async (args: string[], { input = '', env = {}, cwd }: { input?: string; env?: Record<string, string>; cwd?: string } = {}) => {
     const child = start(args, env, cwd)
