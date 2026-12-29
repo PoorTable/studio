@@ -10,6 +10,14 @@ test('serves the page without inline scripts or styles, and nothing from elsewhe
   assert.doesNotMatch(page.text, /<style|style=|\son\w+=|https?:/)
 })
 
+test('the first visit only keeps the secret and goes on, without inline scripts either', async (t) => {
+  const { opened, get } = await openPage(t)
+  assert.equal(opened.headers['content-type'], 'text/html; charset=utf-8')
+  assert.doesNotMatch(opened.text, /<style|style=|\son\w+=|https?:/)
+  const [, script] = /<script type="module" src="([^"]+)"><\/script>/.exec(opened.text)!
+  assert.equal((await get(script!)).status, 200)
+})
+
 test('serves its own scripts as JavaScript, and every script and font they ask for', async (t) => {
   const { get } = await openPage(t)
   const seen = new Set<string>()
@@ -33,7 +41,7 @@ test('serves its own scripts as JavaScript, and every script and font they ask f
   const page = await get('/')
   for (const [, path] of page.text.matchAll(/(?:src|href)="([^"]+)"/g)) await follow(path!)
   assert.ok([...seen].some((path) => path.endsWith('.woff2')))
-  assert.ok(seen.has('/page/main.ts') && seen.has('/vendor/preact.js'))
+  assert.ok(seen.has('/page/main.ts') && seen.has('/vendor/preact.js') && seen.has('/vendor/proof.js'))
 })
 
 test('path tricks find nothing', async (t) => {

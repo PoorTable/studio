@@ -49,7 +49,7 @@ function Lost({ link }: { link: Link }) {
   return html`
     <div class="lost" role="alert">
       ${link === 'ended'
-        ? html`<strong>This page belongs to a Studio that has ended.</strong> Go on in the page that the new one opened.`
+        ? html`<strong>Studio doesn't know this page any more.</strong> Open the newest address that your terminal shows. If Studio isn't running, start it with <code>studio</code>.`
         : html`<strong>Lost the connection to Studio.</strong> Trying again. If you stopped it, start it in your terminal with <code>studio</code>. It goes on where it was.`}
     </div>`
 }

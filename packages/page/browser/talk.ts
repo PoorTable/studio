@@ -8,7 +8,7 @@ import { Parts } from './parts.ts'
 import { appLink, modelsLink, type Tab } from './route.ts'
 import { Outcome } from './tests.ts'
 import type { Message, PageApp, Waiting } from './types.ts'
-import { TOPICS } from './words.ts'
+import { ended, partsOf, TOPICS } from './words.ts'
 
 type Question = Extract<Waiting, { for: 'answer' }>
 type Help = Extract<Waiting, { for: 'help' }>
@@ -23,7 +23,7 @@ export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp;
   // Before the looks, because those fill the whole side.
   const early = step === 'look'
   const now = app.running && app.doing && !(inParts && waiting === null) && html`
-    <div class="now"><${Doing}>${app.doing}<//>${!inParts && html`<button type="button" class="quiet" aria-disabled=${busy} onClick=${() => act({ do: 'pause' })}>Pause</button>`}</div>`
+    <div class="now"><${Doing}>${app.doing}<//>${!inParts && html`<button type="button" class="quiet" aria-disabled=${busy} onClick=${() => busy || act({ do: 'pause' })}>Pause</button>`}</div>`
   return html`
     <section id="talk" class="talk" tabindex="-1" aria-label="Conversation">
       <div class="said-so-far">
@@ -44,13 +44,13 @@ export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp;
 }
 
 /** What a screen reader says when something changes. */
-function newsOf({ waiting, doing, step }: PageApp): string {
+function newsOf({ waiting, doing, step, tasks }: PageApp): string {
   switch (waiting?.for) {
     case 'answer': case 'help': return `Studio asks: ${waiting.question}`
     case 'brief': return 'The brief is ready for you to approve.'
     case 'look': return 'The looks are ready for you to approve.'
     case 'sign-in': case 'limit': case 'problem': return waiting.detail
-    default: return step === 'done' ? 'Finished.' : (doing ?? '')
+    default: return step === 'done' ? `${ended(partsOf(tasks))}.` : (doing ?? '')
   }
 }
 
@@ -102,7 +102,7 @@ function HelpCard({ app, waiting: { question, choices }, act, busy, own, writeOw
       ${choices.length > 0 && html`<div class="buttons">
         ${choices.map((choice, n) => html`<button type="button" class=${n === 0 ? 'dark' : 'light'} aria-disabled=${busy} onClick=${() => busy || answer(choice)}><${Said}>${choice}<//></button>`)}
       </div>`}
-      ${own && html`<${Composer} id=${`${app.id}-help`} label="Your own answer" placeholder="Answer in your own words" busy=${busy} send=${answer} focus=${choices.length > 0} />`}
+      ${own && html`<${Composer} about=${`${app.id} help ${question}`} label="Your own answer" placeholder="Answer in your own words" busy=${busy} send=${answer} focus=${choices.length > 0} />`}
       ${(app.running || !own) && html`<span>${app.running && 'The rest carries on. '}${!own && html`<button type="button" class="link" onClick=${writeOwn}>Something else</button>`}</span>`}
     </div>`
 }
@@ -142,7 +142,7 @@ function Say({ app, act, busy, direction, tab }: { app: PageApp; act: Act; busy:
   const { id, step, waiting, look } = app
   switch (step) {
     case 'questions':
-      return html`<${Composer} key="answer" id=${id} label="Your answer" placeholder=${waiting?.for === 'answer' ? 'Answer in your own words' : 'The next question comes first'} busy=${busy || waiting?.for !== 'answer'} send=${(text: string) => act({ do: 'answer', answer: text })} />`
+      return html`<${Composer} key="answer" about=${`${id} answer ${waiting?.for === 'answer' ? waiting.question.question : ''}`} label="Your answer" placeholder=${waiting?.for === 'answer' ? 'Answer in your own words' : 'The next question comes first'} busy=${busy} closed=${waiting?.for !== 'answer'} send=${(text: string) => act({ do: 'answer', answer: text })} />`
     case 'brief':
       return waiting?.for === 'brief' && html`<p class="foot">${tab !== 'brief' && html`<a href=${appLink(id, 'brief')}>Read the brief</a>. `}You can change anything in it before you approve it.</p>`
     case 'look': {
@@ -151,9 +151,9 @@ function Say({ app, act, busy, direction, tab }: { app: PageApp; act: Act; busy:
       const name = directions[direction]?.name ?? ''
       // Studio gets only the words, so they have to say which look they're about.
       const about = (text: string) => (directions.some((each) => text.toLowerCase().includes(each.name.toLowerCase())) ? text : `${name}: ${text}`)
-      return html`<${Composer} key="look" id=${id} label=${`What should be different about ${name}`} placeholder="Softer colors, rounder corners, a new name" busy=${busy || waiting?.for !== 'look'} send=${(text: string) => act({ do: 'comment-look', text: about(text) })} />`
+      return html`<${Composer} key="look" about=${`${id} look`} label=${`What should be different about ${name}`} placeholder="Softer colors, rounder corners, a new name" busy=${busy || waiting?.for !== 'look'} send=${(text: string) => act({ do: 'comment-look', text: about(text) })} />`
     }
     case 'building': case 'done':
-      return html`<${Composer} key="change" id=${id} label="Message Studio" placeholder=${step === 'done' ? 'Describe a new feature' : 'Ask for a change or a new feature'} busy=${busy} send=${(text: string) => act({ do: 'change', text })} />`
+      return html`<${Composer} key="change" about=${`${id} change`} label="Message Studio" placeholder=${step === 'done' ? 'Describe a new feature' : 'Ask for a change or a new feature'} busy=${busy} send=${(text: string) => act({ do: 'change', text })} />`
   }
 }

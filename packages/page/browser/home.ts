@@ -7,7 +7,7 @@ import { html } from './html.ts'
 import { Heading, Icon, Said, sendOnEnter } from './pieces.ts'
 import { appLink } from './route.ts'
 import type { Card } from './types.ts'
-import { companies, list, need, standing } from './words.ts'
+import { companies, list, need, standing, toCheck } from './words.ts'
 
 const MIXED = 'as-set'
 let draft = ''
@@ -96,7 +96,7 @@ function Apps({ apps }: { apps: Card[] }) {
         ${apps.map((app) => html`
           <li key=${app.id}><a class="card" href=${appLink(app.id)}>
             <${Picture} app=${app} />
-            <span class="about"><strong class="said">${app.name}</strong><span>${standing(app)}</span>${need(app) && html`<span class="need">${need(app)}</span>`}</span>
+            <span class="about"><strong class="said">${app.name}</strong><span>${standing(app)}</span>${need(app) && html`<span class="need">${need(app)}</span>`}${toCheck(app) && html`<${Said}>${toCheck(app)}<//>`}</span>
           </a></li>`)}
       </ul>
     </section>`

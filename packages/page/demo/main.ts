@@ -12,7 +12,7 @@ if (!apps) {
   process.exit(2)
 }
 const studio = demoStudio({ apps: apps(), site: sites.url })
-const page = await servePage(studio)
+const page = await servePage(studio, { onNewAddress: (url) => console.log(`\nIf your browser doesn't know Studio any more, open this instead:\n${url}`) })
 console.log(`Open this in your browser. It works once:\n${page.url}\n\nPress Ctrl+C to stop.`)
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

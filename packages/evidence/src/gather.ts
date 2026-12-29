@@ -1,14 +1,13 @@
 // Reads the project and judges what is proven. The pages only show what is decided here.
-import { readdir } from 'node:fs/promises'
+import { open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { Brief, CHECKS, FormatError, parseAs, Plan, TaskEvidence, type CriterionResult } from '@studio/project'
-import { savedIn, type Saved } from './commit.ts'
+import { Brief, FormatError, parseAs, Plan, proofOfRequirement, TaskEvidence, type CriterionResult } from '@studio/project'
+import { changedSince, savedIn, type Saved } from './commit.ts'
 import { lookAt, textOf } from './files.ts'
 
-/** From good to bad. Only `passed` is ever shown as good. */
-export const STATUSES = ['passed', 'missing', 'not-tested', 'failed'] as const
+/** From good to bad. The shared rule gives all but `missing`, which is for what only the disk or Git can show. */
+export const STATUSES = ['passed', 'by-hand', 'missing', 'not-tested', 'failed'] as const
 export type Status = (typeof STATUSES)[number]
-export const WIDTHS = [390, 1280]
 
 export const worst = (all: Status[]): Status => STATUSES[Math.max(0, ...all.map((each) => STATUSES.indexOf(each)))]!
 
@@ -42,6 +41,8 @@ export interface Task {
   criteria: string[]
   /** False when the task's folder can't safely hold a page. */
   page: boolean
+  /** Only the results of planned tasks prove anything. */
+  planned: boolean
   evidence: TaskEvidence | null
   proofs: Proof[]
   /** Why there is no evidence. */
@@ -74,6 +75,10 @@ export interface Report {
   requirements: Requirement[]
   tasks: Task[]
   gaps: Gap[]
+  /** The commit of the newest result, which the proof is for. */
+  commit: string | null
+  /** Files outside `studio/` that differ from that commit. Null when that can't be told. */
+  changed: string[] | null
 }
 
 async function load<T>(parse: (text: string) => T, project: string, path: string): Promise<{ value: T | null; problem: string | null }> {
@@ -88,12 +93,20 @@ async function load<T>(parse: (text: string) => T, project: string, path: string
 }
 
 const EXTENSIONS = { image: /\.(png|jpe?g|webp)$/i, video: /\.(webm|mp4)$/i }
+const LARGEST_PICTURE = 20 * 1024 * 1024
+
+/** The first bytes of PNG, JPEG and WebP files. */
+const isPicture = (content: Buffer) => {
+  const start = content.subarray(0, 12).toString('latin1')
+  return start.startsWith('\x89PNG\r\n\x1a\n') || start.startsWith('\xff\xd8\xff') || (start.startsWith('RIFF') && start.endsWith('WEBP'))
+}
 
 /** A path from a result file, which must stay in the task's folder. */
 async function fileIn(project: string, folder: string, file: string, kind: keyof typeof EXTENSIONS): Promise<FileRef> {
   const refused = (problem: string, absent = false) => ({ file, problem, absent })
   const parts = file.split('/')
-  if (/[\\\0]/.test(file) || parts.some((part) => part === '' || part === '.' || part === '..')) {
+  // Half of a character pair would name one file on the disk and another in the page.
+  if (!file.isWellFormed() || /[\\\0]/.test(file) || parts.some((part) => part === '' || part === '.' || part === '..')) {
     return refused(`${file} is refused: it isn't a path inside the task's evidence folder.`)
   }
   if (!EXTENSIONS[kind].test(file)) return refused(`${file} is refused: it isn't ${kind === 'image' ? 'an image' : 'a video'} file.`)
@@ -102,6 +115,23 @@ async function fileIn(project: string, folder: string, file: string, kind: keyof
   if (found === 'link') return refused(`${file} is refused: it is a link or lies behind one.`)
   if (found !== 'file') return refused(`${file} is refused: it isn't a file.`)
   return { file, problem: null, absent: false }
+}
+
+/** A screenshot counts only if it is a picture, and the one that was committed with the result. */
+async function screenshotIn(project: string, folder: string, file: string, saved: Saved): Promise<FileRef> {
+  const found = await fileIn(project, folder, file, 'image')
+  if (found.problem) return found
+  const refused = (problem: string) => ({ ...found, problem })
+  const handle = await open(join(project, folder, file))
+  try {
+    if ((await handle.stat()).size > LARGEST_PICTURE) return refused(`${file} is refused: it is too large.`)
+    const content = await handle.readFile()
+    if (!isPicture(content)) return refused(`${file} is refused: it isn't a PNG, JPEG or WebP picture.`)
+    if (!saved.holds(`${folder}/${file}`, content)) return refused(`${file} isn't the file that was saved in Git with the result.`)
+    return found
+  } finally {
+    await handle.close()
+  }
 }
 
 const number = (id: string) => Number(id.replace(/\D/g, ''))
@@ -148,6 +178,7 @@ export async function gather(project: string): Promise<Report> {
       module: evidence?.module ?? planned?.module ?? '',
       criteria,
       page: found === 'folder' || found === 'nothing',
+      planned: planned !== undefined,
       evidence,
       proofs: [],
       problem: unbuilt ? `${id} has no result yet.` : problem,
@@ -155,75 +186,85 @@ export async function gather(project: string): Promise<Report> {
       saved: null,
     }
     tasks.push(task)
-    const about = { task: id, requirements: [...new Set(criteria.map(requirementOf))] }
+    if (!task.planned && !unbuilt) gap('missing', id, plan.value ? "It isn't in the plan, so its result proves nothing." : "Without a plan, nothing says that this result belongs to the app.", { task: id })
     if (!evidence) {
-      gap(unbuilt ? 'not-tested' : 'missing', id, unbuilt ? 'It has no result yet.' : task.problem!, about)
+      gap(unbuilt ? 'not-tested' : 'missing', id, unbuilt ? 'It has no result yet.' : task.problem!, { task: id })
       continue
     }
 
-    task.saved = await savedIn(project, `${folder}/result.json`)
-    if (task.saved.problem) gap('missing', id, task.saved.problem, about)
-
-    for (const check of CHECKS) {
-      const results = evidence.checks.filter((each) => each.check === check)
-      if (results.some((each) => each.outcome === 'failed')) gap('failed', id, `The ${check} check failed.`, about)
-      else if (results.length === 0 || results.some((each) => each.outcome === 'not-run')) gap('not-tested', id, `The ${check} check didn't run.`, about)
-    }
+    task.saved = await savedIn(project, folder)
+    if (task.saved.problem) gap('missing', id, task.saved.problem, { task: id })
 
     for (const criterion of evidence.criteria) {
       const shots = []
-      for (const shot of criterion.screenshots) shots.push({ ...shot, ...(await fileIn(project, folder, shot.file, 'image')) })
+      for (const shot of criterion.screenshots) shots.push({ ...shot, ...(await screenshotIn(project, folder, shot.file, task.saved)) })
+      // Recordings stay outside Git and never count. What is wrong with one is only said beside it.
       const video = criterion.recording === null ? null : await fileIn(project, folder, criterion.recording, 'video')
       task.proofs.push({ ...criterion, shots, video })
-      const where = { task: id, requirements: [requirementOf(criterion.id)] }
-      for (const file of [...shots, ...(video && !video.absent ? [video] : [])]) {
-        if (file.problem) gap('missing', criterion.id, file.problem, where)
-      }
-    }
-
-    // Screenshots may hang on any criterion of a requirement, so widths are counted for the requirement.
-    for (const requirement of new Set(task.proofs.filter((each) => each.outcome === 'passed').map((each) => requirementOf(each.id)))) {
-      const shown = task.proofs.filter((each) => requirementOf(each.id) === requirement).flatMap((each) => each.shots)
-      for (const width of WIDTHS) {
-        if (!shown.some((shot) => shot.width === width && !shot.problem)) {
-          gap('missing', requirement, `There is no screenshot at ${width} px from ${id}.`, { task: id, requirements: [requirement] })
-        }
+      if (!task.planned) continue
+      for (const shot of shots) {
+        if (shot.problem) gap('missing', criterion.id, shot.problem, { task: id, requirements: [requirementOf(criterion.id)] })
       }
     }
   }
 
-  const words = new Map(brief.value?.requirements.flatMap((each) => each.criteria.map((criterion) => [criterion.id, criterion] as const)))
-  const all = [...new Set([...words.keys(), ...tasks.flatMap((task) => task.criteria)])]
-  const criteria = all.map((id): Criterion => {
-    const asked = words.get(id)
-    const covering = tasks.filter((task) => task.criteria.includes(id))
-    const found: { status: Gap['status']; why: string; task: string | null }[] = []
-    const add = (status: Gap['status'], why: string, task: string | null = null) => found.push({ status, why, task })
-    if (brief.value && !asked) add('missing', "It isn't in the brief.")
-    if (asked?.test === 'by-hand') add('not-tested', 'Checked by hand: no machine can test it.')
-    else if (covering.length === 0) add('not-tested', 'No task covers it.')
-    else {
-      for (const task of covering) {
-        const proofs = task.proofs.filter((each) => each.id === id)
-        if (!task.evidence) add(task.unbuilt ? 'not-tested' : 'missing', task.problem!, task.id)
-        else if (proofs.length === 0) add('not-tested', `The result of ${task.id} says nothing about it.`, task.id)
-        else if (proofs.some((each) => each.outcome === 'failed')) add('failed', 'Its tests failed.', task.id)
-        else if (proofs.some((each) => each.tests.length === 0)) add('not-tested', 'No test covers it.', task.id)
-        else if (proofs.some((each) => each.outcome === 'not-tested')) add('not-tested', "The tests didn't check it.", task.id)
-      }
-    }
-    for (const each of found) gap(each.status, id, each.why, { words: asked?.text ?? '', requirements: [requirementOf(id)], task: each.task })
-    return { id, text: asked?.text ?? '', status: worst(found.map((each) => each.status)), why: found.map((each) => each.why), tasks: covering.map((task) => task.id) }
-  })
+  // What the shared rule gets to see: the results of planned tasks, with the screenshots that count.
+  const results = tasks.filter((task) => task.planned && task.evidence).map((task): TaskEvidence => ({
+    ...task.evidence!,
+    criteria: task.proofs.map(({ shots, video: _, ...criterion }) => ({ ...criterion, screenshots: shots.filter((shot) => !shot.problem) })),
+  }))
 
-  const requirements = [...new Set(criteria.map((each) => requirementOf(each.id)))].sort(byNumber).map((id): Requirement => {
-    const asked = brief.value?.requirements.find((each) => each.id === id)
-    const own = criteria.filter((each) => requirementOf(each.id) === id).sort((a, b) => number(a.id.split('.')[1] ?? '') - number(b.id.split('.')[1] ?? ''))
-    const status = worst([...own.map((each) => each.status), ...gaps.filter((each) => each.requirements.includes(id)).map((each) => each.status)])
-    return { id, title: asked?.title ?? '', text: asked?.text ?? '', status, criteria: own }
+  const asked = brief.value?.requirements ?? []
+  // Without a brief, the ids are all that is left to show.
+  const unread = brief.value ? [] : [...new Set(tasks.flatMap((task) => task.criteria))]
+  const shownIds = [...new Set([...asked.map((each) => each.id), ...unread.map(requirementOf)])].sort(byNumber)
+  const requirements = shownIds.map((id): Requirement => {
+    const requirement = asked.find((each) => each.id === id)
+    const proof = requirement && proofOfRequirement(requirement, results)
+    const shared = proof?.criteria ?? unread.filter((each) => requirementOf(each) === id)
+      .map((each) => ({ id: each, text: '', outcome: 'missing' as const, why: "The brief can't be read, so nothing says what was asked.", evidence: null }))
+
+    const own = shared.map((each): Criterion => {
+      const covering = tasks.filter((task) => task.criteria.includes(each.id))
+      const found: { status: Status; why: string; task: string | null }[] = []
+      if (each.why) found.push({ status: each.outcome, why: each.why, task: each.evidence?.task ?? covering.find((task) => task.page)?.id ?? null })
+      // A person's judgement is of what was built, so something has to be built as it's written now.
+      if (each.outcome === 'by-hand' && each.evidence?.words?.[each.id] !== each.text) {
+        found.push({ status: 'not-tested', why: "Nothing was built for it as it's written now.", task: null })
+      }
+      for (const one of found) gap(one.status as Gap['status'], each.id, one.why, { words: each.text, requirements: [id], task: one.task })
+      // A result that can't be read may be the newest one, and one that isn't committed proves nothing.
+      for (const task of covering.filter((task) => (!task.evidence && !task.unbuilt) || task.saved?.problem)) {
+        found.push({ status: 'missing', why: `The proof from ${task.id} can't be relied on.`, task: task.id })
+      }
+      return { id: each.id, text: each.text, status: worst(found.map((one) => one.status)), why: found.map((one) => one.why), tasks: covering.map((task) => task.id) }
+    }).sort((a, b) => number(a.id.split('.')[1] ?? '') - number(b.id.split('.')[1] ?? ''))
+
+    // What the rule says about the requirement as a whole, such as a missing screenshot.
+    for (const why of proof?.why ?? []) {
+      if (!proof!.criteria.some((each) => each.why === why)) gap('not-tested', id, why, { words: requirement!.title, requirements: [id] })
+    }
+    const status = worst([
+      proof?.outcome ?? 'missing',
+      ...own.map((each) => each.status),
+      ...gaps.filter((each) => each.requirements.includes(id)).map((each) => each.status),
+    ])
+    return { id, title: requirement?.title ?? '', text: requirement?.text ?? '', status, criteria: own }
   })
 
   if (requirements.length === 0) gap('missing', 'Requirements', "There are none to show yet: no brief, plan or result names one.")
+
+  // The checks look at the whole project, so the newest result is the last word on the state they saw.
+  const newest = tasks.filter((task) => task.planned && task.saved?.commit)
+    .sort((a, b) => Date.parse(a.evidence!.finishedAt) - Date.parse(b.evidence!.finishedAt)).at(-1)
+  const commit = newest?.saved!.commit ?? null
+  const changed = commit ? await changedSince(project, commit) : null
+  if (commit && changed === null) gap('missing', 'Project', "Git couldn't tell whether the files have changed since the proof.")
+  if (changed?.length) {
+    const named = changed.slice(0, 5).join(', ')
+    const more = changed.length > 5 ? ` and ${changed.length - 5} more` : ''
+    gap('missing', 'Project', `Files have changed since commit ${commit!.slice(0, 12)}: ${named}${more}. The proof is for an earlier state.`)
+  }
 
   return {
     name: brief.value?.name ?? 'Your app',
@@ -232,5 +273,7 @@ export async function gather(project: string): Promise<Report> {
     requirements,
     tasks,
     gaps,
+    commit,
+    changed,
   }
 }

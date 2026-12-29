@@ -1,51 +1,93 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Act } from './app.ts'
+import { asBrief, formOf, isDraftOf, readDraft, sameBrief, standingOf, tidied, type BriefDraft, usedIds, versionOf, writeDraft } from './brief-draft.ts'
 import { BriefForm } from './brief-form.ts'
 import { html, type Children } from './html.ts'
 import { Said } from './pieces.ts'
 import type { Brief, PageApp } from './types.ts'
 
-/** The user's changes to a brief that isn't approved yet, with the version they started from. */
-const changed = new Map<string, { from: string; brief: Brief }>()
+/** The user's unsent changes, which the browser keeps. `kept` is false when it can't. */
+function useDraft(app: string): { draft: BriefDraft | null; kept: boolean; set(draft: BriefDraft | null): void } {
+  const [draft, setDraft] = useState(() => readDraft(app))
+  const [kept, setKept] = useState(true)
+  useEffect(() => {
+    const change = ({ key }: StorageEvent) => { if (isDraftOf(app, key)) setDraft(readDraft(app)) }
+    addEventListener('storage', change)
+    return () => removeEventListener('storage', change)
+  }, [app])
+  return {
+    draft, kept,
+    set: (next) => {
+      setDraft(next)
+      setKept(writeDraft(app, next))
+    },
+  }
+}
 
 export function BriefTab({ app, act, busy }: { app: PageApp; act: Act; busy: boolean }) {
-  const [editing, setEditing] = useState(false)
-  const [, redraw] = useState(0)
-  const open = app.waiting?.for === 'brief'
+  const { draft, kept, set } = useDraft(app.id)
+  const opened = useRef(false)
+  const standing = standingOf(draft, app)
+  const over = draft !== null && app.brief !== null && standing === 'none'
+  // Studio has these changes now, so there's nothing left to keep.
+  useEffect(() => { if (over) set(null) }, [over])
   if (!app.brief) return html`<${NoBrief} app=${app} />`
 
-  const from = JSON.stringify(app.brief)
-  const own = changed.get(app.id)
-  // Studio wrote a new brief in the meantime, so the changes don't fit any more.
-  if (own && (own.from !== from || !open)) changed.delete(app.id)
-  const mine = changed.get(app.id)?.brief
-  const brief = mine ?? app.brief
-  const close = () => {
-    setEditing(false)
-    // The form takes its buttons with it, and the focus shouldn't go too.
-    document.getElementById('work')?.focus({ preventScroll: true })
+  const theirs = app.brief
+  const fits = standing === 'fits' ? draft : null
+  const brief = fits?.kept ?? theirs
+  const open = app.waiting?.for === 'brief'
+  // The form and some buttons go away with their use, and the focus shouldn't go too.
+  const steady = () => document.getElementById('work')?.focus({ preventScroll: true })
+  const change = (next: BriefDraft | null) => {
+    set(next)
+    steady()
   }
-  const keep = (next: Brief | null) => {
-    if (next) changed.set(app.id, { from, brief: next })
-    else changed.delete(app.id)
-    close()
-    redraw((n) => n + 1)
+  const edit = () => {
+    opened.current = true
+    set({ from: theirs, kept: fits?.kept ?? null, form: formOf(brief) })
   }
+  const keep = (next: Brief) => change(sameBrief(next, tidied(theirs)) ? null : { from: theirs, kept: next, form: null })
+  const approve = async () => { if (await act({ do: 'approve-brief', brief })) set(null) }
 
-  if (editing && open) return html`<${BriefForm} brief=${brief} save=${keep} cancel=${close} />`
+  if (fits?.form) {
+    return html`<${BriefForm} form=${fits.form} change=${(form: BriefDraft['form']) => set({ ...fits, form })} ids=${() => usedIds(app)} opened=${opened.current} kept=${kept}
+      save=${() => keep(asBrief(fits.form!))} cancel=${() => change(fits.kept ? { ...fits, form: null } : null)} />`
+  }
   return html`
+    ${draft && standing !== 'fits' && standing !== 'none' && html`<${Unsent} draft=${draft} standing=${standing} use=${() => change({ ...draft, from: theirs })} drop=${() => change(null)} />`}
     <article class="paper">
       <${ReadBrief} brief=${brief} />
       ${open && html`
         <div class="buttons end">
-          <button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act({ do: 'approve-brief', brief })}>Approve the brief</button>
-          <button type="button" class="outline" onClick=${() => setEditing(true)}>Change it</button>
-          ${mine
-            ? html`<span class="muted">This includes your changes.</span><button type="button" class="plain" onClick=${() => keep(null)}>Undo my changes</button>`
+          <button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || approve()}>Approve the brief</button>
+          <button type="button" class="outline" onClick=${edit}>Change it</button>
+          ${fits
+            ? html`<span class="muted">This includes your changes.</span><button type="button" class="plain" onClick=${() => change(null)}>Undo my changes</button>`
             : html`<span class="muted">Nothing gets built before you approve this.</span>`}
         </div>`}
       ${!open && app.step !== 'questions' && app.step !== 'brief' && html`<p class="muted">You approved this brief. ${app.step === 'done' ? 'To add something, describe it in the conversation.' : ''}</p>`}
     </article>`
+}
+
+const UNSENT = {
+  'later': { title: 'You have changes that aren\'t sent yet', text: 'They\'re kept here. You can go on with them as soon as Studio waits for your approval.' },
+  'changed': { title: 'This brief changed after you started changing it', text: 'Below is the new one, without your changes. You can use your version instead, which replaces all of it.' },
+  'approved-without': { title: 'This brief was approved without your last changes', text: 'Below is the one that counts. If something from yours is missing, describe it in the conversation.' },
+}
+
+function Unsent({ draft, standing, use, drop }: { draft: BriefDraft; standing: keyof typeof UNSENT; use(): void; drop(): void }) {
+  const { title, text } = UNSENT[standing]
+  return html`
+    <section class="card ask" role="status">
+      <h2>${title}</h2>
+      <p>${text}</p>
+      <details><summary>See my version</summary><article class="paper"><${ReadBrief} brief=${versionOf(draft)} /></article></details>
+      <div class="buttons">
+        ${standing === 'changed' && html`<button type="button" class="dark" onClick=${use}>Use my version</button>`}
+        <button type="button" class="light" onClick=${drop}>Throw mine away</button>
+      </div>
+    </section>`
 }
 
 function ReadBrief({ brief }: { brief: Brief }) {
