@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, type Page } from '@playwright/test'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { backup } from 'node:sqlite'
 import { migrate, open } from '../../src/database'
 
@@ -8,9 +10,12 @@ export { expect } from '@playwright/test'
 /** Like Playwright's own `test`. Every test starts with the data that the migrations put into the database, and nothing else. */
 export const test = base.extend<{ freshData: void; accessible: void }>({
   freshData: [async ({}, use) => {
+    const file = process.env.DATABASE_FILE!
+    mkdirSync(dirname(file), { recursive: true })
     const fresh = open(':memory:')
     migrate(fresh)
-    await backup(fresh, process.env.DATABASE_FILE!)
+    // The running site has this file open, and sees the new content.
+    await backup(fresh, file)
     fresh.close()
     await use()
   }, { auto: true }],
