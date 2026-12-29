@@ -3,6 +3,7 @@
 Date: 2026-12-28
 Status: approved on 2026-12-28, together with the screens in `mockups/project/`. Shared knowledge was added and approved on 2026-12-29.
 "Studio" is a working name.
+Changed on 2026-12-29 by the user: Studio is a standalone app with its own window, not a page in the browser. Tickets 15 and 16 say how. Where this document speaks of a browser tab, a terminal or keys in variables, they decide.
 
 ## 1. What it is and why
 

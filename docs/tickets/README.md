@@ -17,6 +17,8 @@ Design: [`docs/superpowers/specs/2026-12-28-studio-design.md`](../superpowers/sp
 | [11 Ready for cloud agents](11-cloud-test.md) | `docs`, `cli` | 08 |
 | [12 What the first real model showed](12-first-trials.md) | `engine`, `page`, `cli` | 08 |
 | [13 The user's work and computer stay safe](13-your-work-is-safe.md) | `engine`, `cli` | 12 |
+| [15 Studio is a standalone app](15-standalone-app.md) | `app` | 08 |
+| [16 Setting up without a terminal](16-no-terminal.md) | `app`, `page`, `cli` | 14, 15 |
 | [14 No dead ends, and "done" stays true](14-no-dead-ends.md) | `engine`, `page` | 12 |
 
 ## Rules for every ticket
