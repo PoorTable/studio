@@ -1,0 +1,12 @@
+{
+  "name": "@studio/engine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@studio/agents": "0.0.0",
+    "@studio/project": "0.0.0"
+  }
+}

@@ -29,6 +29,10 @@ export async function readAs<T extends z.ZodType>(schema: T, file: string): Prom
   return parseAs(schema, await readFile(file, 'utf8'))
 }
 
+export function toYaml(value: unknown): string {
+  return stringify(value, { lineWidth: 100 })
+}
+
 export async function writeYaml(file: string, value: unknown): Promise<void> {
-  await writeFile(file, stringify(value, { lineWidth: 100 }))
+  await writeFile(file, toYaml(value))
 }

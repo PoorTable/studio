@@ -1,0 +1,46 @@
+import type { Architecture, Brief, CheckResult, Direction, Look, Plan, Requirement, Settings, Task } from '@studio/project'
+
+export const requirement = (number: number, criteria: Requirement['criteria'] = [{ id: `R${number}.1`, text: `Part ${number} works`, test: 'browser' }]): Requirement =>
+  ({ id: `R${number}`, title: `Part ${number}`, text: `I want part ${number}`, criteria })
+
+export const brief = (requirements: Requirement[] = [requirement(1), requirement(2)], changes: Partial<Brief> = {}): Brief => ({
+  name: null, idea: 'a habit tracker', summary: 'Track habits.', audience: 'Two people',
+  pages: [{ path: '/', name: 'Home', purpose: 'See the week' }], data: [], requirements, assumptions: [], outOfScope: [], ...changes,
+})
+
+export const task = (number: number, changes: Partial<Task> = {}): Task => ({
+  id: `T${number}`, title: `Build part ${number}`, module: `part-${number}`, criteria: [`R${number}.1`], details: `Make part ${number}.`,
+  files: [], names: [], dependsOn: [], packages: [], components: [], ...changes,
+})
+
+export const plan = (tasks: Task[] = [task(1), task(2)]): Plan => ({ tasks })
+
+export const architecture = (names: string[] = ['part-1', 'part-2']): Architecture =>
+  ({ modules: names.map((name) => ({ name, purpose: `Holds ${name}`, uses: [] })) })
+
+export const direction = (name: string, changes: Partial<Direction> = {}): Direction => ({
+  name, idea: `${name} and simple`, productName: 'Twosome', voice: ['warm'],
+  colors: {
+    background: '#ffffff', surface: '#f8f8f8', text: '#111111', 'text-muted': '#444444', border: '#dddddd', primary: '#0044aa', 'on-primary': '#ffffff',
+    accent: '#884400', 'on-accent': '#ffffff', danger: '#aa0000', 'on-danger': '#ffffff', success: '#006622', focus: '#0044aa',
+  },
+  fonts: { heading: 'Plain', body: 'Plain' }, corners: 'soft', density: 'normal', ...changes,
+})
+
+export const look = (...names: string[]): Look => ({
+  directions: (names.length > 0 ? names : ['Calm', 'Bright']).map((name) => direction(name)),
+  screen: [{ part: 'header', links: ['Home'] }, { part: 'footer', text: 'Made at home' }],
+})
+
+export const CHECK_NAMES = ['scope', 'code', 'acceptance'] as const
+
+export const passed = (names: readonly CheckResult['check'][] = CHECK_NAMES): CheckResult[] =>
+  names.map((check) => ({ check, outcome: 'passed', failures: [], ms: 1 }))
+
+export const settings = (changes: Partial<Settings> = {}): Settings => {
+  const models = [{ model: 'red', localModel: null, passEnv: [] }]
+  return {
+    models: { questions: models, design: models, planning: models, tests: models, building: models },
+    localOnly: false, shareLessons: true, limits: { costUsd: null, minutes: null, attempts: 3 }, ...changes,
+  }
+}
