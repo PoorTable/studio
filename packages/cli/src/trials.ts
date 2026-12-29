@@ -147,7 +147,7 @@ async function passes(test: string, week: string, signal?: AbortSignal): Promise
  * Reads a file the agent left. Studio itself isn't confined, so it never follows a link,
  * which could lead to a private file, and never opens a pipe, which could wait forever.
  */
-async function readPlain(copy: string, name: string): Promise<{ text: string; problem: '' } | { text: null; problem: string }> {
+export async function readPlain(copy: string, name: string): Promise<{ text: string; problem: '' } | { text: null; problem: string }> {
   const path = join(copy, name)
   try {
     if ((await realpath(dirname(path))) !== dirname(path)) return { text: null, problem: `${name} is behind a link.` }

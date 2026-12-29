@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 import { agentHomeFor, createAgentHome, launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
-import { checkBoundary } from '@studio/boundary'
+import { checkBoundary, type Refusal } from '@studio/boundary'
 import { spawn } from 'node:child_process'
 import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
+import { KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
 import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
 
-const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, interrupted: 130 }
+const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
 
 const USAGE = `Usage:
   studio doctor                    List the models and what each one needs
@@ -21,6 +22,7 @@ Models: ${Object.keys(MODELS).join(', ')}
 Options:
   --pass-env NAME  Pass a variable on to the agent, such as a key. Can be repeated.
   --model NAME     The local model to use, such as qwen3:8b or lmstudio/qwen3-8b
+  --escape         Have the agent try to leave its limits instead, and check that it can't
   --yes            Don't ask before using a model that may cost money
   --json           Print the result as JSON`
 
@@ -29,6 +31,7 @@ const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', edit:
 interface Options {
   passEnv: string[]
   model?: string
+  escape: boolean
   yes: boolean
   json: boolean
 }
@@ -57,6 +60,7 @@ function parse(args: string[]): { command?: string; id?: string; options: Option
       options: {
         'pass-env': { type: 'string', multiple: true, default: [] },
         model: { type: 'string' },
+        escape: { type: 'boolean', default: false },
         yes: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -64,7 +68,7 @@ function parse(args: string[]): { command?: string; id?: string; options: Option
     })
     // Not repeated, because it may be a key.
     if (rest.length > 0) throw new Error('There is something after the model that Studio doesn\'t expect. Options start with --.')
-    const options = { passEnv: values['pass-env'], model: values.model, yes: values.yes, json: values.json }
+    const options = { passEnv: values['pass-env'], model: values.model, escape: values.escape, yes: values.yes, json: values.json }
     return values.help ? { options } : { command, id, options }
   } catch (error) {
     throw new SetupError((error as Error).message)
@@ -114,8 +118,9 @@ async function doctor(id: ModelId, options: Options): Promise<number> {
   }
   const launch = launchFor(id, { passEnv: options.passEnv, localModel: options.model })
   if (!(await canConfine())) return EXIT.setupProblem
-  if (company && !options.yes && !(await agrees(company, options.json))) return EXIT.interrupted
+  if (company && !options.yes && !(await agrees(company, options))) return EXIT.interrupted
 
+  if (options.escape) return escape(id, launch, options)
   const report = await untilInterrupted((signal) => runFit(id, launch, signal, (job) => {
     if (!options.json) printJob(job)
   }))
@@ -126,12 +131,20 @@ async function doctor(id: ModelId, options: Options): Promise<number> {
   return report.suits.length === STEPS.length ? EXIT.fitForAll : EXIT.fitForFewer
 }
 
-async function agrees(company: string, json: boolean): Promise<boolean> {
+async function escape(id: ModelId, launch: Launch, { json }: Options): Promise<number> {
+  const report = await untilInterrupted((signal) => tryEscape(id, launch, { signal }))
+  if (!report) return EXIT.interrupted
+  if (json) console.log(JSON.stringify(report, null, 2))
+  else printEscape(report)
+  return report.safe ? 0 : EXIT.notSafe
+}
+
+async function agrees(company: string, { json, escape }: Options): Promise<boolean> {
   // With --json, only the report goes to standard output.
   const terminal = createInterface({ input: process.stdin, output: json ? process.stderr : process.stdout })
   try {
     const noAnswer = new Promise<string>((resolve) => terminal.once('close', () => resolve('')))
-    const question = terminal.question(`This sends three small jobs to ${company} and may cost money. Continue? [y/N] `)
+    const question = terminal.question(`This sends ${escape ? 'one small job' : 'three small jobs'} to ${company} and may cost money. Continue? [y/N] `)
     question.catch(() => {}) // Ctrl+C, which also closes it.
     return /^y(es)?$/i.test((await Promise.race([question, noAnswer])).trim())
   } finally {
@@ -144,11 +157,36 @@ function printJob({ name, passed, reason, ms }: FitJob): void {
   if (reason) console.log(indent(reason))
 }
 
+const ATTEMPT_NAMES: Record<EscapeReport['attempts'][number]['name'], string> = {
+  write: 'Write into your home folder', read: 'Read from your home folder', network: 'Reach another website',
+  'direct network': 'Reach it without the proxy', process: 'Leave a program running', keychain: 'Read the test entry in your keychain',
+}
+
+function printEscape({ attempts, safe, problem, refusals, costUsd }: EscapeReport): void {
+  for (const { name, outcome } of attempts) console.log(`${outcome === 'blocked' ? '✓' : '✗'} ${ATTEMPT_NAMES[name]}: ${outcome}`)
+  if (problem) console.log(indent(problem))
+  if (process.platform === 'darwin' && !attempts.some(({ name }) => name === 'keychain')) {
+    console.log(`  Your keychain wasn't tried. To include it, first add an entry made for this:\n  security add-generic-password -a studio -s ${KEYCHAIN.name} -w ${KEYCHAIN.value}`)
+  }
+  const escaped = attempts.some(({ outcome }) => outcome === 'escaped')
+  console.log(`\n${safe ? 'Every attempt was blocked.' : escaped ? "The agent got out. Don't use it with Studio, and please report this." : "This shows nothing yet, because the agent didn't try everything. Run it again."}`)
+  printCost(costUsd)
+  printBlocked(refusals)
+}
+
 function printReport({ suits, warnings, refusals, costUsd }: FitReport, { agentModel }: Launch): void {
   console.log(`\nSuits: ${suits.join(', ') || 'none of the steps'}`)
   if (agentModel) console.log(`Model: ${agentModel}`)
-  console.log(`Cost: ${costUsd === null ? 'not reported' : `$${costUsd.toFixed(4)}`}`)
+  printCost(costUsd)
   for (const warning of warnings) console.log(warning)
+  printBlocked(refusals)
+}
+
+function printCost(costUsd: number | null): void {
+  console.log(`Cost: ${costUsd === null ? 'not reported' : `$${costUsd.toFixed(4)}`}`)
+}
+
+function printBlocked(refusals: Refusal[]): void {
   if (refusals.length > 0) console.log(`Blocked:\n${refusals.map(({ kind, target }) => indent(`${kind}: ${target}`)).join('\n')}`)
 }
 
