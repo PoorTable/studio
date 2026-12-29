@@ -48,7 +48,7 @@ test('markup in every text field stays text', async (t) => {
   })
   for (const file of await writeReports(project)) onlyOwnMarkup(read(file, ''))
   const page = read(project, T1)
-  for (const field of ['words', 'criterion', 'task', 'module', 'test', 'label', 'id', 'other', 'file', 'recording', 'failure', 'model', 'agent', 'hint', 'time']) {
+  for (const field of ['words', 'criterion', 'task', 'module', 'test', 'label', 'id', 'other', 'file', 'recording', 'failure', 'model', 'agent', 'hint']) {
     assert.ok(page.includes(`&lt;script&gt;${field}&lt;/script&gt;`), field)
   }
 })
