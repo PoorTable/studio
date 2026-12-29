@@ -111,7 +111,7 @@ export function fakeKnowledge(changes: Partial<Knowledge> = {}) {
   const lessons: Lesson[] = []
   const used: [string[], boolean][] = []
   const searches: Parameters<Knowledge['find']>[0][] = []
-  const hint: Hint = { id: 'g1', kind: 'guide', title: 'How forms work', text: 'Forms need labels.' }
+  const hint: Hint = { id: 'g1', kind: 'guide', title: 'How forms work', text: 'Forms need labels.', mayLeave: true }
   const knowledge: Knowledge = {
     find: (search) => (searches.push(search), [hint]),
     closest: () => lessons, used: (ids, passed) => void used.push([ids, passed]),

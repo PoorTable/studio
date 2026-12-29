@@ -4,9 +4,15 @@ import type { Architecture, Brief, Plan, Requirement, Task } from '@studio/proje
 const MOST_CRITERIA = 5
 const MOST_FILES = 6
 
+/** Whether a requirement still is what it was, maybe in other words. An id can come back for something else. */
+export function isSame(old: Requirement, now: Requirement): boolean {
+  return old.id === now.id && (old.title === now.title || old.text === now.text)
+}
+
 /** The criteria that still have to be built: all of them, or those that a change adds or rewrites. */
 export function openCriteria(before: Brief | null, brief: Brief): Requirement['criteria'] {
-  const known = new Map(before?.requirements.flatMap(({ criteria }) => criteria).map((each) => [each.id, each]))
+  const kept = before?.requirements.filter((old) => brief.requirements.some((now) => isSame(old, now))) ?? []
+  const known = new Map(kept.flatMap(({ criteria }) => criteria).map((each) => [each.id, each]))
   return brief.requirements.flatMap(({ criteria }) => criteria).filter(({ id, text, test }) => {
     const old = known.get(id)
     return old?.text !== text || old.test !== test

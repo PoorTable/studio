@@ -9,7 +9,7 @@ export type OpenQuestion = Extract<Question, { done: false }>
 export type Outcome = 'ok' | 'failed' | 'unavailable' | 'no-sign-in' | 'uncounted'
 
 /** A lesson or guide that a job was given. */
-export interface HintUse { id: string; title: string }
+export interface HintUse { id: string; title: string; mayLeave: boolean }
 
 /** A failure of a check that later work fixed, so there may be something to learn. */
 export interface Fixed { failed: string; passed: string; problems: string[]; check: string | null; model: ModelChoice }

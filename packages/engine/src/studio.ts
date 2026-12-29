@@ -96,6 +96,17 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
     if (!app || isClosing) throw new ActionError(app ? 'Studio is stopping.' : "This app doesn't exist.")
     return app
   }
+  /** Listing the lessons writes the switches of each app into its own. */
+  const updateLessons = () => {
+    try {
+      options.knowledge.list()
+    } catch {
+      // The store says what is wrong with it where the lessons are shown.
+    }
+  }
+  // The store asks what this function returns, so it gets an answer only after the caller has it.
+  setImmediate(() => { if (!isClosing) updateLessons() })
+
   const defaults = (): Settings => readJson<Settings | null>(defaultsFile, null) ?? firstReady(models)
 
   return {
@@ -117,7 +128,7 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
       if (isClosing) throw new ActionError('Studio is stopping.')
       const first = { is: 'created' as const, idea: text(idea), settings: usable(settings ?? defaults()) }
       const listed: string[] = readJson(listFile, [])
-      const folder = newFolder(options.projects, first.idea, new Set([...listed.map((each) => basename(each)), ...apps.keys()]))
+      const folder = newFolder(options.projects, first.idea, new Set([ALL_APPS, ...listed.map((each) => basename(each)), ...apps.keys()]))
       const id = basename(folder)
       writeJson(listFile, [...listed, folder]) // First, so that the name is taken whatever happens next.
       const app = openApp(folder, { ...first, id }, surroundings)
@@ -127,6 +138,7 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
     },
     async act(id, action) {
       existing(id).act(action)
+      if (action.do === 'settings') updateLessons()
     },
     lessons: () => ({ lessons: options.knowledge.list(), problem: options.knowledge.problem() }),
     editLesson(id, changes) {
@@ -170,6 +182,9 @@ function firstReady(models: ModelInfo[]): Settings {
     localOnly: false, shareLessons: true, limits: { costUsd: null, minutes: null, attempts: 3 },
   }
 }
+
+/** What a lesson for every app has in place of an app's id. */
+const ALL_APPS = 'everyone'
 
 const SMALL_WORDS = new Set(['a', 'an', 'the', 'for', 'of', 'to', 'and', 'or', 'with', 'my', 'our', 'in', 'on', 'that', 'where', 'i', 'we', 'want', 'site', 'website', 'app', 'page'])
 

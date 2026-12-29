@@ -76,6 +76,12 @@ async function changed(w: World, request = 'Also part 2') {
   return { studio, id, seen, finish: async () => ({ state: await agreeUntil(studio, id, isDone), kinds: w.agent.calls.slice(before).map(({ kind }) => kind) }) }
 }
 
+/** An agent that makes the first part a second time. The usual one would write the same files again, which is refused. */
+const builtAgain: Record<'tests' | 'build', (Script | null)[]> = {
+  tests: [null, ({ write }) => write('tests/acceptance/R1.spec.ts', "test('R1.1: new words', async () => {})\n")],
+  build: [null, ({ write }) => write('src/features/part-1/index.ts', '// works R1.1;\n// again\n')],
+}
+
 describe('a change to a finished app', { concurrency: 2 }, () => {
   test('goes from a request to new tested parts, and leaves the finished ones and the look alone', async (t) => {
     const w = world(t)
@@ -159,6 +165,30 @@ describe('a change to a finished app', { concurrency: 2 }, () => {
     assert.deepEqual([words!.R1, words!['R1.1']], ['I want part 1 on every page', 'Part 1 works'])
     assert.equal(proofOfRequirement(again, state.tasks.flatMap(({ evidence }) => evidence ?? [])).outcome, 'passed')
     assert.deepEqual(w.blueprint.seen.requests.slice(-2).map(({ task }) => task.criteria), [['R2.1'], ['R2.1', 'R1.1']], 'only new tests have to fail first')
+  })
+
+  test('that uses an id for something else gets new tests and a new part, and nothing of the old one counts', async (t) => {
+    const recipes = { ...requirement(1), title: 'Recipes', text: 'I want recipes' }
+    const w = world(t, { scripts: { brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([recipes], { name: 'Twosome' })))], ...builtAgain } })
+    const { studio, id, finish } = await changed(w, 'Recipes instead')
+    const testFile = 'tests/acceptance/R1.spec.ts'
+    await agreeUntil(studio, id, () => w.agent.count('plan') === 2)
+    assert.ok(!gitIn(projectOf(w), 'ls-files').split('\n').includes(testFile), 'the tests of the old one are gone')
+    assert.notEqual(proofOfRequirement(recipes, studio.app(id)!.tasks.flatMap(({ evidence }) => evidence ?? [])).outcome, 'passed')
+    const { state, kinds } = await finish()
+    assert.deepEqual(kinds, ['questions', 'brief', 'plan', 'tests', 'build'])
+    assert.deepEqual(state.tasks.map(({ evidence }) => [evidence!.task, evidence!.criteria.map((each) => each.id)]), [['T1', ['R1.1']], ['T2', ['R1.1']]])
+    assert.equal(state.tasks[1]!.evidence!.words!.R1, 'I want recipes')
+    assert.ok(gitIn(projectOf(w), 'ls-files').split('\n').includes(testFile))
+  })
+
+  test('lets a later part ignore how a part looked that was built again since', async (t) => {
+    const again = requirement(1, [{ id: 'R1.1', text: 'Part 1 works offline', test: 'browser' }])
+    const w = world(t, { scripts: { brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([again, requirement(2)], { name: 'Twosome' })))], ...builtAgain } })
+    const { finish } = await changed(w)
+    await finish()
+    const finished = w.blueprint.seen.requests.filter(({ evidence }) => evidence).map(({ task, finished }) => [task.id, finished])
+    assert.deepEqual(finished.at(-1), ['T3', ['T2']], 'and not T1')
   })
 
   test('needs a criterion that shows it, or there would be nothing to check', async (t) => {

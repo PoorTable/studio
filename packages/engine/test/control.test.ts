@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { agreeUntil, choice, fakeBlueprint, filesIn, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script, type World } from './fixture.ts'
+import { agreeUntil, choice, fakeBlueprint, filesIn, isDone, isWaitingFor, opened, until, withModels, world, type Script, type World } from './fixture.ts'
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 const broken: Script = ({ write }) => write('src/features/part-1/index.ts', 'BROKEN')
@@ -25,9 +25,6 @@ describe('"local only"', { concurrency: 2 }, () => {
     await studio.act(id, { do: 'help', answer: 'Try again' })
     await until(studio, id, isDone)
     assert.deepEqual([...new Set(w.agent.calls.map(({ model }) => model))], ['tiny'])
-    // Results are committed, and a cloud model may work on the project later.
-    assert.deepEqual(studio.app(id)!.tasks[0]!.evidence!.hints, [])
-    assert.ok(!gitIn(join(w.root, 'projects', id), 'ls-files').split('\n').some((path) => readFileSync(join(w.root, 'projects', id, path), 'utf8').includes('How forms work')))
   })
 
   test('waits when no local model is chosen', async (t) => {

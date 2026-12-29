@@ -50,5 +50,5 @@ function reason({ outcome, detail }: JobResult): string {
 
 /** The line in the journal for a finished job. */
 export function tried({ job, task, model }: JobStep, ended: Ended, more: { draft?: string | null; hints?: HintUse[] } = {}) {
-  return { is: 'tried' as const, job, task, model, ...ended, draft: more.draft ?? null, hints: more.hints ?? [] }
+  return { is: 'tried' as const, job, task, model, ...ended, draft: more.draft ?? null, hints: (more.hints ?? []).map(({ id, title, mayLeave }) => ({ id, title, mayLeave })) }
 }

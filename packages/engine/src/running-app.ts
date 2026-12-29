@@ -133,7 +133,8 @@ export function openApp(folder: string, first: Happening | null, { options, site
     isTalking: () => ['questions', 'brief', 'look'].includes(stepOf(record)),
     state: (): AppState => view(record, nowOf(), around()),
     summary: (): AppSummary => summary(record, nowOf(), around()),
-    lessonSwitches: () => ({ localOnly: record.settings.localOnly, shareLessons: record.settings.shareLessons }),
+    /** Undefined when the journal can't be read, because nobody knows then what the user chose. */
+    lessonSwitches: () => (broken ? undefined : { localOnly: record.settings.localOnly, shareLessons: record.settings.shareLessons }),
     glance: () => { if (!broken) sites.glance(shownApp) },
     /** Before the first step: removes what an earlier run left. */
     clear: () => workshop.clear(),

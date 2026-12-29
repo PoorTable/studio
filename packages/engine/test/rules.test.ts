@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Architecture, Plan } from '@studio/project'
-import { briefProblems, openCriteria, planProblems } from '../src/rules.ts'
+import type { Architecture, Plan, Requirement } from '@studio/project'
+import { briefProblems, describedAgain, openCriteria, planProblems } from '../src/rules.ts'
 import { architecture, brief, plan, requirement, task } from './samples.ts'
 
 const problems = (changes: { plan?: Plan; architecture?: Architecture; before?: Architecture; taken?: string[]; components?: string[] } = {}) => planProblems(
@@ -68,4 +68,15 @@ test('a change adds or changes at least one criterion, and only those are planne
   assert.deepEqual(briefProblems(after, before), [])
   assert.deepEqual(openCriteria(before, after).map(({ id }) => id), ['R2.1', 'R3.1'])
   assert.deepEqual(openCriteria(null, before).map(({ id }) => id), ['R1.1', 'R2.1'])
+})
+
+test('an id that is used for something else starts over, also where a criterion says the same as before', () => {
+  const before = brief([requirement(1), requirement(2)])
+  const ids = (changes: Partial<Requirement>) => {
+    const after = brief([requirement(1), { ...requirement(2), ...changes }])
+    return [openCriteria(before, after).map(({ id }) => id), describedAgain(before, after)]
+  }
+  assert.deepEqual(ids({ title: 'Recipes', text: 'I want recipes' }), [['R2.1'], []])
+  assert.deepEqual(ids({ text: 'I want part 2 on every page' }), [[], ['R2.1']])
+  assert.deepEqual(ids({ title: 'Part two' }), [[], []])
 })

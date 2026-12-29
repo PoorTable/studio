@@ -26,7 +26,7 @@ export async function confirmTests(app: App, id: string): Promise<void> {
 
 /** Runs every check on finished work. Only what passes them all becomes part of the project. */
 export async function checkWork(app: App, id: string): Promise<void> {
-  const { repository, options } = app
+  const { repository } = app
   const own = taskOf(app.record, id)
   const { task } = own
   const problem = await packagesProblem(app, own.work!)
@@ -39,8 +39,7 @@ export async function checkWork(app: App, id: string): Promise<void> {
     const { checks, problems, proven } = await prove(app, request, await runChecks(app, request), {
       task: id, title: task.title, module: task.module,
       builtBy: { model: last.model.model, agentModel: last.model.localModel, attempts: own.builds }, costUsd: own.costUsd,
-      // Committed, so a cloud model may read it later. What a local model was given may be private.
-      hints: options.isCloud(last.model) ? last.hints.map(({ title }) => title) : [],
+      hints: last.hints.filter(({ mayLeave }) => mayLeave).map(({ title }) => title), // Committed, so a cloud model may read them later.
       words: { ...wordsOf(brief, own.retests), ...(own.tests?.words ?? wordsOf(brief, task.criteria)) },
     })
     const ms = Math.round(performance.now() - startedAt)
@@ -126,12 +125,18 @@ async function inCheckCopy(app: App, { task }: TaskRecord, draft: { base: string
   }
 }
 
-/** Earlier parts that have to look the same: not those from before another look, and not the one that this part changes. */
+/**
+ * Earlier parts that have to look the same: not those from before another look, not the one that this part
+ * changes, and none whose criteria are gone, read differently, or were shown again by a later part.
+ */
 function finishedBefore({ record }: App, id: string): string[] {
   const own = new Set(taskOf(record, id).task.criteria.map(requirementOf))
-  return record.tasks
-    .filter(({ task, evidence, look }) => evidence !== null && task.id !== id && look === record.looks && !task.criteria.some((each) => own.has(requirementOf(each))))
-    .map(({ task }) => task.id)
+  const now = wordsOf(record.brief!, record.brief!.requirements.flatMap(({ criteria }) => criteria.map((each) => each.id)))
+  const done = record.tasks.flatMap(({ evidence, look }) => (evidence ? [{ ...evidence, look }] : []))
+  const isCurrent = ({ criteria, words, finishedAt }: (typeof done)[number]) => criteria.every(({ id: each }) => !own.has(requirementOf(each))
+    && words?.[each] === now[each]
+    && !done.some((other) => Date.parse(other.finishedAt) > Date.parse(finishedAt) && other.criteria.some((later) => later.id === each)))
+  return done.filter((each) => each.task !== id && each.look === record.looks && isCurrent(each)).map(({ task }) => task)
 }
 
 /** There is something to learn only if the checks refused earlier work and the work itself changed since. */

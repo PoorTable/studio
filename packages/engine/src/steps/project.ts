@@ -5,6 +5,7 @@ import type { App } from '../app.ts'
 import { readOwn, readResult } from '../leftovers.ts'
 import { isDone } from '../next.ts'
 import type { Files } from '../repository.ts'
+import { isSame } from '../rules.ts'
 
 /** Makes the project from the starter. Its folder stays as it is until the commit is in the journal. */
 export async function prepare(app: App): Promise<void> {
@@ -37,11 +38,12 @@ export async function saveBrief(app: App): Promise<void> {
   const { record, repository, options } = app
   const brief = record.brief!
   const files: Files = new Map([['studio/brief.yaml', Buffer.from(toYaml(brief))]])
-  // The tests of a requirement that the user took out would keep asking for it.
+  // The tests of a requirement that is gone, or that only a person can judge now, would keep asking for it.
   const tree = await repository.tree(record.commit!)
-  for (const { id } of record.before?.requirements ?? []) {
-    const path = options.blueprint.checks.testFile(id)
-    if (!brief.requirements.some((each) => each.id === id) && tree.has(path)) files.set(path, null)
+  for (const old of record.before?.requirements ?? []) {
+    const path = options.blueprint.checks.testFile(old.id)
+    const isTested = brief.requirements.some((now) => isSame(old, now) && now.criteria.some(({ test }) => test === 'browser'))
+    if (!isTested && tree.has(path)) files.set(path, null)
   }
   const message = record.request === null ? 'Approve the brief' : 'Approve a change to the brief'
   app.append({ is: 'brief-saved', commit: await repository.write({ parent: record.commit, files, message, name: 'brief' }) })

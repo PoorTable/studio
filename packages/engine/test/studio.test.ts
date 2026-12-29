@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { ActionError, type Action } from '@studio/project'
 import { writeReports } from '../../evidence/src/index.ts'
-import { openStudio } from '../src/index.ts'
-import { agreeUntil, choice, fakeBlueprint, filesIn, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script } from './fixture.ts'
+import { openStudio, type Engine } from '../src/index.ts'
+import { agreeUntil, choice, fakeBlueprint, fakeKnowledge, filesIn, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script } from './fixture.ts'
+import { settings } from './samples.ts'
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 
@@ -169,6 +171,7 @@ describe('Studio', { concurrency: 2 }, () => {
     assert.deepEqual(second.apps().map(({ id }) => id), ['habits', 'recipes'])
     const { waiting, step } = second.app('habits')!
     assert.match(waiting?.for === 'problem' ? waiting.detail : '', /damaged in line \d+/)
+    assert.equal(second.switches('habits'), undefined, 'nobody knows them now')
     assert.notEqual(step, 'done')
     await assert.rejects(second.act('habits', { do: 'continue' }), ActionError)
     await agreeUntil(second, 'recipes', isDone)
@@ -191,6 +194,38 @@ describe('Studio', { concurrency: 2 }, () => {
     await second.close()
     rmSync(join(w.root, 'projects'), { recursive: true })
     assert.equal(await (await opened(w)).create('habits'), 'habits-3')
+  })
+
+  test('never names an app “everyone”, which is what a lesson for all apps says', async (t) => {
+    assert.equal(await (await opened(world(t))).create('Everyone'), 'everyone-2')
+  })
+
+  test('titles of private lessons stay out of what is committed', async (t) => {
+    const hint = (id: string, mayLeave: boolean) => ({ id, kind: 'lesson' as const, title: `Title ${id}`, text: 'Do it well.', mayLeave })
+    const w = world(t, { knowledge: fakeKnowledge({ find: () => [hint('private', false), hint('open', true)] }) })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const { tasks } = await agreeUntil(studio, id, isDone)
+    assert.deepEqual(tasks[0]!.evidence!.hints, ['Title open'])
+    const folder = join(w.root, 'projects', id)
+    assert.ok(!gitIn(folder, 'ls-files').split('\n').some((path) => readFileSync(join(folder, path), 'utf8').includes('Title private')))
+  })
+
+  test('has an app’s switches written into its lessons once it can answer, and whenever the user changes them', async (t) => {
+    const seen: unknown[] = []
+    let studio: Engine | undefined
+    const w = world(t, { knowledge: fakeKnowledge({ list: () => (seen.push(studio?.switches('habits')), []) }) })
+    studio = await opened(w)
+    await nextTurn()
+    const id = await studio.create('habits')
+    assert.equal(seen.length, 1)
+    await studio.act(id, { do: 'settings', settings: settings({ localOnly: true, shareLessons: false }) })
+    assert.deepEqual(seen[1], { localOnly: true, shareLessons: false })
+    await studio.close()
+    studio = undefined
+    studio = await opened(w)
+    await nextTurn()
+    assert.deepEqual(seen[2], { localOnly: true, shareLessons: false })
   })
 
   test('actions that don’t fit the moment change nothing', async (t) => {
