@@ -10,17 +10,25 @@ import { KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
 import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
 import { saveFit } from './models.ts'
+import { open } from './open.ts'
 
 const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
 
-const USAGE = `Usage:
-  studio doctor                    List the models and what each one needs
-  studio doctor <model> [options]  Give a model three small jobs and say what it suits
-  studio signin <model>            Sign in with a plan instead of a key
+const USAGE = `Studio turns an idea into a tested website, with AI agents that you choose.
+
+  studio                 Open Studio in your browser
+  studio check           Check the website in this folder, without any AI
+  studio doctor          List the models and what each one needs
+  studio doctor <model>  Give a model three small jobs and say what it suits
+  studio signin <model>  Sign in with a plan instead of a key
 
 Models: ${Object.keys(MODELS).join(', ')}
 
-Options:
+Options for studio:
+  --no-open        Print the address instead of opening the browser
+  --port NUMBER    Use this port instead of the usual one
+
+Options for studio doctor <model>:
   --pass-env NAME  Pass a variable on to the agent, such as a key. Can be repeated.
   --model NAME     The local model to use, such as qwen3:8b or lmstudio/qwen3-8b
   --escape         Have the agent try to leave its limits instead, and check that it can't
@@ -30,6 +38,8 @@ Options:
 const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', edit: 'Fix a bug', run: 'Run a program' }
 
 interface Options {
+  open: boolean
+  port?: number
   passEnv: string[]
   model?: string
   escape: boolean
@@ -41,6 +51,8 @@ async function main(args: string[]): Promise<number> {
   const { command, id, options } = parse(args)
   switch (command) {
     case undefined:
+      return (await canConfine()) ? open({ port: options.port, browser: options.open }) : EXIT.setupProblem
+    case 'help':
       console.log(USAGE)
       return 0
     case 'doctor':
@@ -49,7 +61,7 @@ async function main(args: string[]): Promise<number> {
       if (id === undefined) throw new SetupError('Say which model to sign in to, for example: studio signin chatgpt')
       return signInTo(modelId(id))
     default:
-      throw new SetupError(`Studio doesn't know the command "${command}". Choose doctor or signin.`)
+      throw new SetupError(`Studio doesn't know the command "${command}". To see what it knows, run: studio --help`)
   }
 }
 
@@ -64,16 +76,23 @@ function parse(args: string[]): { command?: string; id?: string; options: Option
         escape: { type: 'boolean', default: false },
         yes: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
+        'no-open': { type: 'boolean', default: false },
+        port: { type: 'string' },
         help: { type: 'boolean', short: 'h', default: false },
       },
     })
     // Not repeated, because it may be a key.
     if (rest.length > 0) throw new Error('There is something after the model that Studio doesn\'t expect. Options start with --.')
-    const options = { passEnv: values['pass-env'], model: values.model, escape: values.escape, yes: values.yes, json: values.json }
-    return values.help ? { options } : { command, id, options }
+    const options = { passEnv: values['pass-env'], model: values.model, escape: values.escape, yes: values.yes, json: values.json, open: !values['no-open'], port: portFrom(values.port) }
+    return values.help ? { command: 'help', options } : { command, id, options }
   } catch (error) {
     throw new SetupError((error as Error).message)
   }
+}
+
+function portFrom(text: string | undefined): number | undefined {
+  if (text === undefined || (/^\d{1,5}$/.test(text) && Number(text) <= 65_535)) return text === undefined ? undefined : Number(text)
+  throw new Error('--port takes a number from 0 to 65535. With 0, Studio picks one.')
 }
 
 function modelId(name: string): ModelId {

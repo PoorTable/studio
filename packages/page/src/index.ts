@@ -1,1 +1,1 @@
-export { servePage } from './serve.ts'
+export { servePage, type PageOptions, type ServedPage } from './serve.ts'

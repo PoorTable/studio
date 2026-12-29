@@ -3,11 +3,11 @@
  * output any more. Returns null then, once `work` has cleaned up. An error that nobody caught
  * stops it the same way and is thrown afterwards, because ending at once would leave the agent running.
  */
-export async function untilInterrupted<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
+export async function untilInterrupted<T>(work: (signal: AbortSignal) => Promise<T>, says = 'Stopping the agent…'): Promise<T | null> {
   const interrupted = new AbortController()
   let crash: { error: unknown } | undefined
   const onSignal = () => {
-    if (!interrupted.signal.aborted) console.error('\nStopping the agent…')
+    if (!interrupted.signal.aborted) console.error(`\n${says}`)
     interrupted.abort()
   }
   const onCrash = (error: unknown) => {

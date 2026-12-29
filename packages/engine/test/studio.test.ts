@@ -152,7 +152,7 @@ describe('Studio', { concurrency: 2 }, () => {
   test('a second Studio in the same folder is refused until the first has closed', async (t) => {
     const w = world(t)
     const studio = await opened(w)
-    await assert.rejects(openStudio(w.options), /running already/)
+    await assert.rejects(openStudio(w.options), { name: 'AlreadyRunning', message: /running already/ })
     await studio.close()
     await (await opened(w)).close()
   })

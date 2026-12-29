@@ -128,7 +128,7 @@ async function listen(server: ReturnType<typeof createServer>, port: number): Pr
   try {
     await once(server.listen(port, '127.0.0.1'), 'listening')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new Error(`Port ${port} is in use by another program. Choose another one.`)
+    if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new Error(`Port ${port} is in use by another program. Choose another one.`, { cause: error })
     throw error
   }
 }
