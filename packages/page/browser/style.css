@@ -74,6 +74,8 @@ select:disabled { opacity: 1; color: var(--muted); cursor: default; }
 
 /* Frame of every screen */
 .opening { display: grid; place-content: center; min-height: 100dvh; width: 100%; color: var(--muted); }
+.late { animation: appear .01s 5s both; }
+@keyframes appear { from { visibility: hidden; } }
 .skip { position: fixed; top: 8px; left: 8px; z-index: 3; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 600; }
 .skip:not(:focus) { width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
 .lost { position: sticky; top: 0; z-index: 2; padding: 12px 20px; background: var(--ink); color: #fff; text-align: center; }

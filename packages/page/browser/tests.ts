@@ -14,6 +14,7 @@ export function Outcome({ app }: { app: PageApp }) {
   return html`
     <h2 class="verdict">${proven === all ? (all === 1 ? 'The requirement works' : `All ${all} requirements work`) : `${proven} of ${all} requirements shown to work`}</h2>
     <p>I tested ${proven === 1 ? 'it' : proven === all ? 'each one' : 'those'} in a real browser. Pick one to see the proof.</p>
+    <${Failed} app=${app} />
     <${NotTested} app=${app} />
     <p class="muted">Your project is in <code class="said" title=${app.folder}>${short(app.folder)}</code></p>`
 }
@@ -21,6 +22,17 @@ export function Outcome({ app }: { app: PageApp }) {
 /** Long enough for any usual place. Of others, the start and the end say enough. */
 function short(folder: string): string {
   return folder.length <= 60 ? folder : `${folder.slice(0, 20)}…${folder.slice(-26)}`
+}
+
+function Failed({ app: { brief, tasks } }: { app: PageApp }) {
+  const items = brief!.requirements.filter((each) => requirementResult(each, tasks).outcome === 'failed')
+  if (items.length === 0) return null
+  return html`
+    <div class="card ask tight">
+      <h2>${count(items.length, 'requirement')} didn't pass</h2>
+      ${items.map(({ title }) => html`<${Said} as="p">${title}<//>`)}
+      <span>Say below what you'd like to do about ${items.length === 1 ? 'it' : 'them'}.</span>
+    </div>`
 }
 
 function NotTested({ app }: { app: PageApp }) {

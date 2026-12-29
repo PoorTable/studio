@@ -37,6 +37,9 @@ function Details({ direction: { productName, voice, fonts } }: { direction: Dire
 
 export function LookTab({ app, direction, act, busy }: { app: PageApp; direction: number; act: Act; busy: boolean }) {
   const { look, waiting } = app
+  if (!look && app.step === 'look') {
+    return html`<${NoSite} title="Your looks come next" text="You get two or three looks here, each on a real page of your app. You pick one, or say what should be different." />`
+  }
   if (!look) {
     return html`<${NoSite} title="The look comes after the brief" text="Once you've approved the brief, you get two or three looks here, each on a real page of your app. You pick one." />`
   }

@@ -69,7 +69,7 @@ export function everyState(site: string): AppState[] {
     { ...building, id: 'sign-in', name: 'Signed out', running: false, waiting: { for: 'sign-in', detail: 'ChatGPT isn’t signed in. In another terminal, run: studio signin chatgpt' } },
     { ...building, id: 'limit', name: 'Over the limit', running: false, costUsd: 20.03, waiting: { for: 'limit', detail: 'This app has cost $20.03, and you set $20 as the limit.' } },
     { ...building, id: 'problem', name: 'No internet', running: false, waiting: { for: 'problem', detail: 'DeepSeek can’t be reached, and there’s no other model on your list for building.' } },
-    { ...building, ...quiet, id: 'local', name: 'Local only', settings: oneModel('local'), sentTo: [], costUsd: null },
+    { ...building, ...quiet, id: 'local', name: 'Local only', settings: oneModel('local'), sentTo: [], costUsd: null, tasks: building.tasks.map((task) => (task.model ? { ...task, model: 'local' } : task)) },
     { ...done, id: 'part-shown', name: 'Finished, not all shown', tasks: done.tasks.map((task) => (task.id === 'T3' ? { ...task, evidence: { ...task.evidence!, criteria: task.evidence!.criteria.map((each) => ({ ...each, outcome: 'failed' })) } } : task)) },
     app({
       id: 'hostile', name: '<img src=x onerror=alert(1)> \u202Eeman a', step: 'building', needsYou: true, preview: 'javascript:alert(1)', look: { proposal: lookOf(HABIT_LOOKS), pages: ['https://example.com/', 'data:text/html,hello', 'nothing'], approved: 0 },

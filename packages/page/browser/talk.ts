@@ -20,17 +20,21 @@ export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp;
   const inParts = step === 'building' && app.tasks.length > 0
   const [ownFor, setOwnFor] = useState<string | null>(null)
   const own = waiting?.for === 'help' && (waiting.choices.length === 0 || ownFor === waiting.question)
+  // Before the looks, because those fill the whole side.
+  const early = step === 'look'
+  const now = app.running && app.doing && !(inParts && waiting === null) && html`
+    <div class="now"><${Doing}>${app.doing}<//>${!inParts && html`<button type="button" class="quiet" aria-disabled=${busy} onClick=${() => act({ do: 'pause' })}>Pause</button>`}</div>`
   return html`
     <section id="talk" class="talk" tabindex="-1" aria-label="Conversation">
       <div class="said-so-far">
         <${Messages} app=${app} />
+        ${early && now}
         ${step === 'look' && app.look && app.look.approved === null && html`<${Directions} look=${app.look} direction=${direction} choose=${choose} />`}
         ${inParts && html`<${Parts} app=${app} paused=${paused} act=${act} busy=${busy} />`}
         ${step === 'done' && html`<${Outcome} app=${app} />`}
         ${waiting?.for === 'answer' && html`<${QuestionCard} key=${waiting.number} waiting=${waiting} act=${act} busy=${busy} />`}
         ${paused && !inParts && html`<${PausedCard} act=${act} busy=${busy} />`}
-        ${app.running && app.doing && !(inParts && waiting === null) && html`
-          <div class="now"><${Doing}>${app.doing}<//>${!inParts && html`<button type="button" class="quiet" aria-disabled=${busy} onClick=${() => act({ do: 'pause' })}>Pause</button>`}</div>`}
+        ${!early && now}
       </div>
       ${waiting?.for === 'help' && html`<${HelpCard} key=${waiting.question} app=${app} waiting=${waiting} act=${act} busy=${busy} own=${own} writeOwn=${() => setOwnFor(waiting.question)} />`}
       ${waiting && 'detail' in waiting && html`<${StopCard} id=${app.id} waiting=${waiting} act=${act} busy=${busy} />`}
@@ -138,11 +142,12 @@ function Say({ app, act, busy, direction, tab }: { app: PageApp; act: Act; busy:
   const { id, step, waiting, look } = app
   switch (step) {
     case 'questions':
-      return html`<${Composer} key="answer" id=${id} label="Your answer" placeholder="Answer in your own words" busy=${busy || waiting?.for !== 'answer'} send=${(text: string) => act({ do: 'answer', answer: text })} />`
+      return html`<${Composer} key="answer" id=${id} label="Your answer" placeholder=${waiting?.for === 'answer' ? 'Answer in your own words' : 'The next question comes first'} busy=${busy || waiting?.for !== 'answer'} send=${(text: string) => act({ do: 'answer', answer: text })} />`
     case 'brief':
       return waiting?.for === 'brief' && html`<p class="foot">${tab !== 'brief' && html`<a href=${appLink(id, 'brief')}>Read the brief</a>. `}You can change anything in it before you approve it.</p>`
     case 'look': {
-      const directions = look?.proposal.directions ?? []
+      if (!look) return null
+      const { directions } = look.proposal
       const name = directions[direction]?.name ?? ''
       // Studio gets only the words, so they have to say which look they're about.
       const about = (text: string) => (directions.some((each) => text.toLowerCase().includes(each.name.toLowerCase())) ? text : `${name}: ${text}`)

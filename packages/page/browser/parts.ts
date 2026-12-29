@@ -26,7 +26,7 @@ export function Parts({ app, paused, act, busy }: { app: PageApp; paused: boolea
       </div>
       <ul ref=${list}>
         ${tasks.map((task) => {
-          const { kind, note } = stateOf(task, { asked: task.id === asked, next: task === next && !paused, paused, attempts: settings.limits.attempts })
+          const { kind, note } = stateOf(task, { asked: task.id === asked, next: task === next && app.running, paused: !app.running, attempts: settings.limits.attempts })
           return html`
             <li key=${task.id} class=${kind}>
               <span class="bullet" aria-hidden="true">${kind === 'finished' && html`<${Icon} name="tick" size=${14} />`}</span>
