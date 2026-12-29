@@ -1,5 +1,5 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
-import { spawn } from 'node:child_process'
+import { fork, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, realpathSync } from 'node:fs'
@@ -9,6 +9,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
+import { beside } from './beside.ts'
 import { endJob, markJob, processesOf } from './mac-jobs.ts'
 import { allowBrowser, allowServer } from './mac-rules.ts'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
@@ -18,6 +19,7 @@ import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
 import { signal } from './signal.ts'
 import { withVariables } from './variables.ts'
+import type { Watched } from './watch.ts'
 
 export interface ConfinedProcess {
   pid: number
@@ -30,7 +32,10 @@ export interface ConfinedProcess {
 }
 
 export interface Boundary {
-  /** `env` counts only inside the limits. `job` is any unique name for what this starts. */
+  /**
+   * `env` counts only inside the limits. `job` is a unique name for what this starts, from a caller that ends
+   * the job itself when Studio is killed. Without one, a small process next to the job does that.
+   */
   start(command: string[], env: Record<string, string>, job?: string): Promise<ConfinedProcess>
   refusals(): Refusal[]
   /** Stops every process, then lifts the limits. */
@@ -126,7 +131,8 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
   }
 
   return {
-    async start(command, env, job = randomUUID()) {
+    async start(command, env, name) {
+      const job = name ?? randomUUID()
       assertOpen()
       // The sandbox sets these itself, so ours go inside it.
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
@@ -142,6 +148,7 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
         if (policy.browser) line = allowBrowser(line)
       }
       assertOpen()
+      const watcher = name === undefined ? watch(job) : undefined
       const child = spawn(line, {
         shell: '/bin/bash',
         detached: true,
@@ -162,6 +169,8 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
         child.once('spawn', resolve)
         child.once('error', reject)
       })
+      started.catch(() => watcher?.end())
+      if (child.pid) watcher?.started(child.pid)
       const confined: ConfinedProcess = {
         pid: child.pid!,
         stdin: child.stdin,
@@ -177,6 +186,7 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
             signalOwn('SIGTERM')
             await endJob(job, GRACE_MS).finally(() => signalOwn('SIGKILL'))
           } finally {
+            watcher?.end()
             SandboxManager.cleanupAfterCommand()
             running.delete(confined)
           }
@@ -200,6 +210,17 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
     }
     for (const end of ends) if (end.status === 'rejected') throw end.reason
   }
+}
+
+/** Has a process of its own end the job in case this one is killed. */
+function watch(job: string): { started(group: number): void; end(): void } {
+  const watcher = fork(beside('watch'), { detached: true, cwd: import.meta.dirname, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  watcher.on('error', () => {}) // The job can do without it.
+  const tell = (watched: Watched) => { if (watcher.connected) watcher.send(watched, () => {}) }
+  tell({ job })
+  watcher.unref()
+  watcher.channel?.unref()
+  return { started: (group) => tell({ job, group }), end: () => void watcher.kill('SIGKILL') }
 }
 
 /** macOS links `/tmp` and `/var` elsewhere, and the limits apply to where a folder really is. */
