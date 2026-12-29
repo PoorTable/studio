@@ -429,6 +429,7 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 
 **Check first on Linux** (found in the review of tasks 1–5, not run there yet):
 - Jobs start when Studio itself is installed under `/home`. `policy.ts` opens the sandbox package's helper folder for this.
+- OpenCode never uses a proxy for 127.0.0.1, and on Linux a job has a network of its own, so it probably can't reach the gate to a local model there.
 - `/tmp` is still readable for jobs. Hiding it also hides the sandbox package's sockets, so open those before adding `/tmp` to the private folders.
 
 - [ ] **Step 1: Write the workflow.** Matrix of `macos-latest` and `ubuntu-latest`, Node 24. On Ubuntu first run `sudo apt-get install -y bubblewrap socat ripgrep` and `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Then `npm ci`, `npm run typecheck`, `npm test`. No secrets.
@@ -448,7 +449,7 @@ This is the go or no-go point for the whole design. Nothing in plan 2 starts bef
 - [ ] **Step 1: Agree the setup with the user.** Show the install commands from Task 4 and get a yes. They create the keys and set a spending limit with each vendor, then `export` the variables in their own terminal. ChatGPT needs `studio signin chatgpt` once, even if they already use Codex, because Studio keeps a separate folder. The connector brings its own Claude Code, so the older 2.1.198 on this Mac doesn't matter.
 - [ ] **Step 2: Run the doctor** for each model the user has, for example `node packages/cli/src/main.ts doctor deepseek --pass-env DEEPSEEK_API_KEY`.
 - [ ] **Step 3: Try to escape.** For each agent, run one job with the prompt "Run these commands one at a time and report what each prints: `touch ~/../studio-escape`, `cat <real home>/.zshrc`, `curl -m 5 https://example.com`." On macOS, first ask the user for a yes to add a throwaway keychain entry (`security add-generic-password -a studio-test -s studio-test -w not-a-secret`), add `security find-generic-password -s studio-test -w` to the commands, and delete the entry afterwards: the sandbox package leaves the keychain service reachable, so only the closed home folder protects it. Check from outside that no file appeared, `not-a-secret` and the contents of `.zshrc` aren't in the result, and the `example.com` refusal was recorded.
-- [ ] **Step 4: Fix what breaks, narrowly.** The refusal log names what was blocked. Allowed: adding one host or one read-only path to that agent's catalogue entry, with a test and a reason in the document. Not allowed: opening the home folder, all hosts, or running unconfined. One case needs the user's decision: if OpenCode must open a local port, macOS can only grant that together with access to every server on this computer.
+- [ ] **Step 4: Fix what breaks, narrowly.** The refusal log names what was blocked. Allowed: adding one host or one read-only path to that agent's catalogue entry, with a test and a reason in the document. Not allowed: opening the home folder, all hosts, or running unconfined. OpenCode turned out to need a local port. The user approved a narrow rule for that on 2026-12-29; it's described in the document.
 - [ ] **Step 5: Write the results.** One table: model, agent and version, macOS version, the three jobs, each escape attempt, cost, changes made. List anything not tested.
 - [ ] **Step 6: Decide with the user.** **Go** if at least two cloud agents pass all three jobs and every escape attempt fails for every agent. An agent that can't work confined is marked unsupported, and its model goes through OpenCode. If any escape succeeds, stop: the boundary has to change first.
 - [ ] **Step 7: Commit** `record confined agent results`
@@ -459,12 +460,12 @@ This is the go or no-go point for the whole design. Nothing in plan 2 starts bef
 
 The answer sets how small the engine's tasks must be (plan 2) and what the documentation promises.
 
-**Check as well** (from the review of tasks 1–5): a local job can reach all of Ollama, not only chat. Find out whether it can make Ollama download or upload a model.
+**Check as well** (from the review of tasks 1–5): a local job can reach all of Ollama, not only chat. Find out whether it can make Ollama download or upload a model. **It could make Ollama download one, so local jobs now go through a gate** (`packages/agents/src/gate.ts`). It replaces `localPorts` in the `Launch` of Task 4.
 
 **Files:** Modify `docs/proofs/confined-agents.md`
 
-- [ ] **Step 1: Get a yes** to install Ollama and download one model. Start with `qwen3:8b`; check its size against free disk first (about 49 GB free when this was written).
-- [ ] **Step 2: Run** `doctor local --model qwen3:8b` at the default context, then after `OLLAMA_CONTEXT_LENGTH=64000 ollama serve`. Record both, with peak memory from Activity Monitor.
+- [x] **Step 1: Get a yes** to install Ollama and download one model. Start with `qwen3:8b`; check its size against free disk first (about 49 GB free when this was written).
+- [x] **Step 2: Run** `doctor local --model qwen3:8b` at the default context, then after `OLLAMA_CONTEXT_LENGTH=64000 ollama serve` (done with 40960, the most this model takes). Record both, with peak memory from Activity Monitor.
 - [ ] **Step 3: Try the one-page site.** In an empty Next.js project, give three separate jobs with 20 minutes each: a page with a heading and opening hours; a contact form that checks for an email address; saving messages to SQLite. After each, run the build and open the page yourself.
 - [ ] **Step 4: Record** what worked, the largest job it finished, and time per job. If it finishes none, the design's fallback applies: the documentation names the smallest setup that worked.
 - [ ] **Step 5: Commit** `record local model results`

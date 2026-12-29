@@ -1,7 +1,7 @@
 # Studio: design
 
 Date: 2026-12-28
-Status: approved on 2026-12-28, together with the screens in `mockups/project/`. Shared knowledge was added on 2026-12-29: its direction is approved, this text is waiting for review.
+Status: approved on 2026-12-28, together with the screens in `mockups/project/`. Shared knowledge was added and approved on 2026-12-29.
 "Studio" is a working name.
 
 ## 1. What it is and why
@@ -234,7 +234,7 @@ The user picks a model by name. Studio knows which agent runs it, and says what 
 - **Mixing models.** One model can do everything, or the user can set an ordered list for each step: questions, design, planning, tests, building. For example, building could use DeepSeek first and Claude if that fails.
 - **Privacy.** Cloud models receive the brief and the parts of the project they work on. The page always shows which company that is. A "local only" switch on each project stops Studio from ever using a cloud model there, even as a fallback. Lessons can carry details from one app into another app's jobs, and so to that app's provider. The two switches in section 6 control this, and the page explains it where they're shown.
 - **Fit test.** `studio doctor` gives each model a few tiny jobs (write a valid file, edit code, run a command) and reports which steps it suits. The user can override this.
-- **Context size.** Ollama defaults to [4,000 tokens on machines with less than 24 GB of video memory](https://docs.ollama.com/context-length.md) and recommends at least 64,000 for coding tools. `studio doctor` warns below 64,000 and shows how to raise it.
+- **Context size.** Ollama defaults to [4,000 tokens on machines with less than 24 GB of video memory](https://docs.ollama.com/context-length.md) and recommends at least 64,000 for coding tools. `studio doctor` warns below 64,000 and shows how to raise it. Some models can't take in that much whatever the setting. For those it says so, and that building needs another model.
 - **Images.** Some models, such as DeepSeek V4 Pro, can't read images. In that case Studio asks the user to describe supplied designs in words.
 - **Spending.** Cloud models cost money, and Studio shows the cost where the agent reports it. Plans with a flat fee may show none. Users can set a limit on cost, time or attempts per run.
 
@@ -248,7 +248,9 @@ The protocol [doesn't confine agents](https://agentclientprotocol.com/protocol/v
 
 - Every job runs in a separate working copy, never in the user's project folder.
 - The operating system limits writes to that copy, temporary files and the agent's own settings. Generated code runs under the same limits during tests.
-- Network access is limited to the provider of the chosen model, a local model server if one is used, and the package registry. Anything else is refused and logged.
+- Network access is limited to the provider of the chosen model and the package registry. Anything else is refused and logged.
+- A local model server isn't confined, and can also download, upload and delete models. So jobs reach it only through a gate in Studio, which passes on chats with the chosen model and nothing else.
+- An agent that needs a server of its own, as OpenCode does, may run one and connect to it. Servers that were already running on the computer stay closed to it.
 - Agents don't receive the user's environment variables, apart from those the user names.
 - Agents can't open the knowledge store. An agent writes a lesson as an ordinary file in its working copy, and Studio checks it before keeping it. A misleading lesson could still reach later jobs, so lessons never widen what a job may do, and every result goes through the same checks.
 - Requests inside the boundary are approved automatically. Requests outside are refused and logged.
