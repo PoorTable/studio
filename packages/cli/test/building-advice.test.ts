@@ -28,7 +28,7 @@ test('says what would help a local model to build, or that nothing would', () =>
   assert.deepEqual(advice('ollama', null, 262_144), { canBuild: true, warning: unknown })
 })
 
-/** Gives the three jobs to a good agent whose model runs on a server that says this about it. */
+/** Gives every job to a good agent whose model runs on a server that says this about it. */
 async function fitOf(t: TestContext, kind: ModelServer['kind'], replies: Record<string, unknown>) {
   const localModel = { kind, port: await modelServerSaying(t, replies), model: 'tiny', env: () => ({}) }
   return runFit('local', fakeLaunch(tempFolder(t), GOOD, { localModel, agentModel: `${kind}/tiny`, env: { FAKE_MODELS: `${kind}/tiny` } }))
@@ -40,7 +40,7 @@ const ollama = (context_length: number, most: number) => ({
 
 test('a local model that takes in too little is not for building, even when it passes everything', async (t) => {
   const r = await fitOf(t, 'ollama', ollama(40_960, 40_960))
-  assert.deepEqual(r.jobs.map(({ passed }) => passed), [true, true, true])
+  assert.deepEqual(r.jobs.map(({ passed }) => passed), [true, true, true, true])
   assert.deepEqual(r.suits, ['questions', 'look', 'planning'])
   assert.match(r.warnings.join(), /choose another model for building/)
 })

@@ -28,7 +28,7 @@ export interface FitReport {
 
 const JOB_LIMIT_MS = 5 * 60_000
 
-/** Gives a model three small jobs and says which of Studio's steps it suits. Studio looks at the files, not at what the agent says. */
+/** Gives a model a few small jobs and says which of Studio's steps it suits. Studio looks at the files, not at what the agent says. */
 export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, onJob?: (job: FitJob) => void): Promise<FitReport> {
   const jobs: FitJob[] = []
   const refused = refusalList()
@@ -51,8 +51,9 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
     onJob?.(job)
   }
 
-  const canWrite = jobs.some(({ name, passed }) => name === 'write' && passed)
-  const suits: Step[] = canWrite ? ['questions', 'look', 'planning'] : []
+  const did = (wanted: Trial['name']) => jobs.some(({ name, passed }) => name === wanted && passed)
+  // Looks and plans are long files with many rules, which is far harder than a short one.
+  const suits: Step[] = did('write') ? (did('look') ? ['questions', 'look', 'planning'] : ['questions']) : []
   const warnings: string[] = []
   let canBuild = jobs.every(({ passed }) => passed)
   const server = launch.localModel

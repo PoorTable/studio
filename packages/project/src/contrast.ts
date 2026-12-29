@@ -21,6 +21,8 @@ export function channels(hex: string): number[] {
 
 /** A color that Studio moved so that its text can be read. */
 export interface ColorChange { color: ColorName; from: string; to: string }
+/** The same for one of several directions, by its place. */
+export type LookChange = ColorChange & { direction: number }
 
 /** The colors that are only ever used for text. The others make the look, so Studio leaves them alone. */
 const FOR_TEXT_ONLY: ColorName[] = ['text', 'text-muted', 'on-primary', 'on-accent', 'on-danger']

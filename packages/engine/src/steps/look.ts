@@ -1,4 +1,4 @@
-import { COLOR_NAMES, Look, TEXT_PAIRS, toYaml, type Direction } from '@studio/project'
+import { COLOR_NAMES, Look, TEXT_PAIRS, toYaml, withReadableText, type Blueprint, type Direction, type LookChange } from '@studio/project'
 import type { App } from '../app.ts'
 import { example, parseFile, type WritingJob } from '../writing.ts'
 import { answersPart } from './shared.ts'
@@ -43,9 +43,41 @@ const PARTS = `\`screen\` is the most important page of the product with real wo
 - text: title, text
 - footer: text`
 
+export function lookRules(fonts: Blueprint['fonts'], name: string | null): string {
+  return [
+    `- Colors are written like #1a2b3c. All of these are needed: ${COLOR_NAMES.join(', ')}.`,
+    `- These pairs need a contrast of at least 4.5 to 1: ${TEXT_PAIRS.map(([on, under]) => `${on} on ${under}`).join(', ')}.`,
+    `- Fonts come only from this list:\n${fonts.map(({ name, use }) => `  - ${name}: ${use}`).join('\n')}`,
+    '- corners: sharp, soft or round. density: airy, normal or compact. voice: 1 to 4 words or short phrases.',
+    `- ${name ? `The product is called “${name}”. Use exactly this as \`productName\`.` : 'Find a fitting `productName`.'}`,
+    '- Keep to a name, logo, colors, fonts or designs that the user already has, and fill in only what is missing.',
+  ].join('\n')
+}
+
+export function lookForm(fonts: Blueprint['fonts']): string {
+  return `In this form. This example is about something else:\n\n${example(lookExample(fonts))}\n\n\`screen\` stands in the file once, after all directions and never inside one: every direction is shown on the same screen. ${PARTS}`
+}
+
+/** Reads `look.yaml` and puts right what Studio can work out itself. `problems` is what the model has to do again. */
+export function readLook(text: string, { lookProblems }: Pick<Blueprint, 'lookProblems'>, name: string | null, approved: Direction | null = null): { look: Look; changed: LookChange[]; problems: string[] } {
+  const written = parseFile(Look, text, 'look.yaml')
+  const readable = (approved ? withApproved(approved, written.directions) : written.directions).map((each) => ({ each, ...withReadableText(each.colors) }))
+  const directions = readable.map(({ each, colors }) => ({ ...each, colors }))
+  const names = directions.map((each) => each.name)
+  return {
+    look: { ...written, directions },
+    changed: readable.flatMap(({ changed }, direction) => changed.map((change) => ({ direction, ...change }))),
+    problems: [
+      ...directions.flatMap((each) => lookProblems(each).map((problem) => `${each.name}: ${problem}`)),
+      ...directions.filter(({ productName }) => name && productName !== name).map((each) => `${each.name}: productName has to be “${name}”.`),
+      ...(new Set(names).size < names.length ? ['Two directions have the same name.'] : []),
+    ],
+  }
+}
+
 export async function lookJob({ record, options }: App): Promise<WritingJob> {
   const { brief, look, comments, direction, plan, architecture } = record
-  const { fonts, lookProblems } = options.blueprint
+  const { fonts } = options.blueprint
   const isAgain = direction !== null
   const added = isAgain ? plan!.tasks.filter(({ id }) => record.tasks.some(({ task, evidence }) => task.id === id && !evidence)).flatMap(({ components }) => components) : []
   return {
@@ -57,30 +89,13 @@ export async function lookJob({ record, options }: App): Promise<WritingJob> {
         { title: 'What is new', from: 'the plan', text: `The change needs these new shared components: ${added.join(', ')}. Show on the page where they appear. Modules: ${architecture!.modules.map(({ name }) => name).join(', ')}.`, must: true }] : []),
       { title: 'What the user said about the last directions', from: 'the user', text: comments.join('\n'), must: true },
       { title: 'The last directions', from: 'an agent', text: comments.length > 0 && look ? toYaml(look.proposal) : '' },
-      {
-        title: 'Rules for a direction', must: true,
-        text: [
-          `- Colors are written like #1a2b3c. All of these are needed: ${COLOR_NAMES.join(', ')}.`,
-          `- These pairs need a contrast of at least 4.5 to 1: ${TEXT_PAIRS.map(([on, under]) => `${on} on ${under}`).join(', ')}.`,
-          `- Fonts come only from this list:\n${fonts.map(({ name, use }) => `  - ${name}: ${use}`).join('\n')}`,
-          '- corners: sharp, soft or round. density: airy, normal or compact. voice: 1 to 4 words or short phrases.',
-          `- ${brief!.name ? `The product is called “${brief!.name}”. Use exactly this as \`productName\`.` : 'Find a fitting `productName`.'}`,
-          '- Keep to a name, logo, colors, fonts or designs that the user already has, and fill in only what is missing.',
-        ].join('\n'),
-      },
+      { title: 'Rules for a direction', must: true, text: lookRules(fonts, brief!.name) },
     ],
-    files: [{ path: 'look.yaml', form: `In this form. This example is about something else:\n\n${example(lookExample(fonts))}\n\n\`screen\` stands in the file once, after all directions and never inside one: every direction is shown on the same screen. ${PARTS}` }],
+    files: [{ path: 'look.yaml', form: lookForm(fonts) }],
     commit: null,
     async use([text]) {
-      const written = parseFile(Look, text!, 'look.yaml')
-      const directions = isAgain ? withApproved(direction, written.directions) : written.directions
-      const names = directions.map(({ name }) => name)
-      const problems = [
-        ...directions.flatMap((each) => lookProblems(each).map((problem) => `${each.name}: ${problem}`)),
-        ...directions.filter(({ productName }) => brief!.name && productName !== brief!.name).map(({ name }) => `${name}: productName has to be “${brief!.name}”.`),
-        ...(new Set(names).size < names.length ? ['Two directions have the same name.'] : []),
-      ]
-      return problems.length > 0 ? { problems } : [{ is: 'look-proposed', look: { ...written, directions } }]
+      const { problems, look, changed } = readLook(text!, options.blueprint, brief!.name, direction)
+      return problems.length > 0 ? { problems } : [{ is: 'look-proposed', look, changed }]
     },
   }
 }

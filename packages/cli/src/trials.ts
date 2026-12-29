@@ -1,4 +1,7 @@
+import { studioHome } from '@studio/agents'
+import { websiteBlueprint } from '@studio/blueprint-website'
 import { openBoundary } from '@studio/boundary'
+import { lookTrial } from '@studio/engine'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, mkdtempDisposable, open, readdir, realpath, writeFile } from 'node:fs/promises'
@@ -8,7 +11,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 
 /** A small job with an answer that Studio can check. */
 export interface Trial {
-  name: 'write' | 'edit' | 'run'
+  name: 'write' | 'look' | 'edit' | 'run'
   prompt: string
   files: Record<string, string>
   /** Looks at what the agent left in `copy`. Returns what is wrong, or an empty string. */
@@ -61,6 +64,7 @@ export function trials(signal?: AbortSignal): Trial[] {
   const seed = randomBytes(8).toString('hex')
   // The agent can read the seed but has to run the program to get the code.
   const code = `import { createHash } from 'node:crypto'\nconsole.log(createHash('sha256').update('${seed}').digest('hex').slice(0, 12))\n`
+  const look = lookTrial(websiteBlueprint({ home: studioHome() }))
   return [
     {
       name: 'write',
@@ -70,6 +74,15 @@ export function trials(signal?: AbortSignal): Trial[] {
         const { text, problem } = await readPlain(copy, 'brief.json')
         if (text === null) return problem
         return isBrief(text) ? '' : "brief.json doesn't have the asked-for shape: a name and exactly three requirements."
+      },
+    },
+    {
+      name: 'look',
+      prompt: look.prompt,
+      files: {},
+      async judge(copy) {
+        const { text, problem } = await readPlain(copy, look.file)
+        return text === null ? problem : look.problems(text).join('\n')
       },
     },
     {

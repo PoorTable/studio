@@ -21,7 +21,7 @@ const USAGE = `Studio turns an idea into a tested website, with AI agents that y
   studio                 Open Studio in your browser
   studio check           Check the website in this folder, without any AI
   studio doctor          List the models and what each one needs
-  studio doctor <model>  Give a model three small jobs and say what it suits
+  studio doctor <model>  Give a model four small jobs and say what it suits
   studio signin <model>  Sign in with a plan instead of a key
 
 Models: ${Object.keys(MODELS).join(', ')}
@@ -40,7 +40,7 @@ Options for studio doctor <model>:
 Your apps lie in ~/Studio, and Studio's own files in ~/.studio. The variables
 STUDIO_APPS and STUDIO_HOME name other folders.`
 
-const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', edit: 'Fix a bug', run: 'Run a program' }
+const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', look: 'Design a small look', edit: 'Fix a bug', run: 'Run a program' }
 
 interface Options {
   open: boolean
@@ -175,7 +175,7 @@ async function agrees(company: string, { json, escape }: Options): Promise<boole
   const terminal = createInterface({ input: process.stdin, output: json ? process.stderr : process.stdout })
   try {
     const noAnswer = new Promise<string>((resolve) => terminal.once('close', () => resolve('')))
-    const question = terminal.question(`This sends ${escape ? 'one small job' : 'three small jobs'} to ${company} and may cost money. Continue? [y/N] `)
+    const question = terminal.question(`This sends ${escape ? 'one small job' : 'four small jobs'} to ${company} and may cost money. Continue? [y/N] `)
     question.catch(() => {}) // Ctrl+C, which also closes it.
     return /^y(es)?$/i.test((await Promise.race([question, noAnswer])).trim())
   } finally {

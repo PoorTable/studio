@@ -1,4 +1,4 @@
-import type { Architecture, Brief, CheckResult, Direction, JobKind, Look, Message, ModelChoice, Plan, Settings, Task, TaskEvidence } from '@studio/project'
+import type { Architecture, Brief, CheckResult, Direction, JobKind, Look, LookChange, Message, ModelChoice, Plan, Settings, Task, TaskEvidence } from '@studio/project'
 import { said } from './conversation.ts'
 import type { AskedAbout, Event, Fixed, OpenQuestion } from './events.ts'
 import { isSameModel, type Try } from './policy.ts'
@@ -57,7 +57,7 @@ export interface AppRecord {
   briefSaved: boolean
 
   lookWanted: boolean
-  look: { proposal: Look; approved: number | null; applied: boolean } | null
+  look: { proposal: Look; changed: LookChange[]; approved: number | null; applied: boolean } | null
   comments: string[]
   /** The look that the project has now, and how many there have been. */
   direction: Direction | null
@@ -153,7 +153,7 @@ export function apply(record: AppRecord, event: Event): void {
     case 'prepared': break
     case 'brief-saved': record.briefSaved = true; break
 
-    case 'look-proposed': record.look = { proposal: event.look, approved: null, applied: false }; record.comments = []; record.tries.look = []; break
+    case 'look-proposed': record.look = { proposal: event.look, changed: event.changed ?? [], approved: null, applied: false }; record.comments = []; record.tries.look = []; break
     case 'look-commented': record.comments.push(event.text); break
     case 'look-approved': record.look!.approved = event.direction; break
     case 'look-applied': {

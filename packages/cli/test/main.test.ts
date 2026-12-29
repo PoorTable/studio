@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import type { Step } from '../../agents/test/fake-agent.ts'
 import { ownTempFolder } from '../../agents/test/own-temp.ts'
 import { computer, DEEPSEEK, fakeAgent, KEY, NEVER_STARTED } from './fixture.ts'
+import { LOOK, writeLook } from './good-agent.ts'
 
 ownTempFolder()
 
@@ -45,7 +46,7 @@ test('a cloud model asks first, and No costs nothing', async (t) => {
   const { studio, agentStarts } = computer(t, NEVER_STARTED)
   for (const input of ['n\n', '\n', '']) {
     const r = await studio(DEEPSEEK, { input, env: KEY })
-    assert.match(r.stdout, /This sends three small jobs to DeepSeek and may cost money\. Continue\? \[y\/N\]/)
+    assert.match(r.stdout, /This sends four small jobs to DeepSeek and may cost money\. Continue\? \[y\/N\]/)
     assert.equal(r.code, 130, r.stderr)
   }
   assert.equal(agentStarts('deepseek'), 0)
@@ -54,10 +55,10 @@ test('a cloud model asks first, and No costs nothing', async (t) => {
 test('Yes runs the jobs, shows the result and saves it', async (t) => {
   const done: Step[] = [{ say: 'done' }]
   const { studio, home, agentStarts } = computer(t, fakeAgent('codex-acp', {
-    'brief.json': [{ run: ['sh', '-c', `echo '{"name":"x","requirements":["a","b","c"]}' > brief.json`] }], 'src/week.js': done, 'answer.txt': done,
+    'brief.json': [{ run: ['sh', '-c', `echo '{"name":"x","requirements":["a","b","c"]}' > brief.json`] }], 'look.yaml': [writeLook(LOOK)], 'src/week.js': done, 'answer.txt': done,
   }))
   const r = await studio(CHATGPT, { input: 'y\n' })
-  assert.equal(agentStarts('chatgpt'), 3)
+  assert.equal(agentStarts('chatgpt'), 4)
   assert.match(r.stdout, /Suits: questions, look, planning/)
   assert.equal(r.code, 1, r.stderr)
   const saved = join(home, 'doctor', 'chatgpt.json')

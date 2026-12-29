@@ -71,11 +71,12 @@ export async function saveFit(report: FitReport): Promise<void> {
   await writeFile(fileOf(report.model), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 })
 }
 
-/** Null when there was no test, or when nothing can be made of its result. */
+/** Null when there was no test, when nothing can be made of its result, or when it's from before models had to write a look. */
 async function lastFit(id: ModelId): Promise<FitReport | null> {
   try {
     const report: FitReport = JSON.parse(await readFile(fileOf(id), 'utf8'))
-    return report.suits.every((step) => STEPS.includes(step)) && Array.isArray(report.warnings) ? report : null
+    const isWhole = report.suits.every((step) => STEPS.includes(step)) && Array.isArray(report.warnings) && report.jobs.some(({ name }) => name === 'look')
+    return isWhole ? report : null
   } catch {
     return null
   }

@@ -132,7 +132,7 @@ describe('when something goes wrong', { concurrency: 2 }, () => {
 
   test('the user never sees a look, a brief or a question that breaks the rules', async (t) => {
     const same: Script = ({ write }) => write('question.yaml', 'done: false\ntopic: audience\nquestion: who will USE it\nchoices: []\nsuggestion: x\n')
-    const invisible: Script = ({ write }) => write('look.yaml', toYaml({ ...look(), directions: [direction('Calm'), direction('Fog', { colors: { ...direction('x').colors, text: '#ffffff' } })] }))
+    const invisible: Script = ({ write }) => write('look.yaml', toYaml({ ...look(), directions: [direction('Calm'), direction('Fog', { colors: { ...direction('x').colors, surface: '#707070', text: '#ffffff' } })] }))
     const w = world(t, { parts: 2, scripts: { questions: [null, same], look: [invisible] } })
     const studio = await opened(w)
     const id = await studio.create('habits')
