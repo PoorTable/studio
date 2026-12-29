@@ -96,10 +96,13 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
     }
   })
   const { filesystem, ...config } = toSandboxConfig(policy)
+  // The package reports refused files on Linux through the temp folder, which is closed to jobs. It
+  // would only add a line about that to what every job prints.
+  const reportsFiles = process.platform === 'darwin'
   await SandboxManager.initialize({ ...config, filesystem }, async ({ host, port }) => {
     refused.add('network', port === undefined ? host : `${host}:${port}`)
     return false
-  }, true)
+  }, reportsFiles)
   // Linux jobs reach the network through these files in the temp folder, which is closed to them.
   const sockets = [SandboxManager.getLinuxHttpSocketPath(), SandboxManager.getLinuxSocksSocketPath()].filter((path) => path !== undefined)
   const withSockets = { filesystem: { ...filesystem, allowRead: [...filesystem.allowRead ?? [], ...literal(sockets)] } }

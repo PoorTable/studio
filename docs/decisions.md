@@ -43,3 +43,7 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 35. **"By hand" has its own place in the reports:** neither green nor a failure. If nothing else is open, the headline is "Everything a machine can test passed. The rest is for you to judge".
 36. **Screenshots count only if they're real pictures, committed together with the result, and unchanged.** A report that can't be written is removed, so an old one can't keep claiming success.
 37. **One heavy test run at a time on this Mac.** Overlapping runs of several builders pushed its load to over 400 and made time limits fail for no real reason. Three tests now depend on the work done instead of the clock.
+38. **The page needs a secret besides its cookie.** Browsers send a cookie to every port of this computer, so another program here could collect it and act as the user. The page now keeps a secret that its browser gives to no other address. Each opened address is replaced by a new one, which the terminal shows, for a browser that lost its way in.
+39. **When a connection breaks in the middle of an action, the page says it can't know whether Studio got it,** instead of claiming that nothing changed.
+40. **Edits to a brief are kept in the browser** until they're sent or thrown away. If the brief changed meanwhile, the user sees both and picks one.
+41. **"Change my answers" from the mockup is left out for now.** Changing the brief does the same, and the engine has no step for going back to the questions.

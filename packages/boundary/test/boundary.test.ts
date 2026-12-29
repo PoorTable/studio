@@ -46,6 +46,11 @@ test('records which files were refused', { skip: process.platform !== 'darwin' &
   assert.ok(isRecorded(), JSON.stringify(refusals()))
 })
 
+test('a job prints only what its command prints', async (t) => {
+  const { stdout, stderr } = await pretendHome(t).run(['sh', '-c', 'echo out; echo err >&2'])
+  assert.deepEqual([stdout, stderr], ['out\n', 'err\n'])
+})
+
 test('can read git history but not change it', async (t) => {
   const { run } = pretendHome(t)
   assert.equal((await run(['cat', '.git/HEAD'])).code, 0)
