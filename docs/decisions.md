@@ -68,3 +68,8 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 60. **A change in looks counts only against the project as it was before the task.** So a new date or another computer raises no alarm.
 61. **There is one recording per requirement, made only when everything passed.** If recording fails, the result says so by leaving it out, but not why.
 62. **Known gaps of the checks, accepted for the first version:** unit tests run inside the test tool, so one that speaks its internal language could report false passes; the acceptance tests don't have this gap. A site could notice the checks and behave differently. Changes of look under 0.2 % of a page go unnoticed. The checks' browser runs without its own sandbox, so Studio's limits are the only wall around it.
+63. **`studio` uses port 4280, or the next free one up to 4289** (ticket 08). `--port` takes exactly the one it names. Generated apps lie in `~/Studio`, Studio's own files in `~/.studio`; `STUDIO_APPS` and `STUDIO_HOME` name other folders.
+64. **The newest one-time address is kept in a file only the user can read,** so that a second `studio` opens the running one. It's gone after a normal stop.
+65. **`studio check` judges a copy of the project, unsaved changes included.** It leaves out `scope` and `appearance`, because those judge a single change.
+66. **A missing browser for the checks stops an app right after its brief,** with the command that gets it. Studio never downloads it unasked.
+67. **Known gaps, accepted for now:** the one-time address is briefly visible in this computer's process list while the browser opens. `studio doctor` calls DeepSeek "ready to try" even without a key; the page is stricter.
