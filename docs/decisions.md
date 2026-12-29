@@ -56,3 +56,8 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 48. **If the helper that runs a job is killed or hangs, Studio ends the job itself,** 10 seconds after a stop or time limit at the latest.
 49. **A caller's variables count only inside the limits.** Before, a `PATH` or `BASH_ENV` from a project could have started a program before the limits applied.
 50. **Known gaps, accepted for the first version:** a generated site could open itself to the local network after Studio's check at the start (macOS can't forbid that). A job that causes more than 500 refusals can hide later ones. On Linux, a killed helper can leave small files in the temporary folder.
+51. **The engine (ticket 03) writes down every step before it goes on,** so it can stop at any point and resume. Each decision is worked out from that journal alone.
+52. **A second try with the same model continues from its own files; the next model starts clean.** Limits count per run, and the cost is checked between jobs, because agents report it only at the end.
+53. **A user's own edits are kept, checked and proven like any other work.** If they fail the checks, the app says so and waits.
+54. **When a requirement changes only in its words, its finished parts are tested again instead of rebuilt.** If title and text both change, it counts as a new one: new tests, new part.
+55. **At most three apps have a running preview.** Each preview is a fresh copy, so data typed there is gone when the next part is accepted.
