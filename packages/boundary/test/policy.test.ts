@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { defaultPrivateRoots, toSandboxConfig, type FullPolicy } from '../src/policy.ts'
@@ -30,9 +30,10 @@ test('private folders are closed except what the job needs', () => {
 })
 
 test('Linux jobs can run the two helpers they start through, wherever Studio is installed', () => {
-  const [helper, relay] = paths(toSandboxConfig(policy, 'linux').filesystem.allowRead).slice(-2)
+  const [helper, relay, ...used] = paths(toSandboxConfig(policy, 'linux').filesystem.allowRead).slice(-3)
   assert.ok(existsSync(join(helper!, 'x64', 'apply-seccomp')), helper)
-  assert.ok(existsSync(relay!) && relay!.endsWith('relay.ts'), relay)
+  const imported = readFileSync(relay!, 'utf8').matchAll(/ from '\.\/(.+)'/g).map(([, name]) => join(relay!, '..', name!))
+  assert.deepEqual(used, [...imported])
 })
 
 test('every path is literal, so brackets and stars are not patterns', () => {
@@ -47,6 +48,12 @@ test('network is the named hosts and local ports only', () => {
   assert.deepEqual(network.allowedDomains, ['api.anthropic.com:443', '127.0.0.1:11434'])
   assert.deepEqual(network.allowLocalPorts, [11434])
   assert.notEqual(network.allowLocalBinding, true)
+})
+
+test('a served job may also call the door, which only Linux has', () => {
+  const allowed = (serves: FullPolicy['serves']) => toSandboxConfig({ ...policy, serves }).network
+  assert.deepEqual(allowed({ port: 3000, door: { port: 5000, password: 'x' } }).allowedDomains.slice(2), ['127.0.0.1:5000'])
+  assert.deepEqual(allowed({ port: 3000 }), toSandboxConfig(policy).network)
 })
 
 test('private roots', () => {
