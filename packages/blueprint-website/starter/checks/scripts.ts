@@ -61,7 +61,7 @@ function attributeProblems(attribute: ts.JsxAttribute, isShared: boolean): (stri
     const color = foreignColor(text)
     return [color && `${name} uses the color ${color}. Use currentColor, or a token such as "var(--color-primary)".`]
   }
-  if (LOADS.has(name) && /^(?:https?:)?\/\//.test(text)) return ['Loads a file from another server, which the browser refuses here. Put the file into public/ and use its path, such as "/photo.jpg".']
+  if (LOADS.has(name) && /^(?:https?:)?\/\//.test(text)) return ['Loads a file from another server, which the browser refuses here. Put the file into public/<feature>/ and use its path, such as "/shop/photo.jpg".']
   if (name === 'className' && !isShared) return [`className="${text}" does nothing: the site has no global classes and no Tailwind. Write a class in a .module.css file next to this one and use className={styles.name}.`]
   return []
 }

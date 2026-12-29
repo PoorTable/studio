@@ -1,6 +1,7 @@
 import type { Blueprint } from '@studio/project'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { checks } from './checks/index.ts'
 import { components } from './components.ts'
 import { create } from './create.ts'
 import { guides } from './guides.ts'
@@ -11,8 +12,10 @@ import { lookProblems } from './look/problems.ts'
 import { serve } from './serve.ts'
 import { STARTER } from './starter.ts'
 
-/** Websites with Next.js. `home` is Studio's own folder, where npm's cache goes. Its checks are a part of their own. */
-export function websiteBlueprint({ home }: { home: string }): Omit<Blueprint, 'checks'> {
+export { browserProblem } from './checks/browser.ts'
+
+/** Websites with Next.js. `home` is Studio's own folder, where npm's cache goes. */
+export function websiteBlueprint({ home }: { home: string }): Blueprint {
   return {
     id: 'website',
     label: 'Website',
@@ -26,5 +29,6 @@ export function websiteBlueprint({ home }: { home: string }): Omit<Blueprint, 'c
     addLookPages,
     serve,
     rules: readFileSync(join(STARTER, 'AGENTS.md'), 'utf8'),
+    checks,
   }
 }

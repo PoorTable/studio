@@ -4,7 +4,7 @@ library: next
 major: 16
 source: https://nextjs.org/docs/app/getting-started/images
 ---
-Put the file into `public/` and use `Image` from `next/image`. It loads a fitting size and keeps the place free while loading.
+Put the file into `public/<feature>/` and use `Image` from `next/image`. It loads a fitting size and keeps the place free while loading.
 
 ```tsx
 import Image from 'next/image'
