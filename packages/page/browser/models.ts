@@ -1,6 +1,6 @@
 import type { TargetedEvent } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { changeChoices, choiceOf, localId, localNames, onlyModel, STAGE_IDS } from './choices.ts'
+import { changeChoices, choiceOf, localId, localNames, onlyModel, STAGE_IDS, TRIES } from './choices.ts'
 import { tell, type Overview, Unsure, useModels } from './connection.ts'
 import { html } from './html.ts'
 import { Heading, Icon, Said, Switch } from './pieces.ts'
@@ -201,6 +201,7 @@ function Reach({ settings, models, app, save, wrong, refuse }: Part & { app: Pag
   return html`
     <section class="box reach">
       <div><h2>${app ? 'Who sees this app' : 'Who sees new apps'}</h2><span class="big">${seen.length > 0 ? list(seen) : 'Only this computer'}</span>
+        ${seen.length === 0 && html`<span class="muted">Building still gets packages from npm. It sees which ones, and nothing of ${app ? 'this app' : 'your apps'}.</span>`}
         ${before.length > 0 && html`<span class="muted">Already received parts of it: <${Said}>${list(before)}<//></span>`}</div>
       <${Switch} name="Local only" checked=${settings.localOnly} change=${localOnly}>Never use a cloud model here, even if the local one fails. What was learned here then also goes only to local models.<//>
       <${NotKept} wrong=${wrong} at="localOnly" />
@@ -213,7 +214,7 @@ function Reach({ settings, models, app, save, wrong, refuse }: Part & { app: Pag
       </div>
       ${(['costUsd', 'minutes', 'attempts'] as const).map((at) => html`<${NotKept} key=${at} wrong=${wrong} at=${at} />`)}
       ${app && app.minutes >= 1 && html`<span>So far: ${app.costUsd === null ? '' : `$${app.costUsd.toFixed(2)} and `}${duration(app.minutes)}</span>`}
-      <span class="muted">Empty means no limit. Finished work is always kept. Plans with a flat fee may report no cost.</span>
+      <span class="muted">Empty means no limit. Finished work is always kept. Some models don't report what they cost. Then a limit in dollars can't work, and Studio asks you once before it goes on.</span>
     </section>`
 }
 
@@ -221,9 +222,9 @@ function Limit({ label, value, whole = false, change, refuse }: { label: string;
   const read = ({ currentTarget }: TargetedEvent<HTMLInputElement>) => {
     const number = currentTarget.valueAsNumber
     const empty = currentTarget.value === '' && !currentTarget.validity.badInput
-    if (empty || (whole ? Number.isInteger(number) && number >= 1 && number <= 20 : number > 0)) return change(empty ? null : number)
+    if (empty || (whole ? Number.isInteger(number) && number >= 1 && number <= TRIES : number > 0)) return change(empty ? null : number)
     currentTarget.value = String(value ?? '')
-    refuse(`"${label}" stays as it was. ${whole ? 'It takes a whole number from 1 to 20.' : 'It takes a number above 0, or nothing for no limit.'}`)
+    refuse(`"${label}" stays as it was. ${whole ? `It takes a whole number from 1 to ${TRIES}.` : 'It takes a number above 0, or nothing for no limit.'}`)
   }
-  return html`<label class="field"><span>${label}</span><input type="number" min=${whole ? 1 : 0} max=${whole ? 20 : undefined} step=${whole ? 1 : 'any'} value=${value ?? ''} placeholder=${whole ? '' : 'No limit'} onChange=${read} /></label>`
+  return html`<label class="field"><span>${label}</span><input type="number" min=${whole ? 1 : 0} max=${whole ? TRIES : undefined} step=${whole ? 1 : 'any'} value=${value ?? ''} placeholder=${whole ? '' : 'No limit'} onChange=${read} /></label>`
 }

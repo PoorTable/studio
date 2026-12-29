@@ -4,6 +4,9 @@ import { companies, list, STAGES } from './words.ts'
 
 export const STAGE_IDS = Object.keys(STAGES) as Stage[]
 
+/** As many as Studio itself allows. A test compares them, because that file can't be loaded here. */
+export const TRIES = 10
+
 /** A model as it's set up elsewhere in these settings, or as it's usually set up. */
 export function choiceOf(id: string, settings: Settings, models: ModelInfo[]): ModelChoice {
   const same = Object.values(settings.models).flat().find(({ model }) => model === id)
@@ -45,5 +48,5 @@ export function localNames(settings: Settings, local: string | null): (string | 
 export function whereItGoes(settings: Settings, models: ModelInfo[]): string {
   if (!isChosen(settings)) return 'Choose a model first. Before that, nothing starts.'
   const sentTo = companies(settings, models)
-  return sentTo.length > 0 ? `Your idea and code will go to ${list(sentTo)}.` : 'Nothing leaves this computer.'
+  return sentTo.length > 0 ? `Your idea and code will go to ${list(sentTo)}.` : 'Your idea and code stay on this computer. Only building gets packages from npm.'
 }

@@ -106,7 +106,12 @@ export const HABIT_PARTS: TaskState[] = [
   finished('T6', 'Month by month', HABIT_BRIEF, { R5: 'history' }),
 ]
 
-export const HELP = { question: 'If you add a habit on Wednesday, how should Monday and Tuesday look?', choices: ['Leave them blank', 'Count as missed'] }
+/** Every criterion of these requirements of the habit tracker, in its own words. */
+export function textsOf(...ids: string[]): string[] {
+  return HABIT_BRIEF.requirements.filter(({ id }) => ids.includes(id)).flatMap(({ criteria }) => criteria.map(({ text }) => text))
+}
+
+export const HELP = { question: 'If you add a habit on Wednesday, how should Monday and Tuesday look?', choices: ['Leave them blank', 'Count as missed'], leaveOut: { criteria: textsOf('R4'), parts: [] }, worksAlready: [] }
 
 export const LESSONS: Lesson[] = [
   { id: 'name-colors', title: 'Name colors, never write them', text: 'When a component needs a color that seems to be missing, look through the names in tokens.css first. A literal color, even one that looks right, fails the design check. For a lighter shade, use the surface color.', app: 'twosome', job: 'build', check: 'design', model: 'deepseek', libraries: {}, at: '2026-12-28T16:20:00Z', given: 6, passed: 5 },

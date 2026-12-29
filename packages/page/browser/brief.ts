@@ -59,6 +59,7 @@ export function BriefTab({ app, act, busy }: { app: PageApp; act: Act; busy: boo
     <article class="paper">
       <${ReadBrief} brief=${brief} />
       ${open && html`
+        <p><strong>Only the numbered points get built and tested.</strong> If something is missing there, add it before you approve.</p>
         <div class="buttons end">
           <button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || approve()}>Approve the brief</button>
           <button type="button" class="outline" onClick=${edit}>Change it</button>

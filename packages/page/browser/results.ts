@@ -46,6 +46,10 @@ export interface Overall {
   passed: number
   /** Requirements that are shown to work as far as a machine can tell. */
   byHand: number
+  /** Requirements that failed, or that something still has to test. */
+  open: number
+  /** Criteria whose tests pass, but were never seen failing, in the words of the brief. */
+  neverFailed: string[]
   /** What a person has to judge, in the words of the brief. */
   check: string[]
 }
@@ -53,8 +57,8 @@ export interface Overall {
 export function overall(brief: Brief, tasks: TaskState[]): Overall {
   const results = brief.requirements.map((each) => requirementResult(each, tasks))
   const having = (wanted: Outcome) => results.filter(({ outcome }) => outcome === wanted).length
-  const check = results.flatMap(({ criteria }) => criteria).filter(({ outcome }) => outcome === 'by-hand').map(({ text }) => text)
-  return { all: results.length, passed: having('passed'), byHand: having('by-hand'), check }
+  const textsOf = (wanted: Outcome) => results.flatMap(({ criteria }) => criteria).filter(({ outcome }) => outcome === wanted).map(({ text }) => text)
+  return { all: results.length, passed: having('passed'), byHand: having('by-hand'), open: having('failed') + having('not-tested'), neverFailed: textsOf('works-already'), check: textsOf('by-hand') }
 }
 
 /** Everything that no test has shown, although a test could, with the reason. */

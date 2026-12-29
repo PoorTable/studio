@@ -1,8 +1,10 @@
 // The form of everything the page may send. What doesn't fit never reaches Studio.
-import { Brief, STAGES, type Action, type Settings } from '@studio/project'
+import { Brief, MOST_TRIES, STAGES, type Action, type Settings } from '@studio/project'
 import { z } from 'zod'
 
 const text = z.string().trim().min(1).max(20_000)
+
+const task = z.string().regex(/^T\d{1,6}$/)
 
 const ModelChoice = z.strictObject({
   model: z.string().regex(/^[a-z][a-z0-9-]{0,49}$/),
@@ -18,7 +20,7 @@ export const SettingsBody = z.strictObject({
   limits: z.strictObject({
     costUsd: z.number().positive().nullable(),
     minutes: z.number().positive().nullable(),
-    attempts: z.number().int().min(1).max(20),
+    attempts: z.number().int().min(1).max(MOST_TRIES),
   }),
 }) satisfies z.ZodType<Settings>
 
@@ -32,7 +34,10 @@ export const ActionBody = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('comment-look'), text }),
   z.strictObject({ do: z.literal('approve-look'), direction: z.number().int().min(0).max(2) }),
   z.strictObject({ do: z.literal('help'), answer: text }),
+  z.strictObject({ do: z.literal('leave-out'), task }),
+  z.strictObject({ do: z.literal('works-already'), task }),
   z.strictObject({ do: z.literal('change'), text }),
+  z.strictObject({ do: z.literal('check') }),
   z.strictObject({ do: z.literal('pause') }),
   z.strictObject({ do: z.literal('continue') }),
   z.strictObject({ do: z.literal('settings'), settings: SettingsBody }),

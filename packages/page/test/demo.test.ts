@@ -57,7 +57,27 @@ test('the finished apps in the demo are as proven as they look', () => {
 
 test('the demo covers each thing that an app can wait for', () => {
   const waits = new Set([...usualApps(site), ...everyState(site)].map(({ waiting }) => waiting?.for ?? 'nothing'))
-  assert.deepEqual([...waits].sort(), ['answer', 'brief', 'help', 'limit', 'look', 'nothing', 'problem', 'sign-in'])
+  assert.deepEqual([...waits].sort(), ['answer', 'brief', 'help', 'limit', 'look', 'no-cost', 'nothing', 'problem', 'sign-in'])
+})
+
+test('the demo shows each way out of a stuck part, and an app that needs another check', async (t) => {
+  const apps = everyState(site)
+  const helps = apps.flatMap(({ waiting }) => (waiting?.for === 'help' ? waiting : []))
+  assert.ok(helps.some(({ worksAlready }) => worksAlready.length > 0))
+  assert.ok(helps.some(({ leaveOut }) => leaveOut?.parts.length) && helps.some(({ leaveOut }) => leaveOut === null))
+  assert.ok(apps.some(({ step, changed }) => step === 'done' && changed))
+  assert.ok(apps.some(({ step, brief, tasks }) => step === 'done' && overall(brief!, tasks).neverFailed.length > 0))
+
+  const studio = demoStudio({ apps, site, paceMs: 1 })
+  t.after(() => studio.close())
+  const { task, leaveOut } = apps.find(({ id }) => id === 'stuck')!.waiting as Extract<AppState['waiting'], { for: 'help' }>
+  await studio.act('stuck', { do: 'leave-out', task })
+  const { brief, tasks, waiting } = studio.app('stuck')!
+  assert.deepEqual([waiting, tasks.filter(({ title }) => title === 'Week, side by side' || leaveOut!.parts.includes(title))], [null, []])
+  for (const text of leaveOut!.criteria) assert.ok(brief!.outOfScope.includes(text) && !brief!.requirements.some(({ criteria }) => criteria.some((each) => each.text === text)))
+  checkForm(studio.app('stuck')!)
+  await studio.act('changed', { do: 'check' })
+  assert.equal((await until(studio, 'changed', ({ changed, step }) => !changed && step === 'done')).changed, false)
 })
 
 test('an idea goes all the way to a finished website', { timeout: 20_000 }, async (t) => {

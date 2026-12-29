@@ -146,6 +146,7 @@ select:disabled { opacity: 1; color: var(--muted); cursor: default; }
 .card.ask { background: var(--ask); border: 0; box-shadow: none; }
 .card.ask h2 { font-size: 17px; line-height: 1.35; }
 .card.ask.tight { gap: 6px; }
+.card.ask ul { padding-left: 20px; list-style: disc; max-height: 24dvh; overflow-y: auto; }
 .long { max-height: 32dvh; overflow-y: auto; }
 .long[tabindex] { min-height: 3lh; }
 .question { padding: 18px; gap: 14px; }
@@ -246,7 +247,7 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 .picks .said { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picks svg { flex: none; }
 .picks .failed { color: var(--warn); }
-.picks .not-tested, .picks .by-hand { color: var(--soft); }
+.picks .not-tested, .picks .by-hand, .picks .works-already { color: var(--soft); }
 .picks button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .proof { padding: clamp(18px, 2.6vw, 30px); gap: 22px; }
 .proof h2 { font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
@@ -267,7 +268,7 @@ figcaption { font-size: 15px; color: var(--soft); }
 .results li { border-top: 1px solid var(--line); padding: 11px 0; display: flex; justify-content: space-between; gap: 20px; }
 .results li > span { display: flex; flex-direction: column; min-width: 0; }
 .results strong { flex: none; }
-.results .failed strong, .results .by-hand strong, .results .not-tested strong { color: var(--warn); }
+.results .failed strong, .results .by-hand strong, .results .works-already strong, .results .not-tested strong { color: var(--warn); }
 .results .open strong { color: var(--muted); }
 
 /* Models and lessons */

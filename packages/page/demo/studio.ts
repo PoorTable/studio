@@ -95,6 +95,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
       if (part === 'T5' && app(id).waiting === null) {
         set(part, { status: 'stuck' })
         await answered(id, part)
+        if (!app(id).tasks.some((task) => task.id === part)) continue
       }
       set(part, { status: 'testing', model: result.model })
       await work(id, 1)
@@ -114,6 +115,26 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
   async function answered(id: string, part: string): Promise<void> {
     const given = await ask(id, { for: 'help', task: part, ...HELP }, true)
     if (given?.do === 'help') say(id, 'studio', `Got it: ${given.answer}. I added that to the brief and its test.`)
+    if (given?.do === 'leave-out') leaveOut(id, part, HELP.leaveOut)
+  }
+
+  function leaveOut(id: string, part: string, { criteria, parts }: { criteria: string[]; parts: string[] }): void {
+    const brief = app(id).brief!
+    const requirements = brief.requirements.map((each) => ({ ...each, criteria: each.criteria.filter(({ text }) => !criteria.includes(text)) })).filter((each) => each.criteria.length > 0)
+    change(id, {
+      brief: { ...brief, requirements, outOfScope: [...brief.outOfScope, ...criteria] },
+      tasks: app(id).tasks.filter((task) => task.id !== part && !parts.includes(task.title)),
+    })
+    say(id, 'user', 'Leave this out')
+    say(id, 'studio', 'It’s out of the brief. Studio goes on with the rest.')
+  }
+
+  async function checkAgain(id: string): Promise<void> {
+    say(id, 'user', 'Check it again')
+    change(id, { step: 'building', running: true, changed: false })
+    await work(id, 2, 'Checking your changes')
+    change(id, { step: 'done', running: false, doing: null })
+    say(id, 'studio', 'Everything in your brief is built.')
   }
 
   /** What the app's state expects of each action, so that the page gets to show a refusal too. */
@@ -121,7 +142,8 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
     const { waiting, running, step } = app(id)
     const expected: Partial<Record<Action['do'], boolean>> = {
       'answer': waiting?.for === 'answer', 'approve-brief': waiting?.for === 'brief', 'comment-look': waiting?.for === 'look', 'approve-look': waiting?.for === 'look',
-      'help': waiting?.for === 'help', 'pause': running, 'continue': !running && step !== 'done', 'change': step === 'building' || step === 'done',
+      'help': waiting?.for === 'help', 'pause': running, 'continue': !running && step !== 'done', 'change': waiting?.for === 'help' || step === 'done',
+      'leave-out': waiting?.for === 'help' && waiting.leaveOut !== null, 'works-already': waiting?.for === 'help' && waiting.worksAlready.length > 0, 'check': step === 'done',
     }
     if (expected[action.do] === false) throw new ActionError('That doesn’t fit what this app is doing right now.')
     if (action.do === 'pause') return change(id, { running: false, doing: null })
@@ -130,6 +152,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
       say(id, 'user', action.text)
       return say(id, 'studio', 'On it. I’ll ask a couple of questions, then update the brief for you to approve. In this demo, it ends here.')
     }
+    if (action.do === 'check') return start(checkAgain(id))
     const next = waits.get(id)
     if (action.do === 'continue' && !next) return change(id, { running: true, waiting: null, needsYou: false, doing: step === 'building' ? null : 'Going on' })
     waits.delete(id)
@@ -139,6 +162,12 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
     if (action.do === 'approve-look') change(id, { look: { ...app(id).look!, approved: action.direction }, step: 'building', doing: 'Planning the parts' })
     if (action.do === 'approve-brief') change(id, { brief: action.brief, step: 'look', doing: 'Making three looks' })
     if (action.do === 'comment-look') say(id, 'user', action.text)
+    if (action.do === 'leave-out' && waiting?.for === 'help') leaveOut(id, action.task, waiting.leaveOut!)
+    if (action.do === 'works-already') {
+      say(id, 'user', 'It works already')
+      say(id, 'studio', 'Studio runs every check on it now. The result will say that nobody has seen its tests fail.')
+      change(id, { doing: null, tasks: app(id).tasks.map((task) => (task.status === 'stuck' ? { ...task, status: 'checking' } : task)) })
+    }
     if (action.do === 'help') {
       say(id, 'studio', `Got it: ${action.answer}. I added that to the brief and its test.`)
       change(id, { doing: null, tasks: app(id).tasks.map((task) => (task.status === 'stuck' ? { ...task, status: 'waiting' } : task)) })
@@ -150,7 +179,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
   })
 
   return {
-    apps: () => [...all.values()].map(({ id, name, step, running, needsYou }) => ({ id, name, step, running, needsYou })),
+    apps: () => [...all.values()].map(({ id, name, step, running, needsYou, changed }) => ({ id, name, step, running, needsYou, changed })),
     app: (id) => all.get(id),
     models: async () => MODELS,
     defaults: () => defaults,
@@ -159,7 +188,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
       const id = `app-${all.size + 1}`
       const now = new Date().toISOString()
       all.set(id, {
-        id, name: 'New app', step: 'questions', running: true, needsYou: false, idea, folder: projectFolder('twosome'), settings, sentTo: companiesOf(settings),
+        id, name: 'New app', step: 'questions', running: true, needsYou: false, changed: false, idea, folder: projectFolder('twosome'), settings, sentTo: companiesOf(settings),
         waiting: null, doing: null, conversation: [{ from: 'user', text: idea, at: now }], brief: null, look: null, tasks: [], preview: null, costUsd: null, minutes: 0,
       })
       start(run(id))
