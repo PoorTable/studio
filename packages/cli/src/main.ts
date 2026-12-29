@@ -1,34 +1,50 @@
 #!/usr/bin/env node
 import { agentHomeFor, createAgentHome, launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
+import { websiteBlueprint } from '@studio/blueprint-website'
 import { checkBoundary, type Refusal } from '@studio/boundary'
 import { spawn } from 'node:child_process'
-import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
+import { check } from './check.ts'
 import { KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
 import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
+import { saveFit } from './models.ts'
+import { open } from './open.ts'
 
-const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
+const EXIT = { checkFailed: 1, fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
 
-const USAGE = `Usage:
-  studio doctor                    List the models and what each one needs
-  studio doctor <model> [options]  Give a model three small jobs and say what it suits
-  studio signin <model>            Sign in with a plan instead of a key
+const USAGE = `Studio turns an idea into a tested website, with AI agents that you choose.
+
+  studio                 Open Studio in your browser
+  studio check           Check the website in this folder, without any AI
+  studio doctor          List the models and what each one needs
+  studio doctor <model>  Give a model three small jobs and say what it suits
+  studio signin <model>  Sign in with a plan instead of a key
 
 Models: ${Object.keys(MODELS).join(', ')}
 
-Options:
+Options for studio:
+  --no-open        Print the address instead of opening the browser
+  --port NUMBER    Use this port instead of the usual one
+
+Options for studio doctor <model>:
   --pass-env NAME  Pass a variable on to the agent, such as a key. Can be repeated.
   --model NAME     The local model to use, such as qwen3:8b or lmstudio/qwen3-8b
   --escape         Have the agent try to leave its limits instead, and check that it can't
   --yes            Don't ask before using a model that may cost money
-  --json           Print the result as JSON`
+  --json           Print the result as JSON
+
+Your apps lie in ~/Studio, and Studio's own files in ~/.studio. The variables
+STUDIO_APPS and STUDIO_HOME name other folders.`
 
 const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', edit: 'Fix a bug', run: 'Run a program' }
 
 interface Options {
+  open: boolean
+  port?: number
   passEnv: string[]
   model?: string
   escape: boolean
@@ -40,15 +56,22 @@ async function main(args: string[]): Promise<number> {
   const { command, id, options } = parse(args)
   switch (command) {
     case undefined:
+      return (await canConfine()) ? open({ port: options.port, browser: options.open }) : EXIT.setupProblem
+    case 'help':
       console.log(USAGE)
       return 0
+    case 'check': {
+      if (id !== undefined) throw new SetupError('studio check takes no name. Go to the folder of the app, then run it there.')
+      const passed = (await canConfine()) ? await check() : undefined
+      return passed === undefined ? EXIT.setupProblem : passed === null ? EXIT.interrupted : passed ? 0 : EXIT.checkFailed
+    }
     case 'doctor':
       return id === undefined ? listModels() : doctor(modelId(id), options)
     case 'signin':
       if (id === undefined) throw new SetupError('Say which model to sign in to, for example: studio signin chatgpt')
       return signInTo(modelId(id))
     default:
-      throw new SetupError(`Studio doesn't know the command "${command}". Choose doctor or signin.`)
+      throw new SetupError(`Studio doesn't know the command "${command}". To see what it knows, run: studio --help`)
   }
 }
 
@@ -63,16 +86,23 @@ function parse(args: string[]): { command?: string; id?: string; options: Option
         escape: { type: 'boolean', default: false },
         yes: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
+        'no-open': { type: 'boolean', default: false },
+        port: { type: 'string' },
         help: { type: 'boolean', short: 'h', default: false },
       },
     })
     // Not repeated, because it may be a key.
     if (rest.length > 0) throw new Error('There is something after the model that Studio doesn\'t expect. Options start with --.')
-    const options = { passEnv: values['pass-env'], model: values.model, escape: values.escape, yes: values.yes, json: values.json }
-    return values.help ? { options } : { command, id, options }
+    const options = { passEnv: values['pass-env'], model: values.model, escape: values.escape, yes: values.yes, json: values.json, open: !values['no-open'], port: portFrom(values.port) }
+    return values.help ? { command: 'help', options } : { command, id, options }
   } catch (error) {
     throw new SetupError((error as Error).message)
   }
+}
+
+function portFrom(text: string | undefined): number | undefined {
+  if (text === undefined || (/^\d{1,5}$/.test(text) && Number(text) <= 65_535)) return text === undefined ? undefined : Number(text)
+  throw new Error('--port takes a number from 0 to 65535. With 0, Studio picks one.')
 }
 
 function modelId(name: string): ModelId {
@@ -93,6 +123,7 @@ async function listModels(): Promise<number> {
     }
     console.log(`${label} (${id})\n  ${company ? `Sends your project's text to ${company}.` : 'Everything stays on this computer.'}\n  ${state}\n  Try it: ${tryCommand(id)}\n`)
   }
+  console.log(`Browser for the checks\n  ${websiteBlueprint({ home: studioHome() }).checks.missing() ?? 'ready'}\n`)
   return (await canConfine()) ? 0 : EXIT.setupProblem
 }
 
@@ -125,7 +156,7 @@ async function doctor(id: ModelId, options: Options): Promise<number> {
     if (!options.json) printJob(job)
   }))
   if (!report) return EXIT.interrupted
-  await save(report)
+  await saveFit(report)
   if (options.json) console.log(JSON.stringify(report, null, 2))
   else printReport(report, launch)
   return report.suits.length === STEPS.length ? EXIT.fitForAll : EXIT.fitForFewer
@@ -195,12 +226,6 @@ function indent(text: string): string {
   return plainText(text).trimEnd().split('\n').map((line) => `    ${line}`).join('\n')
 }
 
-async function save(report: FitReport): Promise<void> {
-  const folder = join(studioHome(), 'doctor')
-  await mkdir(folder, { recursive: true, mode: 0o700 })
-  await writeFile(join(folder, `${report.model}.json`), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 })
-}
-
 /**
  * Runs the vendor's own sign-in. It isn't confined, because it has to open the browser. So it gets
  * an empty home, not the agent's, where a job could have left settings that send the sign-in elsewhere.
@@ -247,7 +272,11 @@ for (const output of [process.stdout, process.stderr]) output.on('error', () => 
 try {
   process.exitCode = await main(process.argv.slice(2))
 } catch (error) {
-  if (!(error instanceof SetupError)) throw error
+  if (!(error instanceof SetupError)) {
+    // It can quote something that an agent wrote.
+    if (error instanceof Error) error.stack = plainText(error.stack ?? error.message)
+    throw error
+  }
   console.error(plainText(error.message))
   process.exitCode = EXIT.setupProblem
 }

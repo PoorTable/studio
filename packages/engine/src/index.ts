@@ -1,4 +1,6 @@
 export type { Event, Happening } from './events.ts'
+export { checkProject, type ProjectChecks } from './check-project.ts'
+export { AlreadyRunning } from './lock.ts'
 export type { AgentJob, Options } from './options.ts'
 export { openStudio, type Engine } from './studio.ts'
 export { stateOf } from './view.ts'

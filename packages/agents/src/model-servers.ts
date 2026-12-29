@@ -82,6 +82,11 @@ export function serverFor(name: string): ModelServer {
   return { kind, port: MODEL_SERVERS[kind].port, model: kind === 'lmstudio' ? name.slice(prefix.length) : name }
 }
 
+/** The name that `serverFor` finds it by. */
+export function nameOf({ kind, model }: ModelServer): string {
+  return kind === 'lmstudio' ? `lmstudio/${model}` : model
+}
+
 /** Ollama adds `:latest` to a name without a version. */
 export function isSameModel(listed: unknown, asked: string): boolean {
   return listed === asked || listed === `${asked}:latest`

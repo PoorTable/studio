@@ -1,7 +1,7 @@
 export { agentHomeFor, launchFor, MODELS, notInstalled, programFor, type ModelId } from './catalogue.ts'
 export type { Outcome } from './conversation.ts'
 export { createAgentHome, studioHome } from './home.ts'
-export { MODEL_SERVERS, type Context, type ModelServer } from './model-servers.ts'
+export { MODEL_SERVERS, nameOf, serverFor, type Context, type ModelServer } from './model-servers.ts'
 export { runJob, type Job, type JobResult, type Launch } from './run-job.ts'
 export { SetupError } from './setup-error.ts'
 export { plainText, redact } from './text.ts'

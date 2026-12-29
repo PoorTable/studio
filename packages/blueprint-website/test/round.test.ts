@@ -27,6 +27,6 @@ test('a copy without packages, a missing browser and a stop are errors, and neve
   const { copy, base } = repositoryWith(t, { 'src/app/page.tsx': '1' }, () => {})
   await assert.rejects(checks.run(requestFor(t, copy, base)), /has no installed packages/)
   write(copy, { 'node_modules/playwright-core/browsers.json': JSON.stringify({ browsers: [{ name: 'chromium-headless-shell', revision: '1' }] }) })
-  for (const call of [checks.run(requestFor(t, copy, base)), checks.confirmFailing(requestFor(t, copy, base))]) await assert.rejects(call, /npx playwright@1\.\d+\.\d+ install chromium-headless-shell/)
+  for (const check of [checks.run, checks.confirmFailing]) await assert.rejects(check(requestFor(t, copy, base)), /npx playwright@1\.\d+\.\d+ install chromium-headless-shell/)
   await assert.rejects(checks.run(requestFor(t, copy, base), undefined, AbortSignal.abort(new Error('Stopped.'))), /Stopped\./)
 })

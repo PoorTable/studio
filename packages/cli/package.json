@@ -7,6 +7,12 @@
   "bin": { "studio": "./src/main.ts" },
   "dependencies": {
     "@studio/agents": "0.0.0",
-    "@studio/boundary": "0.0.0"
+    "@studio/blueprint-website": "0.0.0",
+    "@studio/boundary": "0.0.0",
+    "@studio/engine": "0.0.0",
+    "@studio/evidence": "0.0.0",
+    "@studio/knowledge": "0.0.0",
+    "@studio/page": "0.0.0",
+    "@studio/project": "0.0.0"
   }
 }

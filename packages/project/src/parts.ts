@@ -61,6 +61,8 @@ export interface Checks {
   /** Where the acceptance tests of a requirement go, such as `tests/acceptance/R1.spec.ts`. */
   testFile(requirement: string): string
   names: readonly CheckName[]
+  /** What this computer lacks for the checks and how to get it, in words for the user, or null. */
+  missing(): string | null
 }
 
 export type JobKind = 'questions' | 'brief' | 'look' | 'plan' | 'tests' | 'build' | 'lesson' | 'dispute'

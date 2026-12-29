@@ -17,8 +17,28 @@ test('with no model: lists all four and calls none', async (t) => {
   for (const name of ['Claude', 'ChatGPT', 'DeepSeek', 'Local model']) assert.match(r.stdout, new RegExp(name))
   assert.match(r.stdout, /npm install -g @agentclientprotocol\/claude-agent-acp@0\.120\.1/)
   assert.doesNotMatch(r.stdout, /@opencode\/cli/)
+  assert.match(r.stdout, /^Browser for the checks\n {2}\S/m)
   assert.equal(r.code, 0, r.stderr)
   assert.equal(agentStarts('deepseek'), 0)
+})
+
+test('says how to get the browser for the checks', async (t) => {
+  const { root, studio } = computer(t)
+  const r = await studio(['doctor'], { env: { PLAYWRIGHT_BROWSERS_PATH: join(root, 'none') } })
+  assert.match(r.stdout, /90 MB, .*Run npx playwright@\S+ install chromium-headless-shell/)
+})
+
+test('--help names every command', async (t) => {
+  const { studio } = computer(t)
+  const { stdout, code } = await studio(['--help'])
+  for (const command of ['studio ', 'studio check', 'studio doctor', 'studio doctor <model>', 'studio signin <model>']) assert.ok(stdout.includes(`\n  ${command}`), command)
+  assert.equal(code, 0)
+})
+
+test('studio check in a folder without an app says so', async (t) => {
+  const { root, studio } = computer(t)
+  const r = await studio(['check'], { cwd: root })
+  assert.deepEqual([r.stderr, r.code], [`${root} isn't an app that Studio made. Go to the folder of one, then try again.\n`, 2])
 })
 
 test('a cloud model asks first, and No costs nothing', async (t) => {

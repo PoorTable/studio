@@ -17,11 +17,12 @@ export interface Engine extends Studio {
 /** Opens every app and goes on where each one stopped. */
 export async function openStudio(given: Options): Promise<Engine> {
   await mkdir(given.home, { recursive: true, mode: 0o700 })
-  await mkdir(given.projects, { recursive: true })
-  const options = { ...given, home: await realpath(given.home), projects: await realpath(given.projects) }
-  const unlock = lockHome(options.home)
+  const home = await realpath(given.home)
+  const unlock = lockHome(home)
   try {
-    return await open(options, unlock)
+    // Only now, so that a second Studio leaves nothing behind.
+    await mkdir(given.projects, { recursive: true })
+    return await open({ ...given, home, projects: await realpath(given.projects) }, unlock)
   } catch (error) {
     unlock()
     throw error
@@ -175,7 +176,7 @@ function firstReady(models: ModelInfo[]): Settings {
   const choiceFor = (stage: (typeof STAGES)[number]) => {
     const model = models.find(({ problem, suits }) => problem === null && (suits === null || suits.includes(stage)))
     const variable = model?.suggestedEnv
-    return model ? [{ model: model.id, localModel: null, passEnv: variable && process.env[variable] ? [variable] : [] }] : []
+    return model ? [{ model: model.id, localModel: model.localModel ?? null, passEnv: variable && process.env[variable] ? [variable] : [] }] : []
   }
   return {
     models: { questions: choiceFor('questions'), design: choiceFor('design'), planning: choiceFor('planning'), tests: choiceFor('tests'), building: choiceFor('building') },

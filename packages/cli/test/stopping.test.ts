@@ -15,7 +15,10 @@ test('Ctrl+C leaves nothing behind', async (t) => {
   const child = start([...DEEPSEEK, '--yes'], KEY)
   const exited = new Promise<number | null>((done) => child.on('exit', done))
   const beat = join(home, 'agents', 'deepseek', 'beat')
-  await t.waitFor(() => assert.ok(existsSync(beat), 'the agent never started'), { timeout: 15_000 })
+  // This agent's rules alone take macOS five seconds, and far longer while every other test runs too.
+  const asked = performance.now()
+  await t.waitFor(() => assert.ok(existsSync(beat), 'the agent never started'), { timeout: 60_000 })
+  t.diagnostic(`the agent started after ${Math.round(performance.now() - asked)} ms`)
   assert.notDeepEqual(studioFolders(), [])
 
   const pressed = performance.now()
