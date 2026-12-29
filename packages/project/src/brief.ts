@@ -26,6 +26,7 @@ export const Criterion = z.strictObject({
   /** `by-hand` ends up under "not tested" in the evidence. */
   test: z.enum(['browser', 'by-hand']),
 })
+export type Criterion = z.infer<typeof Criterion>
 
 export const Requirement = z.strictObject({
   id: z.string().regex(/^R\d+$/),
