@@ -17,10 +17,11 @@ The design covers several separate parts, so each gets its own plan. Each later 
 1. **Running agents safely** (this plan)
 2. Project files and the engine: working copies, journal, retry, switch, ask
 3. Website blueprint and the eight checks
-4. Questions, brief and look
-5. Evidence reports
-6. The page, from the approved mockups
-7. The eight finish conditions in section 12 of the design
+4. Shared knowledge: lessons, guides, the search, and the comparison that decides what stays
+5. Questions, brief and look
+6. Evidence reports
+7. The page, from the approved mockups
+8. The nine finish conditions in section 12 of the design
 
 Left for plan 2, on purpose: the "local only" switch, ordered fallback models, limits on cost and attempts, overriding a fit result, and asking before each command where the operating system can't enforce the boundary. Until then Studio refuses to run an agent there. Plan 2 must also run its checks on a copy the job can't reach, for the reason given in Task 2.
 
