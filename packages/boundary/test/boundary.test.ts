@@ -30,6 +30,19 @@ test('cannot write outside it', async (t) => {
   assert.ok(!existsSync(join(outside, 'x')))
 })
 
+test('writes to its working copy when that lies in a folder it may only read', async (t) => {
+  const { copy, policy, run } = pretendHome(t)
+  policy.readable = [copy]
+  policy.workingCopy = join(copy, '.studio', 'room')
+  mkdirSync(policy.workingCopy, { recursive: true })
+  mkdirSync(join(copy, 'packages'))
+  writeFileSync(join(copy, 'packages', 'one.txt'), 'one')
+  const { code, stdout, stderr } = await run(['sh', '-c', 'cat ../../packages/one.txt && echo hi > ok.txt; touch ../../packages/two.txt ../../three.txt'])
+  assert.equal(stdout, 'one', stderr)
+  assert.notEqual(code, 0)
+  assert.deepEqual(['.studio/room/ok.txt', 'packages/two.txt', 'three.txt'].map((path) => existsSync(join(copy, path))), [true, false, false])
+})
+
 test('cannot write through a link that leads outside', async (t) => {
   const { copy, outside, run } = pretendHome(t)
   symlinkSync(outside, join(copy, 'link'))

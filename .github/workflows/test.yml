@@ -14,6 +14,12 @@ concurrency:
 
 jobs:
   linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The slow ones build real websites. They run when the commit's message says [slow].
+        tests: ${{ fromJSON(contains(github.event.head_commit.message, '[slow]') && '["usual", "slow"]' || '["usual"]') }}
+    name: linux (${{ matrix.tests }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,10 +51,13 @@ jobs:
           node packages/cli/src/main.ts doctor
       - name: Install the browser that the checks use
         run: npx --yes playwright@1.66.1 install --with-deps chromium-headless-shell
-      - name: Run the tests, with the slow ones when the commit's message says [slow]
-        run: npm test
+      - run: npm test
+        if: matrix.tests == 'usual'
+      - name: Run the slow tests
+        if: matrix.tests == 'slow'
+        run: node --test --test-concurrency=1 "packages/*/test/slow*.test.ts"
         env:
-          STUDIO_SLOW: ${{ contains(github.event.head_commit.message, '[slow]') && '1' || '' }}
+          STUDIO_SLOW: 1
       - name: Install Studio as a user would, and try it
         run: npm run try-package
       - name: Undo it, as docs/linux.md says

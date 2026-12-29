@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beside } from './beside.ts'
 import type { Door } from './door.ts'
+import { around } from './paths.ts'
 
 /** What one job may touch. Paths are absolute. */
 export interface Policy {
@@ -79,7 +80,7 @@ export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = 
     },
     filesystem: {
       denyRead: literal(privateRoots),
-      allowRead: literal([...own, ...readable, ...onlyHere.readable]),
+      allowRead: literal([...own, ...(platform === 'linux' ? readable.flatMap((path) => around(path, own)) : readable), ...onlyHere.readable]),
       allowWrite: literal(own),
       denyWrite: literal([join(workingCopy, '.git'), SHARED_TEMP, ...onlyHere.protected]),
     },
