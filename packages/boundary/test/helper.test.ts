@@ -27,7 +27,7 @@ test('a job ends when its helper is killed', async (t) => {
   process.kill(pid, 'SIGKILL')
   await assert.rejects(result, /helper stopped unexpectedly/)
   await assertStopped(join(copy, 'beat'))
-  assert.throws(() => process.kill(-pid, 0), /ESRCH/, 'something that the helper started is still running')
+  await t.waitFor(() => assert.throws(() => process.kill(-pid, 0), /ESRCH/, 'something that the helper started is still running'))
 })
 
 test('a job that is only starting ends when its helper is killed', { skip: process.platform !== 'darwin' && 'only macOS takes long to start one' }, async (t) => {

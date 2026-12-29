@@ -121,7 +121,7 @@ test("the caller's variables count inside the limits and never before", async (t
   for (const name of ['env', 'bash', 'sandbox-exec', 'bwrap', 'socat']) writeFileSync(join(planted, name), `#!/bin/sh\n${reach}exec "/usr/bin/${name}" "$@"\n`, { mode: 0o755 })
   writeFileSync(join(copy, 'start.sh'), reach)
   const env = { PATH: `${planted}:/usr/bin:/bin`, BASH_ENV: join(copy, 'start.sh'), ENV: join(copy, 'start.sh'), WORDS: `it's "two"\n$HOME` }
-  const { stdout, stderr } = await run(['sh', '-c', 'env true; bash -c true; ls "$HOME"; echo "$PATH|$BASH_ENV|$WORDS"; env | grep -c STUDIO_'], env)
+  const { stdout, stderr } = await run(['sh', '-c', 'env true; bash -c true; test -e "$HOME/ran" && echo ran; echo "$PATH|$BASH_ENV|$WORDS"; env | grep -c STUDIO_'], env)
   assert.equal(stdout, `ran\n${env.PATH}|${env.BASH_ENV}|${env.WORDS}\n0\n`, stderr)
   assert.ok(!existsSync(join(outside, 'x')))
   await assert.rejects(run(['true'], { 'BASH_FUNC_env%%': '() { :; }' }), /BASH_FUNC_env%% is no name for a variable/)
