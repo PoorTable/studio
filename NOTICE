@@ -32,3 +32,10 @@ Studio installs these packages from npm. They aren't part of this repository:
 
 Claude is a trademark of Anthropic, ChatGPT of OpenAI, and DeepSeek of DeepSeek.
 Studio isn't made, endorsed or supported by any of them.
+
+The app also comes with these programs. Their licences lie in its Resources
+folder, in `licences` and `node`:
+
+  Electron                        MIT, with parts of Chromium under licences of their own
+  Node.js                         MIT, with parts under licences of their own
+  npm                             Artistic-2.0

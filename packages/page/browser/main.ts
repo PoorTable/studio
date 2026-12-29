@@ -9,6 +9,7 @@ import { ModelsScreen } from './models.ts'
 import { Heading } from './pieces.ts'
 import { useRoute } from './route.ts'
 import { Strip } from './strip.ts'
+import { studioApp } from './window.ts'
 
 function Studio() {
   const route = useRoute()
@@ -46,6 +47,8 @@ function skip() {
 }
 
 function Lost({ link }: { link: Link }) {
+  // Studio's own window says more as soon as it knows what happened.
+  if (studioApp) return html`<div class="lost" role="alert"><strong>Lost the connection to Studio.</strong> ${link === 'ended' ? 'Quit Studio and open it again. Your apps are still there.' : 'Trying again.'}</div>`
   return html`
     <div class="lost" role="alert">
       ${link === 'ended'

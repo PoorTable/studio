@@ -32,9 +32,25 @@ What has been tried so far, and what hasn't:
 | Linux (Ubuntu) | Tested with every change, without a real agent |
 | Windows | Doesn't work |
 
-## Install
+## Install the app
 
-You need [Node](https://nodejs.org) 24.5 or newer, Git, and macOS or Linux. On Linux, also follow [docs/linux.md](docs/linux.md).
+Studio is an app with a window of its own, for macOS and Linux. It brings its own Node, so you only need Git. There is no download yet, so build it once, with [Node](https://nodejs.org) 24.5 or newer:
+
+```bash
+git clone https://github.com/PoorTable/studio.git
+```
+
+```bash
+cd studio && npm ci && npm run build-app
+```
+
+Then open the `.dmg` in `build` and drag Studio into your Applications. On Linux, unpack the `.tar.gz` and start `studio` in it, after reading [docs/linux.md](docs/linux.md).
+
+A copy that you build is signed only for your own computer. On another Mac, macOS refuses to open it at first.
+
+## Install for the command line
+
+For developers and build servers. You need [Node](https://nodejs.org) 24.5 or newer, Git, and macOS or Linux. On Linux, also follow [docs/linux.md](docs/linux.md).
 
 ```bash
 git clone https://github.com/PoorTable/studio.git
@@ -48,7 +64,7 @@ cd studio && npm ci
 npx --yes playwright@1.66.1 install chromium-headless-shell
 ```
 
-The last one gets the browser that runs the checks, about 90 MB.
+The app needs this one too. It gets the browser that runs the checks, about 90 MB.
 
 Then see what is ready on your computer. This calls no model:
 
@@ -73,11 +89,13 @@ A local model needs a window of at least 64,000 tokens to build. Smaller ones ca
 
 ## Start
 
+Open the app. Closing its window on a Mac leaves Studio working, and quitting stops every job first. From the command line, Studio opens in your browser instead:
+
 ```bash
 node packages/cli/src/main.ts
 ```
 
-Studio opens in your browser. Your apps lie in `~/Studio`, Studio's own files in `~/.studio`.
+Your apps lie in `~/Studio`, Studio's own files in `~/.studio`.
 
 You set a limit for cost and time per app. Agents report their cost only after each job, so a job that is running can go over it. The spending limit in your account with the vendor is the one that counts.
 

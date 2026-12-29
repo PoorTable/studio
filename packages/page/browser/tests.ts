@@ -4,6 +4,7 @@ import { html } from './html.ts'
 import { Icon, Said } from './pieces.ts'
 import { notTested, overall, requirementResult, type ShownRequirement } from './results.ts'
 import type { ModelInfo, PageApp, TaskEvidence, TaskState } from './types.ts'
+import { studioApp } from './window.ts'
 import { CHANGED, count, ended, list, modelName, partsOf } from './words.ts'
 
 /** On the left when an app is finished: what was shown to work, and what wasn't. */
@@ -37,8 +38,14 @@ export function Outcome({ app, act, busy }: { app: PageApp; act: Act; busy: bool
     <${Folder} app=${app} />`
 }
 
-function Folder({ app: { folder } }: { app: PageApp }) {
-  return html`<p class="muted">Your project is in <code class="said" title=${folder}>${short(folder)}</code></p>`
+function Folder({ app: { id, step, folder, changed } }: { app: PageApp }) {
+  return html`
+    <p class="muted">Your project is in <code class="said" title=${folder}>${short(folder)}</code></p>
+    ${studioApp && html`
+      <div class="buttons">
+        ${step === 'done' && !changed && html`<button type="button" class="quiet" onClick=${() => studioApp!.openReport(id)}>Open the report</button>`}
+        <button type="button" class="quiet" onClick=${() => studioApp!.showFolder(id)}>${/Mac/.test(navigator.platform) ? 'Show in Finder' : 'Show the folder'}</button>
+      </div>`}`
 }
 
 /** Nothing is said about how well it works, because no check has seen it as it is now. */
