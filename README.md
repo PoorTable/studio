@@ -110,4 +110,4 @@ Only what an agent sends to the company whose model you picked: the idea, the br
 
 ## Licence
 
-[Apache-2.0](LICENSE). The fonts and other work that comes with Studio have [licences of their own](NOTICE). Claude, ChatGPT and DeepSeek belong to their companies, which have nothing to do with this project.
+[MIT](LICENSE). The fonts and other work that comes with Studio have [licences of their own](NOTICE). Claude, ChatGPT and DeepSeek belong to their companies, which have nothing to do with this project.

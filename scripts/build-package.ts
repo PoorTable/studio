@@ -41,7 +41,7 @@ for (const part of await readdir(join(ROOT, 'packages'))) {
   await cp(join(from, 'src'), join(to, 'src'), { recursive: true, filter: (path) => !path.endsWith('.ts') })
   await cp(join(compiled, part), to, { recursive: true })
   await writeJson(join(to, 'package.json'), {
-    name: manifest.name, version, license: 'Apache-2.0', type: 'module',
+    name: manifest.name, version, license: 'MIT', type: 'module',
     ...(manifest.exports ? { exports: JSON.parse(JSON.stringify(manifest.exports).replaceAll(/\.ts"/g, '.js"')) } : {}),
   })
   bundled[manifest.name] = version
@@ -59,7 +59,7 @@ await writeJson(join(TARGET, 'package.json'), {
   version,
   ...(name ? {} : { private: true }),
   description: 'Turns an idea into a tested website on your own computer, with AI agents that you choose.',
-  license: 'Apache-2.0',
+  license: 'MIT',
   type: 'module',
   bin: { studio: './studio.js' },
   engines: { node: '>=24.5' },

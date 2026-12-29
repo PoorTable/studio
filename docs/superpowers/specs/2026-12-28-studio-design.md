@@ -344,7 +344,7 @@ Steps 2 and 3 each get their own short design.
 - No sign-in, payments or outside services in the first version's websites
 - macOS and Linux first
 - One task at a time in the first version
-- Apache 2.0 license for Studio, and no conditions on the code it generates
+- MIT licence for Studio, and no conditions on the code it generates
 - Searching by words first, and by meaning only if that misses too much
 - Lessons only from tasks that failed and then passed
 - No lessons for questions, brief or look

@@ -28,7 +28,7 @@ Design: [`docs/superpowers/specs/2026-12-28-studio-design.md`](../superpowers/sp
 - Tests use `node:test` in `packages/<name>/test/*.test.ts`. Write a test, watch it fail, then make it pass. No test needs an AI account, a key or, unless the ticket says so, the internet.
 - Helpers exist: `packages/boundary/test/helpers.ts` (`tempFolder`, `listen`, `setEnv`, `assertStopped`) and `packages/agents/test/fixture.ts` with a scripted fake agent. Use them.
 - Only add a dependency that the ticket names, with an exact version. Only `packages/boundary` imports the sandbox package.
-- Every package is private, Apache-2.0, `"type": "module"`, `"exports": "./src/index.ts"`, and has one job. The engine never names an agent, a model or a website framework.
+- Every package is private, MIT, `"type": "module"`, `"exports": "./src/index.ts"`, and has one job. The engine never names an agent, a model or a website framework.
 - Everything an agent or a generated project produces is untrusted: text, file names, links, output. Never run it outside the boundary, never follow a link it left, never let it draw on the terminal or the page.
 - Studio never asks for, prints or stores a key, never publishes, deploys or pushes, and says "done" only for what a check has shown.
 - Code reads like the existing packages: short files with one job, plain names, comments only for what the code can't say, and messages in plain words that say what to do.
