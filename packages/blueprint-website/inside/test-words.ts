@@ -16,6 +16,7 @@ const REASONS: [RegExp, string][] = [
   [/^_/, 'is an inner part of a library. Do it without.'],
   [/^(?:evaluate|evaluateAll|evaluateHandle|\$eval|\$\$eval|waitForFunction|setContent|addInitScript|addScriptTag|addStyleTag|expose\w+|dispatchEvent|newCDPSession|newBrowserCDPSession|(?:un)?route\w*|request)$/, AS_VISITOR],
   [/^(?:catch|then|finally)$/, AFTER_FAILURE],
+  [/^forEach$/, 'doesn\'t wait for what it starts. Use for (const each of list) { await … }.'],
   [/^waitForTimeout$/, 'waits longer than needed, or not long enough. await expect(…) waits by itself until something is there.'],
   [/^(?:screenshot|screencast|toHaveScreenshot|toMatchSnapshot|toMatchAriaSnapshot|pdf|video|tracing|startTracing|stopTracing|saveAs|storageState|coverage|pause)$/, FOR_STUDIO],
   [/^(?:extend|configure|browserType|launch\w*|connect\w*|removeAllListeners)$/, 'changes how the tests run. Do it without.'],

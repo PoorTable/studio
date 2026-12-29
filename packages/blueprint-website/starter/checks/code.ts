@@ -26,14 +26,22 @@ function forgottenAwaits(program: ts.Program): Problem[] {
   return program.getSourceFiles().filter(({ fileName }) => relative(process.cwd(), fileName).startsWith('tests/')).flatMap((source) => {
     const problems: Problem[] = []
     const visit = (node: ts.Node) => {
-      if (ts.isExpressionStatement(node) && types.getPropertyOfType(types.getTypeAtLocation(node.expression), 'then')) {
-        problems.push({ file: relative(process.cwd(), source.fileName), line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, text: 'This isn\'t waited for, so the test passes whatever happens. Write await in front of it.' })
+      if (ts.isCallExpression(node) && types.getPropertyOfType(types.getTypeAtLocation(node), 'then') && isLeftAlone(node)) {
+        problems.push({ file: relative(process.cwd(), source.fileName), line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, text: "This isn't waited for, so the test passes whatever happens. Write await in front of it." })
       }
       ts.forEachChild(node, visit)
     }
     visit(source)
     return problems
   })
+}
+
+/** Nothing uses the value, as in `x()`, `void x()` or `isWide && x()`. */
+function isLeftAlone(node: ts.Expression): boolean {
+  const { parent } = node
+  if (ts.isExpressionStatement(parent) || ts.isVoidExpression(parent)) return true
+  if (ts.isConditionalExpression(parent) && parent.condition === node) return false
+  return (ts.isParenthesizedExpression(parent) || ts.isBinaryExpression(parent) || ts.isConditionalExpression(parent) || ts.isAsExpression(parent)) && isLeftAlone(parent)
 }
 
 async function lintProblems(): Promise<Problem[]> {

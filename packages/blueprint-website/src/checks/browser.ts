@@ -1,11 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { cp, mkdir, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pictureName, type BrowserOrder, type BrowserResult } from '../../inside/results.ts'
 import type { ReadTest } from '../../inside/read-tests.ts'
-import { readBytes } from './result.ts'
 import { STARTER } from '../starter.ts'
+import { readBytes } from './result.ts'
 import { programIn, runIn, type Room } from './rooms.ts'
 import type { Site } from './site.ts'
 
@@ -14,6 +14,10 @@ const LARGEST_FILE = 50_000_000
 const SYSTEMS_CACHE = process.platform === 'darwin' ? join(homedir(), 'Library/Caches') : process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache')
 /** Where Playwright keeps its own browsers. */
 export const BROWSERS = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(SYSTEMS_CACHE, 'ms-playwright')
+
+/** Playwright in new projects, and the browser that belongs to it. */
+const VERSION = (JSON.parse(readFileSync(join(STARTER, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> }).devDependencies['@playwright/test']!
+export const REVISION = '1260'
 
 export interface Ran {
   /** Undefined when no trustworthy result came back. */
@@ -48,25 +52,17 @@ export async function runBrowser(copy: string, room: Room, site: Site, { tests, 
 /** Playwright matches against the project, the file and the titles, with a space between them. */
 const pattern = ({ file, title }: ReadTest) => [file.split('/').at(-1)!, ...title.split(' › ')].join(' ').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
-const SHELL = 'chromium_headless_shell-'
-
-/** Says how to get the browser when it isn't there, or null. Each version of Playwright needs its own, and a project says which. */
-export function missingBrowser(project?: string, browsers = BROWSERS): string | null {
-  const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
-  let [version, revision]: [string, string] = [read(join(STARTER, 'package.json')).devDependencies['@playwright/test'], '']
-  const own = project && join(project, 'node_modules/playwright-core')
-  if (own && existsSync(join(own, 'browsers.json'))) {
-    version = read(join(own, 'package.json')).version
-    revision = read(join(own, 'browsers.json')).browsers.find(({ name }: { name: string }) => name === 'chromium-headless-shell').revision
-  }
-  const found = existsSync(browsers) ? readdirSync(browsers) : []
-  // Playwright adds the file last, so a download that was cut off doesn't count.
-  if (found.some((name) => (revision ? name === SHELL + revision : name.startsWith(SHELL)) && existsSync(join(browsers, name, 'INSTALLATION_COMPLETE')))) return null
-  return `The checks need a browser of their own, and it isn't installed. It's a download of about 90 MB. Get it with: npx playwright@${version} install chromium-headless-shell`
+/** Throws when the browser is missing, before anything runs, because no change to the project could help. */
+export async function assertBrowser(copy: string): Promise<void> {
+  const list = await readBytes(programIn(copy, 'playwright-core/browsers.json'), 1_000_000)
+  if (!list) throw new Error('The copy to check has no installed packages.')
+  const { browsers } = JSON.parse(list.toString('utf8')) as { browsers: { name: string; revision: string }[] }
+  const problem = browserProblem(browsers.find(({ name }) => name === 'chromium-headless-shell')?.revision)
+  if (problem) throw new Error(problem)
 }
 
-/** Before anything runs, because no change to the project could help. */
-export function assertBrowser(project: string): void {
-  const missing = missingBrowser(project)
-  if (missing) throw new Error(missing)
+/** Why the checks can't use a browser on this computer, and what to do about it. Without a revision, for new projects. */
+export function browserProblem(revision = REVISION): string | null {
+  if (/^\d+$/.test(revision) && existsSync(join(BROWSERS, `chromium_headless_shell-${revision}`, 'INSTALLATION_COMPLETE'))) return null
+  return `The checks need Playwright's own browser, a download of about 90 MB, and this computer doesn't have the right version. Run npx playwright@${VERSION} install chromium-headless-shell, then try again.`
 }

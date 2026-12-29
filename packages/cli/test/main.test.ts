@@ -25,7 +25,7 @@ test('with no model: lists all four and calls none', async (t) => {
 test('says how to get the browser for the checks', async (t) => {
   const { root, studio } = computer(t)
   const r = await studio(['doctor'], { env: { PLAYWRIGHT_BROWSERS_PATH: join(root, 'none') } })
-  assert.match(r.stdout, /isn't installed\. .*90 MB\. Get it with: npx playwright@\S+ install chromium-headless-shell/)
+  assert.match(r.stdout, /90 MB, .*Run npx playwright@\S+ install chromium-headless-shell/)
 })
 
 test('--help names every command', async (t) => {

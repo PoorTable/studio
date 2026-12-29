@@ -3,6 +3,14 @@ import { inflateSync } from 'node:zlib'
 
 export interface Part { x: number; y: number; width: number; height: number }
 
+export interface Difference {
+  /** Of the part that was compared, from 0 to 1. */
+  share: number
+  /** The first and the last row that differ. */
+  from: number
+  to: number
+}
+
 export interface Picture {
   width: number
   height: number
@@ -73,7 +81,7 @@ function closest(left: number, up: number, corner: number): number {
 }
 
 /** How much of a part differs between two pictures, and between which rows. Null when they look the same. */
-export function differenceIn(a: Picture, partA: Part, b: Picture, partB: Part): { share: number; from: number; to: number } | null {
+export function differenceIn(a: Picture, partA: Part, b: Picture, partB: Part): Difference | null {
   const [insideA, insideB] = [inside(a, partA), inside(b, partB)]
   const [width, height] = [Math.max(insideA.width, insideB.width), Math.max(insideA.height, insideB.height)]
   let [count, from, to] = [0, height, 0]

@@ -9,7 +9,7 @@ const PAGES = 'tests/pages.spec.ts'
 /** Whether there's a real picture of a test, in the right width. */
 export interface Shown { has(project: string, test: { file: string; title: string }): boolean }
 
-export interface Problem { place: string; width: string; text: string }
+interface Problem { place: string; width: string; text: string }
 
 /**
  * Why the tests in the browser don't count. `tests` and `pages` are what Studio found in the files
@@ -61,7 +61,7 @@ function problemsOf({ status, wantsStatus, failures, checks, seen, project, file
 }
 
 /** The same problem at both widths is one line. */
-export const byPlace = (problems: Problem[]) => [...Map.groupBy(problems, ({ place, text }) => `${place}\n${text}`).values()].map((group) => `${group[0]!.place} [${[...new Set(group.map(({ width }) => width))].join(', ')}] ${group[0]!.text}`)
+const byPlace = (problems: Problem[]) => [...Map.groupBy(problems, ({ place, text }) => `${place}\n${text}`).values()].map((group) => `${group[0]!.place} [${[...new Set(group.map(({ width }) => width))].join(', ')}] ${group[0]!.text}`)
 
 /** Once some have failed, the others may not have had their turn. */
 function rest(missing: Problem[], hasFailures: boolean): string[] {

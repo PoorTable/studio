@@ -25,7 +25,7 @@ export function styleSheetProblems(file: string): Problem[] {
     const { prop, value } = declaration
     if (tokens.has(prop)) add(declaration, `${prop} is a token and can't be changed here. Use it as it is, or take another one.`)
     add(declaration, valueProblem(prop, value) ?? nameProblem(value, own))
-    if (/url\(\s*["']?(?:https?:)?\/\//.test(value)) add(declaration, 'Loads a file from another server. Put it into public/ and use its path, such as url(/photo.jpg).')
+    if (/url\(\s*["']?(?:https?:)?\/\//.test(value)) add(declaration, 'Loads a file from another server. Put it into public/<feature>/ and use its path, such as url(/shop/photo.jpg).')
   })
   sheet.walkAtRules((rule) => {
     if (rule.name === 'media' && !QUERIES.test(rule.params)) add(rule, `The layout changes at one width only. Use @media (min-width: 48rem) for wide screens instead of ${rule.params}, and write the styles for phones without a query.`)

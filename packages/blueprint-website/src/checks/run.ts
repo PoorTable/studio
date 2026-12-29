@@ -24,7 +24,7 @@ const MOST_FAILURES = 10
 /** See `Checks` in `packages/project`. */
 export const run: Checks['run'] = async (request, onResult, signal) => {
   signal?.throwIfAborted()
-  assertBrowser(request.copy)
+  await assertBrowser(request.copy)
   const { copy, base, task, evidence } = request
   const over = new AbortController()
   const stop = AbortSignal.any([over.signal, ...(signal ? [signal] : [])])
