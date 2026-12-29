@@ -7,6 +7,9 @@
   gap: var(--space-8);
 }
 
+/* It has the focus only after "Skip to content", and a frame around everything says nothing. */
+.page:focus-visible { outline: none; }
+
 .top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4) var(--space-6); }
 .words { display: flex; flex-direction: column; gap: var(--space-3); }
 .intro { color: var(--color-text-muted); font-size: var(--size-large); }

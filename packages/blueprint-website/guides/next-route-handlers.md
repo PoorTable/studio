@@ -4,7 +4,7 @@ library: next
 major: 16
 source: https://nextjs.org/docs/app/getting-started/route-handlers
 ---
-Pages read data directly and Server Actions change it, so the site needs no API of its own. Use `route.ts` for things that aren't pages, such as a file to download or a calendar feed.
+Pages read data directly and Server Actions change it, so the site needs no API of its own. Use `route.ts` for things that aren't pages, such as a file to download or a calendar feed. The plan has to list the file with its whole path, or Studio refuses it.
 
 ```ts
 import { listBookings } from '@/features/bookings'

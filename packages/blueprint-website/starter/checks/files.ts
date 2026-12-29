@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface Problem {
@@ -15,6 +15,14 @@ export function filesIn(folder: string): string[] {
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
     .toSorted()
+}
+
+/** Names of styles, such as `--share`, that a script or a style sheet of the site sets itself. */
+export function ownNames(): Set<string> {
+  return new Set(filesIn('src').flatMap((file) => {
+    const pattern = file.endsWith('.css') ? /(--[\w-]+)\s*:/g : /\.tsx?$/.test(file) ? /['"`](--[\w-]+)['"`]/g : undefined
+    return pattern ? [...readFileSync(file, 'utf8').matchAll(pattern)].map(([, name]) => name!) : []
+  }))
 }
 
 /** Prints one line for each problem. The check has failed when there is one. */

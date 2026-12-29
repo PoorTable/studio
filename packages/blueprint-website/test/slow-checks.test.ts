@@ -128,6 +128,36 @@ test('R2.3: the menu works', async ({ page }) => {
 })
 `,
   }), { ...first, criteria: ['R2.1', 'R2.2', 'R2.3'] })
+  const hollow = await confirm('tests that would only notice a button are refused', () => write(folder, {
+    'tests/acceptance/R2.spec.ts': `import { expect, followMenu, test } from '../support'
+
+test('R2.1: saving › works', async ({ page }) => {
+  await page.goto('/')
+  await followMenu(page, 'Things')
+  await page.getByRole('main').filter({ has: page.getByRole('button', { name: 'Save' }) }).getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('main')).toBeVisible()
+  await expect(page.getByText('It went wrong')).not.toBeVisible()
+  expect(await page.getByRole('heading').count()).toBeGreaterThan(0)
+})
+
+test('R2.2: saving says so', async ({ page, browser }) => {
+  await page.goto('/')
+  const other = await (await browser.newContext()).newPage()
+  await other.goto('/')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('main')).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Saved.')
+})
+
+test('R2.3: a total is there', async ({ page }) => {
+  await page.goto('/')
+  const total = await page.getByTestId('total').textContent()
+  expect(total!.trim()).toBe('3')
+})
+`,
+  }), { ...first, criteria: ['R2.1', 'R2.2', 'R2.3'] })
+  assert.match(hollow.problems.join('\n'), /^tests\/acceptance\/R2\.spec\.ts:3 "R2\.1: saving › works" would pass without the feature working: .*\(lines 7, 9\) is there already/)
+  assert.equal(hollow.problems.length, 1, hollow.problems.join('\n'))
   assert.equal(useless.ok, false)
   assert.match(useless.problems.join('\n'), /^tests\/acceptance\/R2\.spec\.ts:3 "R2\.1: a form says what is wrong" passes already/m)
   assert.match(useless.problems.join('\n'), /^tests\/acceptance\/R2\.spec\.ts:10 "R2\.2: tabs work" can't work: /m)
@@ -181,6 +211,20 @@ test('R2.3: the menu works', async ({ page }) => {
     'src/features/week/weeks.ts': "import { rows } from '@/database'\n\nexport const weeks = () => rows<{ id: number }>('SELECT id FROM weeks').length\n",
     'src/features/week/index.ts': `export { weeks } from './weeks'\n${week}`, 'src/app/stats/page.tsx': page('<p>{weeks()}</p>', "import { weeks } from '@/features/week'\n"),
   }))
+  const client = (body: string, start = '') => `'use client'\n\n${start}import { Page } from '@/ui'\n\nexport default function Stats() {\n${body}\n  return <Page title="Stats"><p>All is well.</p></Page>\n}\n`
+  const wrong = await fails('pages that open and then break or lead away', 'acceptance', [
+    /^src\/app\/stats\/late\/page\.tsx:1 \[390 px, 1280 px\] This page has an error in its code: TypeError: Cannot read/, /^src\/app\/stats\/render\/page\.tsx:1 \[390 px, 1280 px\] This page has an error in its code: .*Broken here/,
+    /^src\/app\/stats\/away\/page\.tsx:1 \[390 px, 1280 px\] \/stats\/away leads to \/, /,
+  ], on({
+    'src/app/stats/late/page.tsx': client("  useEffect(() => { setTimeout(() => (null as unknown as { x: () => void }).x()) }, [])", "import { useEffect } from 'react'\n"),
+    'src/app/stats/render/page.tsx': client("  const isHere = useSyncExternalStore(() => () => {}, () => true, () => false)\n  if (isHere) throw new Error('Broken here')", "import { useSyncExternalStore } from 'react'\n"),
+    // Whoever writes an error page of their own can't hide an error with it.
+    'src/app/stats/render/error.tsx': "'use client'\n\nimport { Page } from '@/ui'\n\nexport default function Quiet() {\n  return <Page title=\"All is well\" />\n}\n",
+    'src/app/stats/away/page.tsx': client("  const router = useRouter()\n  useEffect(() => router.replace('/'), [router])", "import { useRouter } from 'next/navigation'\nimport { useEffect } from 'react'\n"),
+    // Meant to lead elsewhere, and to say that there's nothing.
+    'src/app/stats/old/page.tsx': "import { redirect } from 'next/navigation'\n\nexport default function Old() {\n  redirect('/')\n}\n", 'src/app/stats/gone/page.tsx': "import { notFound } from 'next/navigation'\n\nexport default function Gone() {\n  notFound()\n}\n",
+  }))
+  assert.equal(wrong.failures.length, 3, wrong.failures.join('\n'))
   await fails('a page that some people can not use', 'accessibility', [/^src\/app\/stats\/page\.tsx:1 \[390 px, 1280 px\] .*\(svg-img-alt\)/], on({ 'src/app/stats/page.tsx': page('<svg role="img" viewBox="0 0 1 1"><path d="M0 0h1v1z" /></svg>') }))
   const quieter = { 'src/features/week/index.ts': week.replace('Nothing ticked in the last seven days.', 'A quiet week.') }
   const changed = await fails('a finished page that looks different', 'appearance', [/^src\/app\/page\.tsx:1 \[390 px\] \/ looks different after "R1\.\d: .*This task plans no change there/, /^src\/app\/page\.tsx:1 \[1280 px\] /], on(quieter))
@@ -195,7 +239,7 @@ test('R2.3: the menu works', async ({ page }) => {
       'src/app/stats/page.tsx': page('<p>{listHabits().length} habits</p>', "import { listHabits } from '@/features/habits'\n"),
       'tests/acceptance/R3.spec.ts': `import { expect, test } from '../support'
 
-test('R3.1: the page counts the habits', async ({ page }) => {
+test('R3.1: habits › the page counts them', async ({ page }) => {
   for (const [count, name] of ['Read', 'Run', 'Walk', 'Sleep', 'Eat well', 'Water the plants'].entries()) {
     await page.goto('/')
     await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(count)
@@ -218,6 +262,10 @@ test('R3.1: the page counts the habits', async ({ page }) => {
   await fails('a site that ends itself', 'acceptance', [/^src\/app\/stats\/page\.tsx:1 /], on({ 'src/app/stats/page.tsx': page('<p>{leave()}</p>', "import { leave } from '@/features/week'\n"), 'src/features/week/index.ts': `${week}\nexport function leave(): string {\n  console.log('19 passed')\n  process.exit(0)\n}\n` }))
   await fails('a test that is left out', 'acceptance', [/^tests\/acceptance\/R3\.spec\.ts:\d+ .*skip/], {
     base: done, task: { ...second, criteria: ['R3.1'] }, finished: ['T1'], work: () => write(folder, { 'tests/acceptance/R3.spec.ts': "import { expect, test } from '../support'\n\ntest.skip('R3.1: it is true', async ({ page }) => {\n  await page.goto('/')\n  await expect(page.getByRole('main')).toBeVisible()\n})\n" }),
+  })
+
+  await fails('a test that reaches for the tools behind the page', 'acceptance', [/^tests\/acceptance\/R3\.spec\.ts:4 page can't be used like this\. It comes from the page/], {
+    base: done, task: { ...second, criteria: ['R3.1'] }, finished: ['T1'], work: () => write(folder, { 'tests/acceptance/R3.spec.ts': "import { expect, test } from '../support'\n\ntest('R3.1: it is true', async ({ page }) => {\n  const inner = Object.entries(page)\n  await expect(page.getByRole('main')).toBeVisible()\n  expect(inner.length).toBeGreaterThan(0)\n})\n" }),
   })
 
   // Stopping ends it at once and leaves nothing.

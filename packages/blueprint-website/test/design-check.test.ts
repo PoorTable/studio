@@ -66,6 +66,11 @@ test('colors, fonts and sizes in CSS are tokens', (t) => judge(t, CSS, '.list {'
 test('layouts change at one width, and fonts come from the look', (t) => judge(t, CSS, '.list { gap: 0; }', [
   ['@media (min-width: 48rem) { .list { gap: var(--space-2); } }', null],
   ['@media (prefers-reduced-motion: reduce) { .list { transition: none; } }', null],
+  ['@media (min-width:48rem) { .list { gap: var(--space-2); } }', null],
+  ['@media screen and (min-width: 48rem) and (hover: hover) { .list { gap: var(--space-2); } }', null],
+  ['@media (width < 48rem) { .list { gap: 0; } }', null],
+  ['@media (hover: hover) and (pointer: fine), (forced-colors: active) { .list { gap: 0; } }', null],
+  ['@media (min-width: 48rem) and (max-width: 70rem) { .list { gap: 0; } }', /changes at one width only/],
   ['@media (max-width: 600px) { .list { gap: 0; } }', /changes at one width only\. Use @media \(min-width: 48rem\)/],
   ["@font-face { src: url(/a.woff2); }", /@font-face doesn't belong here/],
 ]))
@@ -105,7 +110,30 @@ test('colors and sizes in props are tokens too', (t) => judge(t, TSX, 'export co
   ["<Link key='10' href='#add'>Add</Link>,", null],
   ["'#ff8800',", /Uses the color #ff8800/],
   ["'#1',", null],
+  ["{ href: '#add', label: 'Add' },", null],
+  ["<Link key='11' href={'#add'}>Add</Link>,", null],
+  ["<Link key='12' href={isOpen ? '#add2' : '#bed'}>Add</Link>,", null],
+  ["document.querySelector('#add1'),", null],
+  ["{ label: 'Order #4711', short: '#4711' },", null],
+  ["{ color: '#add' },", /Uses the color #add/],
+  ["{ text: '#fff' },", /Uses the color #fff/],
+  ["{ text: '#1a2b3c' },", /Uses the color #1a2b3c/],
 ], ']'))
+
+test('names that a script or another style sheet sets may be used', async (t) => {
+  const folder = await newProject(t, {
+    [CSS]: '.bar { width: var(--share); gap: var(--own-gap); }\n', 'src/features/habits/other.module.css': '.a { --own-gap: var(--space-2); }\n',
+    [TSX]: "export const Bar = ({ share }: { share: number }) => <p style={{ '--share': `${share}%` } as object} />\n",
+  })
+  assert.deepEqual((await check(folder, 'design')).lines, ['design: no problems'])
+})
+
+test('scripts and styles that the checks can not read are refused', async (t) => {
+  const names = ['list.js', 'list.jsx', 'list.mjs', 'list.cjs', 'list.mts', 'list.cts', 'list.mdx', 'list.TS', 'list.scss']
+  const { lines } = await check(await newProject(t, Object.fromEntries(names.map((name, index) => [`src/features/habits/${index}/${name}`, ''])) ), 'design')
+  assert.equal(lines.length, names.length, lines.join('\n'))
+  for (const [index, name] of names.entries()) assert.match(lines[index]!, new RegExp(`^src/features/habits/${index}/${name.replace('.', '\\.')}:1 The checks can't read this kind of file\\. .*(?:\\.tsx|\\.module\\.css)`))
+})
 
 test('nobody builds a second version of a shared component or brings other fonts', (t) => judge(t, TSX, '', [
   ["import NextLink from 'next/link'", /Use Link from '@\/ui'/],

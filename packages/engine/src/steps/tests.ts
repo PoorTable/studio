@@ -37,6 +37,7 @@ export async function testsJob(app: App, step: JobStep): Promise<WritingJob> {
           `- At least one test for each of ${tested.join(', ')}. Its title starts with the number of the criterion, like “${tested[0]}: …”.`,
           '- Do what a person does, and look at what they then see. Find everything by its role and name.',
           '- Every test has to fail now, because nothing is built yet, and has to pass once the criterion is true.',
+          '- Every test expects at least one thing to be there that the site does not show yet, such as a message or a new row. That something is missing, or what the address is, is not enough.',
           '- Each test brings the data it needs and works alone, in any order and more than once.',
           '- No fixed waiting times, no skipped tests, nothing about colors or sizes.',
           ...(old.some(Boolean) ? ['- Keep the tests for the other criteria that are in the file already.'] : []),

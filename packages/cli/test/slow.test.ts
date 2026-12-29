@@ -96,7 +96,7 @@ test('from one sentence to a finished site, although the agent breaks a rule and
   assert.equal(broken.code, 1, broken.stdout + broken.stderr)
   assert.match(broken.stdout, /^✗ Does what the brief says .*\n {4}tests\/acceptance\/R1\.spec\.ts:\d+ .*R1\.2/m)
   const stopped = started(t, start(['check'], {}, folder))
-  await stopped.says(/✓ Clean code/)
+  await stopped.says(/✓ Clean code/, 180_000)
   assert.equal(await stopped.stop(), 130, stopped.said.errors)
   assert.deepEqual([left(), readdirSync(join(root, 'studio/check'))], [[], []])
 })

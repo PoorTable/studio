@@ -44,7 +44,7 @@ export async function planJob(app: App, step: JobStep): Promise<WritingJob> {
           `- Number the tasks from T${firstNumber}. A task may depend only on tasks before it in this file.`,
           '- A module is one folder, `src/features/<name>`. It may use another one only through its public file, only if `uses` says so, and never in a circle.',
           ...(architecture ? ['- Keep every module that exists, and add new ones only if none fits.'] : []),
-          '- `files` lists the pages outside the module that the task adds or changes, all under `src/app/`.',
+          '- `files` lists the pages outside the module that the task adds or changes, all under `src/app/`. A `route.ts` counts only when it is listed here with its exact path.',
           '- `names` lists the role, the exact name and the page of everything that a test has to find: buttons, links, fields, headings. The tests and the screens are written separately and agree only on these.',
           '- Use the shared components that exist. List a new one under `components`, or a package from the npm registry under `packages`, only if there is no way around it.',
           '- `details` says everything the builder has to know, including what happens when something goes wrong.',

@@ -1,5 +1,5 @@
 import type { Blueprint } from '@studio/project'
-import { constants, existsSync } from 'node:fs'
+import { constants } from 'node:fs'
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { removeFolder } from './leftovers.ts'
@@ -51,12 +51,13 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
   /** The installed packages for the lock file of a commit. Installs them the first time. */
   async function packagesFor(commit: string, signal?: AbortSignal): Promise<string> {
     const installed = join(store, await keyOf(commit))
-    if (existsSync(installed)) return installed
+    if (await holdsSomething(installed)) return installed
     return filled('install', async (place) => {
       await until(signal).copyTo(place, commit, { history: 1 })
       await blueprint.install(place, signal)
       signal?.throwIfAborted()
-      await mkdir(join(place, PACKAGES), { recursive: true })
+      if (!(await holdsSomething(join(place, PACKAGES)))) throw new Error('Installing the packages left nothing behind. Check the internet connection and try again.')
+      await removeFolder(installed)
       await mkdir(store, { recursive: true })
       await rename(join(place, PACKAGES), installed) // In one step, so a folder in the store is always complete.
       await removeFolder(place)
@@ -65,7 +66,7 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
   }
 
   async function hasPackages(commit: string): Promise<boolean> {
-    return existsSync(join(store, await keyOf(commit)))
+    return holdsSomething(join(store, await keyOf(commit)))
   }
 
   async function keyOf(commit: string): Promise<string> {
@@ -94,6 +95,8 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
 
   return { fresh, copy, packagesFor, hasPackages, equipProject, clear, remove: removeFolder }
 }
+
+const holdsSomething = async (path: string) => (await readdir(path).catch(() => [])).length > 0
 
 /** Shares the space on the disk where the system can. Links between packages stay as they are. */
 async function clone(from: string, to: string): Promise<void> {

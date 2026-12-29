@@ -4,9 +4,10 @@ import type { BrowserResult, BrowserTest, UnitResult } from '../inside/results.t
 import { buildFailures, siteErrors } from '../src/checks/build-output.ts'
 import { shortList } from '../src/checks/failures.ts'
 import { judgeAccessibility, judgeBrowser, type Shown } from '../src/checks/judge-browser.ts'
-import { judgeMissing } from '../src/checks/judge-missing.ts'
+import { judgeMissing, judgeTrial, undecided } from '../src/checks/judge-missing.ts'
 import { judgeUnit } from '../src/checks/judge-unit.ts'
-import { pageFor } from '../src/checks/pages.ts'
+import { pattern } from '../src/checks/browser.ts'
+import { pageFor, readFixedPages, type FixedPage } from '../src/checks/pages.ts'
 
 /** Compares the lines that an agent would get. */
 const same = (failures: string[], expected: RegExp[]) => {
@@ -78,12 +79,12 @@ test('unit tests count only when every file and every test was seen to pass', ()
   same(judgeUnit(files, { ...unit(), errors: ['Unhandled: x'] }, { ...ended, code: 1 }), [/Unhandled: x/])
 })
 
-const read = [{ file: 'tests/acceptance/R1.spec.ts', line: 3, title: 'R1.1: a habit stays', criterion: 'R1.1', steps: 2 }]
+const read = [{ file: 'tests/acceptance/R1.spec.ts', line: 3, title: 'R1.1: a habit stays', criterion: 'R1.1', steps: 2, positives: [5] }]
 const seen = { path: '/', main: null, accessibility: [] }
-const browserTest = (changes: Partial<BrowserTest> = {}): BrowserTest => ({ project: '390 px', file: read[0]!.file, title: read[0]!.title, line: 3, status: 'passed', wantsStatus: 'passed', checks: 1, failures: [], seen, ...changes })
+const browserTest = (changes: Partial<BrowserTest> = {}): BrowserTest => ({ project: '390 px', file: read[0]!.file, title: read[0]!.title, line: 3, status: 'passed', wantsStatus: 'passed', checks: [4, 5], failures: [], seen, asked: null, broken: [], tried: [], ...changes })
 const both = (changes: Partial<BrowserTest> = {}): BrowserResult => ({ status: 'passed', errors: [], tests: [browserTest(changes), browserTest({ ...changes, project: '1280 px' })] })
 const pictures: Shown = { has: () => true }
-const judge = (result: BrowserResult | undefined, { passed = true, pages = [] as string[], shown = pictures, output = '', timedOut = false } = {}) => judgeBrowser({ tests: read, pages, ran: { result, passed, timedOut, output }, shown })
+const judge = (result: BrowserResult | undefined, { passed = true, pages = [] as FixedPage[], shown = pictures, output = '', timedOut = false } = {}) => judgeBrowser({ tests: read, pages, ran: { result, passed, timedOut, output }, shown })
 
 test('acceptance tests count only when each was seen to pass, once, at both widths', () => {
   assert.deepEqual(judge(both()), { failures: [], failed: new Set() })
@@ -98,7 +99,8 @@ test('acceptance tests count only when each was seen to pass, once, at both widt
   same(judge({ ...both(), tests: [...both().tests, browserTest({ title: 'R1.1: extra' })] }).failures, [/"R1\.1: extra" .*wasn't in the file/])
   for (const status of ['skipped', 'interrupted', 'timedOut']) assert.equal(judge(both({ status })).failures.length, 1, status)
   same(judge(both({ wantsStatus: 'failed' })).failures, [/expected to fail/])
-  same(judge({ ...both(), tests: [one!, browserTest({ project: '1280 px', checks: 0 })] }).failures, [/\[1280 px\] .*checks nothing.*expect/])
+  same(judge({ ...both(), tests: [one!, browserTest({ project: '1280 px', checks: [4] })] }).failures, [/\[1280 px\] .*checks nothing.*expect/])
+  same(judge(both({ broken: ['TypeError: x is null'] })).failures, [/^tests\/acceptance\/R1\.spec\.ts:3 \[390 px, 1280 px\] "R1\.1: a habit stays" A page that it opened has an error in its code: TypeError: x is null$/])
   same(judge(both({ seen: null })).failures, [/doesn't end on a page/])
   same(judge(both(), { shown: { has: () => false } }).failures, [/picture/])
 })
@@ -117,13 +119,38 @@ test('a run that says one thing and ends another way is a failure', () => {
   assert.match(failures.at(-1)!, /^7 more tests didn't run/)
 })
 
-test('every page has to answer', () => {
-  const page = (project: string, changes: Partial<BrowserTest> = {}) => browserTest({ project, file: 'tests/pages.spec.ts', title: 'src/app/page.tsx', ...changes })
-  const pages = ['src/app/page.tsx']
-  assert.deepEqual(judge({ ...both(), tests: [...both().tests, page('390 px'), page('1280 px')] }, { pages }).failures, [])
-  same(judge({ ...both(), tests: [...both().tests, page('390 px')] }, { pages }).failures, [/^src\/app\/page\.tsx:1 \[1280 px\] .*didn't run/])
-  const broken = { status: 'failed', seen: null, failures: [{ line: 7, text: '/ answers with 500.\n\nexpect(received).toBeLessThan(expected)' }] }
-  same(judge({ ...both(), tests: [...both().tests, page('390 px', broken), page('1280 px', broken)] }, { pages, passed: false }).failures, [/^src\/app\/page\.tsx:1 \[390 px, 1280 px\] \/ answers with 500\.$/])
+test('every page has to answer, at its own address and without an error', () => {
+  const page = (project: string, changes: Partial<BrowserTest> = {}) => browserTest({ project, file: 'tests/pages.spec.ts', title: 'src/app/page.tsx', checks: [], asked: { path: '/', status: 200 }, ...changes })
+  const own = { file: 'src/app/page.tsx', redirects: false, isMissing: false }
+  const look = (changes: Partial<BrowserTest>, meant: Partial<FixedPage> = {}) => judge({ ...both(), tests: [...both().tests, page('390 px', changes), page('1280 px', changes)] }, { pages: [{ ...own, ...meant }] }).failures
+  assert.deepEqual(look({}), [])
+  same(judge({ ...both(), tests: [...both().tests, page('390 px')] }, { pages: [own] }).failures, [/^src\/app\/page\.tsx:1 \[1280 px\] .*didn't run/])
+  same(look({ asked: { path: '/', status: 500 } }), [/^src\/app\/page\.tsx:1 \[390 px, 1280 px\] \/ answers with 500\.$/])
+  same(look({ status: 'failed', seen: null, failures: [{ line: 7, text: 'page.goto: net::ERR_CONNECTION_REFUSED at x\n more' }] }), [/^src\/app\/page\.tsx:1 \[390 px, 1280 px\] page\.goto: net::ERR_CONNECTION_REFUSED at x$/])
+  same(look({ broken: ['TypeError: x is null'] }), [/^src\/app\/page\.tsx:1 \[390 px, 1280 px\] This page has an error in its code: TypeError: x is null$/])
+  const elsewhere = { seen: { ...seen, path: '/login' } }
+  same(look(elsewhere), [/^src\/app\/page\.tsx:1 .*\/ leads to \/login, .*call redirect\('\/login'\) in this file/])
+  assert.deepEqual(look(elsewhere, { redirects: true }), [])
+  assert.deepEqual(look({ asked: { path: '/', status: 404 } }, { isMissing: true }), [])
+  same(look({ asked: { path: '/', status: 500 } }, { isMissing: true, redirects: true }), [/answers with 500/])
+})
+
+test('a page or a layout around it says when it means to lead elsewhere', async () => {
+  const files: Record<string, string> = {
+    'src/app/page.tsx': "// redirect('/x')\n/* notFound() */ export default () => null", 'src/app/old/page.tsx': "export default () => redirect('/new')", 'src/app/gone/page.ts': 'export default () => notFound()',
+    'src/app/(own)/layout.tsx': "if (!user) redirect('/login')", 'src/app/(own)/me/page.tsx': '', 'src/app/habits/[id]/page.tsx': 'notFound()',
+  }
+  assert.deepEqual((await readFixedPages(Object.keys(files), async (file) => files[file]!)).map(({ file, redirects, isMissing }) => [file, redirects, isMissing]), [
+    ['src/app/(own)/me/page.tsx', true, false], ['src/app/gone/page.ts', false, true], ['src/app/old/page.tsx', true, false], ['src/app/page.tsx', false, false],
+  ])
+})
+
+test('a title may have a › of its own', () => {
+  const finds = (title: string, whole: string) => new RegExp(`(?:${pattern({ file: 'tests/acceptance/R1.spec.ts', title })})$`).test(whole)
+  // The groups and the title as Playwright puts them together.
+  assert.ok(finds('R1.1: Shop › Bread (new) is there', '390 px acceptance/R1.spec.ts R1.1: Shop › Bread (new) is there'))
+  assert.ok(finds('the list › R1.1: Shop › Bread', '390 px acceptance/R1.spec.ts the list R1.1: Shop › Bread'))
+  assert.ok(!finds('R1.1: Shop › Bread', '390 px acceptance/R1.spec.ts R1.1: Shop › Bread and more'))
 })
 
 test('accessibility names the page and each problem once', () => {
@@ -176,4 +203,19 @@ test('says which criteria work already, but only when nothing else is wrong with
   assert.deepEqual(passing([one!, two], join(run([one!]), run([two], { status: 'failed', failures: [{ line: 5, text: 'TypeError: x' }] })), run([one!], {}, '1280 px')), [])
   assert.deepEqual(passing([one!, two], run([one!]), run([one!], {}, '1280 px')), [])
   assert.deepEqual(passing([one!], run([one!])), [])
+})
+
+test('a test has to look for something that was not there before', () => {
+  const run = (changes: Partial<BrowserTest>) => ({ result: { status: 'failed', errors: [], tests: [browserTest(changes)] }, timedOut: false, output: '' })
+  const failedAt = (line: number, text: string) => [run({ status: 'failed', failures: [{ line, text }] })]
+  assert.deepEqual(undecided(read, failedAt(5, 'expect(locator).toBeVisible() failed')), [])
+  for (const odd of [failedAt(4, 'expect(locator).not.toBeVisible() failed'), failedAt(5, 'locator.click: Timeout 1000ms exceeded.')]) assert.deepEqual(undecided(read, odd), read)
+
+  const two = [{ ...read[0]!, positives: [5, 7] }]
+  const tried = (...all: [number, boolean][]) => run({ tried: all.map(([line, passed]) => ({ line, passed })) })
+  assert.deepEqual(judgeTrial(two, tried([5, true], [7, false])), [])
+  assert.deepEqual(judgeTrial(two, tried([5, true], [7, true], [7, false])), [], 'in a loop, one of them was new')
+  assert.deepEqual(judgeTrial(two, tried([5, true])), [], 'it never came to the other one')
+  same(judgeTrial(two, tried([5, true], [6, false], [7, true])), [/^tests\/acceptance\/R1\.spec\.ts:3 "R1\.1: a habit stays" would pass without the feature working: .*\(lines 5, 7\) is there already.*Add an expectation of something new.*once R1\.1 is true, such as await expect\(page\.getByText\('…'\)\)\.toBeVisible\(\)/])
+  same(judgeTrial(two, { result: undefined, timedOut: true, output: '' }), [/didn't finish/])
 })

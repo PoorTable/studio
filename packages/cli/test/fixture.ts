@@ -70,7 +70,7 @@ export function started(t: TestContext, child: ChildProcess) {
   const ended = new Promise<number | null>((done) => child.on('exit', done))
   return {
     said, ended,
-    says: (words: RegExp) => t.waitFor(() => assert.match(said.out, words, said.errors), { timeout: 20_000 }),
+    says: (words: RegExp, timeout = 20_000) => t.waitFor(() => assert.match(said.out, words, said.errors), { timeout }),
     addresses: (): string[] => said.out.match(ADDRESS) ?? [],
     stop: () => (child.kill('SIGINT'), ended),
   }

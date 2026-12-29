@@ -20,8 +20,11 @@ function details(more: string): string {
   return text ? `. ${text}` : ''
 }
 
+/** The browser went on before the answer was there, which happens on every site. */
+const LEFT_EARLY = /\baborted\b|ECONNRESET|EPIPE|ResponseAborted|AbortError|The client (?:is|was) closed/i
+
 /** The errors that the running site printed, each once. They tell why a page didn't show what a test looked for. */
 export function siteErrors(output: string): string[] {
-  return [...new Set([...stripVTControlCharacters(output).matchAll(/^\s*⨯ (\S[^\n]*)/gm)].map(([, error]) => error!).filter((error) => /error/i.test(error)))].slice(0, 5)
+  return [...new Set([...stripVTControlCharacters(output).matchAll(/^\s*⨯ (\S[^\n]*)/gm)].map(([, error]) => error!).filter((error) => /error/i.test(error) && !LEFT_EARLY.test(error)))].slice(0, 5)
     .map((error) => `The site reported an error while the tests ran: ${error}`)
 }

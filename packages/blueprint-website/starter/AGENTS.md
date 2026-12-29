@@ -37,6 +37,8 @@ Import with `@/ui`, `@/features/<name>` and `@/database`, and with `./file` insi
 - Import `test`, `expect` and `followMenu` from `../support`, and nothing else. Every test starts with an empty site, on a phone and on a wide screen.
 - Do what a visitor does: `page.goto('/shop')`, `getByRole`, `fill`, `click`. No `evaluate`, no `route`, no `waitForTimeout`, no `try`, no `.only` and no `.skip`.
 - Look at the result with `await expect(…)`, at both widths, and end on the page that shows it.
+- Every test expects at least one thing to be there that the site didn't show before, such as the message or the new row. What is missing, the address and the menu don't count.
+- `page`, locators and what they return are only for calling their methods and for `expect(…)`: no `Object.keys(page)`, no `${page}`, no spreading, and no handing them to other code.
 
 ## Before you're done
 

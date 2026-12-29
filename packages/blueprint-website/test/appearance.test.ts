@@ -13,7 +13,7 @@ import { commit, requestFor, repositoryWith, task as habits } from './check-requ
 import { png } from './png.ts'
 import { write } from './project.ts'
 
-const read = (criterion: string): ReadTest => ({ file: `tests/acceptance/${criterion.split('.')[0]}.spec.ts`, line: 1, title: `${criterion}: x`, criterion, steps: 1 })
+const read = (criterion: string): ReadTest => ({ file: `tests/acceptance/${criterion.split('.')[0]}.spec.ts`, line: 1, title: `${criterion}: x`, criterion, positives: [], steps: 1 })
 const tests = [read('R2.1'), read('R1.1')]
 const made = new Map<string, Buffer>()
 function picture(width: number, marks = 0): Buffer {

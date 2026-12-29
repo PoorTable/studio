@@ -22,8 +22,8 @@ export async function writePlain(path: string, text: string): Promise<void> {
 }
 
 /** The text of an ordinary file. Empty for anything else, such as a link, a folder or a huge file. */
-export async function readPlain(path: string): Promise<string> {
+export async function readPlain(path: string, sizeLimit = SIZE_LIMIT): Promise<string> {
   await using file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null)
   const stats = await file?.stat()
-  return file && stats?.isFile() && stats.size <= SIZE_LIMIT ? await file.readFile('utf8') : ''
+  return file && stats?.isFile() && stats.size <= sizeLimit ? await file.readFile('utf8') : ''
 }

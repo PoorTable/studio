@@ -41,14 +41,14 @@ export async function runConfined(policy: Policy, command: string[], { env = {},
  * Starts a server in limits of its own that this computer's browser can open. It has to listen on
  * 127.0.0.1 and on the port it's given. Returns once it answers.
  *
- * `ended` settles when it ends for any reason, with the end of what it printed. Untrusted.
+ * `ended` settles when it ends for any reason, with the end of what it printed, and `printed` has that at any time. Untrusted.
  */
 export async function serveConfined(policy: Policy, command: (port: number) => string[], { env = {}, signal, readyWithinMs = 60_000 }: {
   env?: Record<string, string>
   signal?: AbortSignal
   /** How long it may take until it answers. */
   readyWithinMs?: number
-} = {}): Promise<{ url: string; ended: Promise<string>; stop(): Promise<void>; refusals(): Refusal[] }> {
+} = {}): Promise<{ url: string; ended: Promise<string>; printed(): string; stop(): Promise<void>; refusals(): Refusal[] }> {
   const port = await freePort(undefined, signal)
   signal?.throwIfAborted()
   const job = startHelper({ policy, command: command(port), env, port })
@@ -67,7 +67,7 @@ export async function serveConfined(policy: Policy, command: (port: number) => s
     wait(readyWithinMs, `The server didn't answer within ${readyWithinMs / 1000} seconds.`, waiting),
   ]).catch((error: Error) => error.message)
   waiting.abort()
-  if (problem === null && !signal?.aborted) return { url: `http://127.0.0.1:${port}`, ended, stop, refusals: job.refusals }
+  if (problem === null && !signal?.aborted) return { url: `http://127.0.0.1:${port}`, ended, printed: job.output, stop, refusals: job.refusals }
   await stop()
   signal?.throwIfAborted()
   const printed = job.output().trim().slice(-4000)

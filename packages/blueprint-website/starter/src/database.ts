@@ -42,9 +42,16 @@ const kept = globalThis as { siteDatabase?: DatabaseSync }
 
 function database(): DatabaseSync {
   if (kept.siteDatabase && process.env.NODE_ENV === 'production') return kept.siteDatabase
-  kept.siteDatabase ??= open(FILE)
-  migrate(kept.siteDatabase)
-  return kept.siteDatabase
+  const db = kept.siteDatabase ?? open(FILE)
+  try {
+    migrate(db)
+  } catch (error) {
+    // Not kept, so that the next visit fails too, instead of going on with the old tables.
+    if (db !== kept.siteDatabase) db.close()
+    throw error
+  }
+  kept.siteDatabase = db
+  return db
 }
 
 /** Opens a database file, or `:memory:` for an empty one that is gone afterwards. */

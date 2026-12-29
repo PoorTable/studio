@@ -9,6 +9,11 @@ const PACKAGE_FILES = ['package.json', 'package-lock.json']
 const STEERS_TOOLS = /(?:^|\/)(?:node_modules\/|(?:package|package-lock|[tj]sconfig[^/]*)\.json$|(?:AGENTS|CLAUDE|GEMINI)\.md$|[^/]+\.config\.[cm]?[jt]s$)/i
 /** Files that a page only shows. */
 const SHOWN = /^[^.]+\.(?:avif|gif|ico|jpe?g|mp3|mp4|pdf|png|svg|webm|webp|woff2)$/
+/** What the checks can read, or what holds no code. Everything else in a part of the site would escape them. */
+const CHECKED = /\.(?:tsx?|css|sql|json|md|txt|avif|gif|ico|jpe?g|mp3|mp4|pdf|png|svg|webm|webp|woff2)$/
+/** Other ways to write a script or a style. Next.js takes them, and the checks don't. */
+const OTHER_SCRIPT = /\.(?:[cm]?jsx?|[cm]ts|mdx)$/i
+const ROUTE = /^src\/app\/(?:.*\/)?route\.tsx?$/
 const UNIT_TEST = /\.test\.tsx?$/
 const MIGRATION = /^src\/features\/[^/]+\/migrations\//
 
@@ -69,7 +74,10 @@ function placeProblem(path: string, { request: { task, plan }, before, only }: W
   const isPlanned = module === task.module || task.files.some((file) => path === file || path.startsWith(file.replace(/\/?$/, '/')))
   if (isPlanned) {
     if (/(?:^|\/)\./.test(path)) return 'Hidden files can change how tools work, so they are refused. Remove it.'
-    return STEERS_TOOLS.test(path) ? 'Files with this name change how tools work, so they are refused. Remove it.' : undefined
+    if (STEERS_TOOLS.test(path)) return 'Files with this name change how tools work, so they are refused. Remove it.'
+    if (OTHER_SCRIPT.test(path)) return 'Scripts end in .ts, or in .tsx when they hold components, because the checks read only those. Rename it, and give it types.'
+    if (ROUTE.test(path) && !task.files.includes(path)) return 'The plan lists no route.ts here. What it answers would be a page that nothing checks. Build it as page.tsx, and change data in a Server Action.'
+    return CHECKED.test(path) ? undefined : 'Nothing checks files of this kind. Use .tsx, .ts and .module.css, and put what a page shows into public/.'
   }
   if (module) return `This belongs to "${module}", and this task may change only "${task.module}". Undo this.`
   if (path.startsWith('src/ui/')) return componentProblem(path, task.components, before)

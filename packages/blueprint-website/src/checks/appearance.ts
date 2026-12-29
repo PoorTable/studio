@@ -2,7 +2,7 @@ import { TaskEvidence, type CheckRequest } from '@studio/project'
 import type { ReadTest } from '../../inside/read-tests.ts'
 import { WIDTH_OF } from '../../inside/results.ts'
 import { git, textAt, type Entry, type Tree } from './git.ts'
-import { pageFor } from './pages.ts'
+import { pageFiles, pageFor } from './pages.ts'
 import { differenceIn, readPicture, type Difference, type Part, type Picture } from './pictures.ts'
 import type { Shot, shotsOf } from './shots.ts'
 
@@ -70,7 +70,7 @@ function readEvidence(text: string): TaskEvidence | undefined {
 
 /** Pages whose look the plan lets this task change: its files, the pages of its named parts, and those its own criteria are about. */
 function plannedPages({ task }: CheckRequest, tree: Tree, tests: ReadTest[], shots: Shots): Set<string> {
-  const pages = [...tree.keys()].filter((file) => /^src\/app\/(?:.*\/)?page\.tsx$/.test(file))
+  const pages = pageFiles(tree.keys())
   const planned = new Set(pages.filter((page) => task.files.some((file) => page === file || page.startsWith(file.replace(/(?:(?:layout|template)\.tsx|\/?)$/, '/').replace(/\/+$/, '/')))))
   const add = (path: string) => {
     const page = pageFor(path, pages)
