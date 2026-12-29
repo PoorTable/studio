@@ -261,6 +261,26 @@ describe("the user's own changes", { concurrency: 2 }, () => {
     assert.equal(readFileSync(file, 'utf8'), '// works R1.1;\n')
   })
 
+  for (const [name, change] of Object.entries({
+    'delete the tests of an earlier part': (file: string) => rmSync(file),
+    'take one test out of a file': (file: string) => writeFileSync(file, '// nothing left\n'),
+  })) {
+    test(`that ${name} are noticed, although that part isn't the last one`, async (t) => {
+      const w = world(t, { parts: 2 })
+      const file = join(projectOf(w), 'tests/acceptance/R1.spec.ts')
+      const studio = await opened(w)
+      const id = await studio.create('habits')
+      let old = ''
+      void onceBuilt(studio, id, () => { old = readFileSync(file, 'utf8'); change(file) })
+      const { waiting, step } = await agreeUntil(studio, id, (state) => isDone(state) || isWaitingFor('problem')(state))
+      assert.match(waiting?.for === 'problem' ? waiting.detail : '', /no test for R1\.1/)
+      assert.equal(step, 'building')
+      writeFileSync(file, old)
+      await studio.act(id, { do: 'continue' })
+      await until(studio, id, isDone)
+    })
+  }
+
   test('during a change never make an old test count for new words', async (t) => {
     const words = 'Part 1 works offline'
     const w = world(t, { scripts: {

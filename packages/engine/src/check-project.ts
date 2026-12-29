@@ -64,7 +64,7 @@ export async function checkProject({ folder: given, home, blueprint, onResult, s
       id: 'T0', title: 'Everything that is built', module: 'everything', details: '', files: [], names: [], dependsOn: [], packages: [], components: [],
       criteria: all.map(({ id }) => id).filter((id) => built.has(id)),
     }
-    const { checks, criteria } = await blueprint.checks.run({ copy, base: commit, task, plan: plan ?? { tasks: [] }, brief, evidence, finished: [] }, (result) => {
+    const { checks, criteria } = await blueprint.checks.run({ copy, base: commit, task, plan: plan ?? { tasks: [] }, brief, evidence, finished: [], tested: [] }, (result) => {
       if (!isAboutAChange(result)) onResult?.(result)
     }, signal)
     signal?.throwIfAborted()

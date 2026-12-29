@@ -38,7 +38,7 @@ export const plan: Plan = { tasks: [{ ...task, id: 'T1', title: 'First', criteri
 export function requestFor(t: TestContext, copy: string, base: string, changes: Partial<Task> = {}): CheckRequest {
   const evidence = join(tempFolder(t), 'evidence')
   mkdirSync(evidence)
-  return { copy, base, task: { ...task, ...changes }, plan, brief, evidence, finished: [] }
+  return { copy, base, task: { ...task, ...changes }, plan, brief, evidence, finished: [], tested: [] }
 }
 
 /** A repository with one commit of `before`, and a second one with these changes on top. `change` returns true when it has saved them itself. */
