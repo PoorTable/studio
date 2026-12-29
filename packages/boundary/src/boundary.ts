@@ -16,6 +16,7 @@ import { isInside, nodePaths } from './paths.ts'
 import { defaultPrivateRoots, literal, RELAY, toSandboxConfig, type FullPolicy, type Policy, type Served } from './policy.ts'
 import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
+import { withVariables } from './variables.ts'
 
 export interface ConfinedProcess {
   pid: number
@@ -28,7 +29,7 @@ export interface ConfinedProcess {
 }
 
 export interface Boundary {
-  /** `job` is any unique name for what this starts. */
+  /** `env` counts only inside the limits. `job` is any unique name for what this starts. */
   start(command: string[], env: Record<string, string>, job?: string): Promise<ConfinedProcess>
   refusals(): Refusal[]
   /** Stops every process, then lifts the limits. */
@@ -127,7 +128,8 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
       // On Linux every job has a network of its own, without the ports of this computer.
       if (process.platform === 'linux' && (policy.localPorts.length > 0 || serves)) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
-      let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash', withSockets)
+      const inner = withVariables(command, env)
+      let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...inner.command]), '/bin/bash', withSockets)
       if (process.platform === 'darwin') {
         line = markJob(line, job)
         // On Linux a job can do all this anyway, in its own network.
@@ -141,11 +143,11 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
         detached: true,
         cwd: workingCopy,
         env: {
+          ...inner.wrapped,
           PATH: jobPath(process.env.PATH ?? '/usr/bin:/bin', policy),
           LANG: process.env.LANG ?? 'C.UTF-8',
           HOME: agentHome,
           NODE_USE_ENV_PROXY: '1',
-          ...env,
           ...(serves?.door && { STUDIO_DOOR: [serves.port, serves.door.port, serves.door.password].join(':') }),
         },
       })
@@ -169,8 +171,7 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
             // The program we started may not be in its sandbox yet. Until we've seen it end, its group is surely its own.
             const signal = (name: NodeJS.Signals) => child.exitCode === null && child.signalCode === null && signalGroup(child.pid!, name)
             signal('SIGTERM')
-            await endJob(job, GRACE_MS)
-            signal('SIGKILL')
+            await endJob(job, GRACE_MS).finally(() => signal('SIGKILL'))
           } finally {
             SandboxManager.cleanupAfterCommand()
             running.delete(confined)
@@ -186,13 +187,14 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
   }
 
   async function close() {
+    const ends = await Promise.allSettled([...running].map((child) => child.stop()))
+    unsubscribe()
     try {
-      for (const child of running) await child.stop()
-    } finally {
-      unsubscribe()
       await SandboxManager.reset()
+    } finally {
       isOpen = false
     }
+    for (const end of ends) if (end.status === 'rejected') throw end.reason
   }
 }
 
