@@ -1,5 +1,6 @@
 export { launchFor, MODELS, type LaunchOptions, type ModelEntry, type ModelId } from './catalogue.ts'
+export type { ModelServer } from './gate.ts'
 export { createAgentHome, redact, studioHome } from './home.ts'
 export { decidePermission } from './permissions.ts'
 export { SetupError } from './setup-error.ts'
-export { plainText, runJob, type Job, type JobResult, type Launch, type Outcome } from './run-job.ts'
+export { plainText, runJob, type Job, type JobResult, type Launch, type LocalModel, type Outcome } from './run-job.ts'

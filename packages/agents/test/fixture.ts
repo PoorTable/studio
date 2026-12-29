@@ -19,7 +19,7 @@ export function fakeJobs(t: TestContext) {
   const job = (script: Step[], { env, ...changes }: Partial<Job & Launch> = {}) => {
     const all: Job & Launch = {
       workingCopy: copy, prompt: 'go', timeLimitMs: 20_000, allowPackages: false,
-      command: FAKE_AGENT, readable: [repository], hosts: [], localPorts: [], agentHome, secrets: [],
+      command: FAKE_AGENT, readable: [repository], hosts: [], agentHome, secrets: [],
       env: { FAKE_SCRIPT: JSON.stringify(script), ...env },
       ...changes,
     }

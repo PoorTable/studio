@@ -2,7 +2,8 @@ import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, sep } from 'node:path'
 import { closestSafe, nodePaths, studioHome } from './home.ts'
-import type { Launch } from './run-job.ts'
+import type { ModelServer } from './gate.ts'
+import type { Launch, LocalModel } from './run-job.ts'
 import { SetupError } from './setup-error.ts'
 
 export type ModelId = 'claude' | 'chatgpt' | 'deepseek' | 'local'
@@ -20,9 +21,11 @@ export interface ModelEntry {
   /** Where that command saves the sign-in, inside HOME. */
   signInFile?: string
   suggestedEnv: string | null
+  /** The agent runs a server of its own on this computer, and can't start without it. */
+  ownServers?: boolean
 }
 
-const OPENCODE = { command: ['opencode', 'acp'], install: 'npm install -g @opencode/cli@2.6.7' }
+const OPENCODE = { command: ['opencode', 'acp'], install: 'npm install -g @opencode/cli@2.6.7', ownServers: true }
 
 export const MODELS: Record<ModelId, ModelEntry> = {
   claude: {
@@ -52,7 +55,7 @@ export interface LaunchOptions {
 /** Works out how to start the agent for a model, or says what is missing. */
 export function launchFor(id: ModelId, options: LaunchOptions): Launch {
   const env = options.env ?? process.env
-  const { command: [name, ...args], install, label } = MODELS[id]
+  const { command: [name, ...args], install, label, ownServers } = MODELS[id]
   const passed = Object.fromEntries(options.passEnv.map((variable) => {
     const value = env[variable]
     // Someone may have typed the key itself, so repeat only what looks like a name.
@@ -72,7 +75,8 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
     secrets: Object.values(passed),
     readable: [programFolder(program), ...nodePaths(realpathSync.native(process.execPath), homedir())],
     hosts: access.hosts.map((host) => `${host}:443`),
-    localPorts: access.localPorts,
+    localModel: access.localModel,
+    ownServers,
     agentHome: join(options.studioHome ?? studioHome(), 'agents', id),
     agentModel: access.agentModel,
   }
@@ -80,23 +84,21 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
 
 interface Access {
   hosts: string[]
-  localPorts: number[]
+  localModel?: LocalModel
   agentModel?: string
   env: Record<string, string>
 }
 
-const OLLAMA_PORT = 11434
-const LM_STUDIO_PORT = 1234
+const PORTS: Record<ModelServer['kind'], number> = { ollama: 11434, lmstudio: 1234 }
 
 function accessFor(id: ModelId, localModel: string | undefined, passEnv: string[]): Access {
   switch (id) {
     case 'claude':
-      return { hosts: ['api.anthropic.com'], localPorts: [], env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } }
+      return { hosts: ['api.anthropic.com'], env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } }
     case 'chatgpt': {
       const usesKey = passEnv.includes('OPENAI_API_KEY') || passEnv.includes('CODEX_API_KEY')
       return {
         hosts: ['chatgpt.com', 'auth.openai.com', 'api.openai.com'],
-        localPorts: [],
         env: {
           // Codex would start a sandbox of its own, which can fail inside this one.
           CODEX_ACP_EXTERNAL_SANDBOX: 'true',
@@ -107,14 +109,18 @@ function accessFor(id: ModelId, localModel: string | undefined, passEnv: string[
       }
     }
     case 'deepseek':
-      return { hosts: ['api.deepseek.com'], localPorts: [], agentModel: 'deepseek/deepseek-v4-pro', env: {} }
+      return { hosts: ['api.deepseek.com'], agentModel: 'deepseek/deepseek-v4-pro', env: {} }
     case 'local': {
       if (!localModel) throw new SetupError('Say which local model to use, for example: --model qwen3:8b')
-      const usesLmStudio = localModel.startsWith('lmstudio/')
+      const kind = localModel.startsWith('lmstudio/') ? 'lmstudio' : 'ollama'
+      const model = kind === 'lmstudio' ? localModel.slice('lmstudio/'.length) : localModel
       return {
         hosts: [],
-        localPorts: [usesLmStudio ? LM_STUDIO_PORT : OLLAMA_PORT],
-        agentModel: usesLmStudio ? localModel : `ollama/${localModel}`,
+        localModel: {
+          kind, model, port: PORTS[kind],
+          env: (gateUrl) => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { [kind]: { options: { baseURL: `${gateUrl}/v1` } } } }) }),
+        },
+        agentModel: `${kind}/${model}`,
         env: {},
       }
     }

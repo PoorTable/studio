@@ -5,7 +5,7 @@ import { constants } from 'node:fs'
 import { mkdir, mkdtemp, open, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { loadedContext, runsElsewhere } from './local-model.ts'
+import { buildingAdvice, contextOf, runsElsewhere } from './local-model.ts'
 
 export type Step = 'questions' | 'look' | 'planning' | 'tests' | 'building'
 
@@ -38,7 +38,6 @@ interface Trial {
 const JOB_LIMIT_MS = 5 * 60_000
 const TEST_LIMIT_MS = 30_000
 const FILE_LIMIT = 1_000_000
-const BUILDING_CONTEXT = 64_000
 
 const WEEK_PROJECT = {
   'package.json': `{
@@ -124,11 +123,10 @@ function trials(): Trial[] {
 
 /** Gives a model three small jobs and says which of Studio's steps it suits. Studio looks at the files, not at what the agent says. */
 export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, onJob?: (job: FitJob) => void): Promise<FitReport> {
-  const local = id === 'local' ? launch.agentModel : undefined
-  const localServer = `http://127.0.0.1:${launch.localPorts[0]}`
+  const local = launch.localModel
   if (local) {
-    const site = await runsElsewhere(local, localServer)
-    if (site) throw new SetupError(`${local.replace('ollama/', '')} runs on ${site}, not on this computer. Choose a model that runs here.`)
+    const site = await runsElsewhere(local)
+    if (site) throw new SetupError(`${local.model} runs on ${site}, not on this computer. Choose a model that runs here.`)
   }
   const jobs: FitJob[] = []
   const refusals = new Map<string, Refusal>()
@@ -156,16 +154,9 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
   const warnings: string[] = []
   let canBuild = passed('write') && passed('edit') && passed('run')
   if (local) {
-    const context = await loadedContext(local, localServer)
-    if (context === null) {
-      warnings.push(`Studio couldn't find out this model's context size. Building needs at least ${BUILDING_CONTEXT.toLocaleString('en-US')} tokens.`)
-    } else if (context < BUILDING_CONTEXT) {
-      canBuild = false
-      const fix = local.startsWith('lmstudio/')
-        ? 'Raise the context length in LM Studio and load the model again.'
-        : `Restart Ollama with: OLLAMA_CONTEXT_LENGTH=${BUILDING_CONTEXT} ollama serve`
-      warnings.push(`Context is ${context.toLocaleString('en-US')} tokens. Building needs at least ${BUILDING_CONTEXT.toLocaleString('en-US')}. ${fix}`)
-    }
+    const advice = buildingAdvice(local.kind, await contextOf(local))
+    canBuild &&= advice.canBuild
+    if (advice.warning) warnings.push(advice.warning)
   }
   if (canBuild) suits.push('tests', 'building')
   return { model: id, jobs, suits, warnings, refusals: [...refusals.values()], costUsd }

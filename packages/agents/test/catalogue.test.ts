@@ -21,21 +21,34 @@ test("each model has its own home, never the user's", () => {
   assert.equal(launchFor('deepseek', { ...ready, studioHome: '/s' }).agentHome, '/s/agents/deepseek')
 })
 
-test('local models get no internet at all', () => {
-  const l = launchFor('local', { ...ready, localModel: 'qwen3:8b' })
-  assert.deepEqual([l.hosts, l.localPorts, l.agentModel], [[], [11434], 'ollama/qwen3:8b'])
-  const m = launchFor('local', { ...ready, localModel: 'lmstudio/qwen3-8b' })
-  assert.deepEqual([m.hosts, m.localPorts, m.agentModel], [[], [1234], 'lmstudio/qwen3-8b'])
+test('local models get no internet at all, and their server only through a gate', () => {
+  const local = (localModel: string) => {
+    const { hosts, agentModel, localModel: { env, ...server } = assert.fail() } = launchFor('local', { ...ready, localModel })
+    return { hosts, agentModel, server, settings: JSON.parse(env('http://127.0.0.1:5').OPENCODE_CONFIG_CONTENT!) }
+  }
+  assert.deepEqual(local('qwen3:8b'), {
+    hosts: [], agentModel: 'ollama/qwen3:8b', server: { kind: 'ollama', port: 11434, model: 'qwen3:8b' },
+    settings: { provider: { ollama: { options: { baseURL: 'http://127.0.0.1:5/v1' } } } },
+  })
+  assert.deepEqual(local('lmstudio/google/gemma'), {
+    hosts: [], agentModel: 'lmstudio/google/gemma', server: { kind: 'lmstudio', port: 1234, model: 'google/gemma' },
+    settings: { provider: { lmstudio: { options: { baseURL: 'http://127.0.0.1:5/v1' } } } },
+  })
+})
+
+test('only OpenCode may run servers of its own, because it needs one to start', () => {
+  const may = (Object.keys(MODELS) as (keyof typeof MODELS)[]).filter((id) => launchFor(id, { ...ready, localModel: 'x' }).ownServers)
+  assert.deepEqual(may, ['deepseek', 'local'])
 })
 
 test('cloud models reach their own provider and nothing else', () => {
   const reach = (id: 'claude' | 'chatgpt' | 'deepseek') => {
-    const { hosts, localPorts, agentModel } = launchFor(id, ready)
-    return { hosts, localPorts, agentModel }
+    const { hosts, localModel, agentModel } = launchFor(id, ready)
+    return { hosts, localModel, agentModel }
   }
-  assert.deepEqual(reach('claude'), { hosts: ['api.anthropic.com:443'], localPorts: [], agentModel: undefined })
-  assert.deepEqual(reach('chatgpt'), { hosts: ['chatgpt.com:443', 'auth.openai.com:443', 'api.openai.com:443'], localPorts: [], agentModel: undefined })
-  assert.deepEqual(reach('deepseek'), { hosts: ['api.deepseek.com:443'], localPorts: [], agentModel: 'deepseek/deepseek-v4-pro' })
+  assert.deepEqual(reach('claude'), { hosts: ['api.anthropic.com:443'], localModel: undefined, agentModel: undefined })
+  assert.deepEqual(reach('chatgpt'), { hosts: ['chatgpt.com:443', 'auth.openai.com:443', 'api.openai.com:443'], localModel: undefined, agentModel: undefined })
+  assert.deepEqual(reach('deepseek'), { hosts: ['api.deepseek.com:443'], localModel: undefined, agentModel: 'deepseek/deepseek-v4-pro' })
 })
 
 test('Codex is told that Studio does the confining', () => {

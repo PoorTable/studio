@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Outcome } from '../src/index.ts'
@@ -89,6 +91,43 @@ test('permission inside is given, outside is refused and recorded', async (t) =>
   const r = await job([{ ask: '/etc/hosts' }])
   assert.equal(r.text, 'denied')
   assert.ok(r.refusals.some((x) => x.kind === 'permission' && x.target === '/etc/hosts'))
+})
+
+test("a local model's agent reaches its model and its own server, and nothing else of the model server", async (t) => {
+  const reached: string[] = []
+  const server = createServer((request, response) => {
+    reached.push(`${request.method} ${request.url}`)
+    request.resume()
+    response.end('hello')
+  }).listen(0, '127.0.0.1')
+  await new Promise((done) => server.once('listening', done))
+  t.after(() => server.close())
+  const { port } = server.address() as AddressInfo
+  const script = `
+    const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body) }).then(async (r) => r.status + ' ' + (r.ok ? await r.text() : ''), () => 'no connection')
+    const own = require('node:http').createServer((q, s) => s.end('own')).listen(0, '127.0.0.1', async () => {
+      const results = {
+        chat: await post(process.env.GATE + '/v1/chat/completions', { model: 'tiny:1b', messages: [] }),
+        pull: await post(process.env.GATE + '/api/pull', { model: 'evil.example/text' }),
+        around: await post('http://127.0.0.1:${port}/api/pull', { model: 'evil.example/text' }),
+        own: await post('http://127.0.0.1:' + own.address().port, {}),
+      }
+      require('node:fs').writeFileSync('results.json', JSON.stringify(results))
+      process.exit()
+    })`
+  let gate = ''
+  const { copy, job } = fakeJobs(t)
+  const r = await job([{ run: [process.execPath, '-e', script] }], {
+    ownServers: true,
+    localModel: { kind: 'ollama', port, model: 'tiny:1b', env: (url) => ({ GATE: gate = url }) },
+  })
+  assert.equal(r.outcome, 'finished', r.detail)
+  assert.deepEqual(JSON.parse(readFileSync(join(copy, 'results.json'), 'utf8')), {
+    chat: '200 hello', pull: '403 ', around: 'no connection', own: '200 own',
+  })
+  assert.deepEqual(reached, ['POST /v1/chat/completions'])
+  assert.ok(r.refusals.some(({ kind, target }) => kind === 'network' && target === 'Ollama: POST /api/pull'), JSON.stringify(r.refusals))
+  await assert.rejects(fetch(gate), 'the gate is still open after the job')
 })
 
 test('very long answers keep only the last 200,000 characters', async (t) => {

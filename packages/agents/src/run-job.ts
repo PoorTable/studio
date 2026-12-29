@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
+import { openGate, type Gate, type ModelServer } from './gate.ts'
 import { createAgentHome, redact } from './home.ts'
 import { decidePermission } from './permissions.ts'
 
@@ -21,10 +22,18 @@ export interface Launch {
   /** Read-only paths, such as the agent's own program. */
   readable: string[]
   hosts: string[]
-  localPorts: number[]
+  /** For a model that runs on this computer. The job reaches its server only through a gate. */
+  localModel?: LocalModel
+  /** For an agent that needs a server of its own to work. See `Policy`. */
+  ownServers?: boolean
   agentHome: string
   /** As the agent names it: `deepseek/deepseek-v4-pro`. Leave out for the agent's default. */
   agentModel?: string
+}
+
+export interface LocalModel extends ModelServer {
+  /** The variables that send the agent to the gate instead of the server. */
+  env(gateUrl: string): Record<string, string>
 }
 
 export interface Job {
@@ -73,6 +82,9 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
   const startedAt = performance.now()
   const heard = { text: '', costUsd: null as number | null }
   const refusedRequests = new Map<string, Refusal>()
+  const refuse = (kind: Refusal['kind'], target: string) => {
+    if (!refusedRequests.has(`${kind} ${target}`)) refusedRequests.set(`${kind} ${target}`, { kind, target, at: new Date().toISOString() })
+  }
   const hide = (text: string) => redact(text, launch.secrets)
   // Longer than the limit, so a key that the limit cuts in half is still whole when it's hidden.
   const heardLimit = TEXT_LIMIT + Math.max(0, ...launch.secrets.map((secret) => secret.length))
@@ -91,16 +103,20 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
   const agentHome = await realpath(launch.agentHome)
   const tempDir = await realpath(await mkdtemp(join(tmpdir(), 'studio-job-')))
   const limits = stopAfter(job)
+  const { localModel } = launch
+  let gate: Gate | undefined
   try {
+    gate = localModel && await openGate(localModel, (what) => refuse('network', what))
     const boundary = await openBoundary({
       workingCopy, agentHome, tempDir,
       readable: launch.readable,
       hosts: job.allowPackages ? [...launch.hosts, 'registry.npmjs.org:443'] : launch.hosts,
-      localPorts: launch.localPorts,
+      localPorts: gate ? [gate.port] : [],
+      ownServers: launch.ownServers,
     })
     let ending: Ending
     try {
-      const child = await boundary.start(launch.command, launch.env)
+      const child = await boundary.start(launch.command, { ...launch.env, ...(gate && localModel?.env(gate.url)) })
       ending = await talk(child, limits.reached, {
         prompt: job.prompt,
         workingCopy,
@@ -112,11 +128,7 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
           }
           if (update.sessionUpdate === 'usage_update' && update.cost?.currency === 'USD') heard.costUsd = update.cost.amount
         },
-        onRefused: (target) => {
-          if (!refusedRequests.has(target)) {
-            refusedRequests.set(target, { kind: 'permission', target, at: new Date().toISOString() })
-          }
-        },
+        onRefused: (target) => refuse('permission', target),
       })
     } finally {
       await boundary.close()
@@ -124,6 +136,7 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
     return finish(ending.outcome, ending.message, boundary.refusals())
   } finally {
     limits.clear()
+    await gate?.close()
     await rm(tempDir, { recursive: true, force: true })
   }
 }
