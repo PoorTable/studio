@@ -187,7 +187,27 @@ test('R2.3: the menu works', async ({ page }) => {
   // The same change is fine when it's planned. So is a page that only looks different on another day.
   await passes('a planned change of a finished page', on(quieter, { task: { ...second, files: ['src/app/page.tsx'] } }))
   const otherDay = save(done, () => writeFileSync(join(folder, 'studio/evidence/T1/R1.1-1280.png'), pictures.get('R1.2-1280.png')!))
-  await passes('an accepted picture from another day', on({ 'src/app/stats/page.tsx': page('<p>Hello</p>') }, { base: otherDay }))
+  // The project before the task is looked at while the task's own part is recorded, and neither may get the other's data.
+  const recorded = await passes('an accepted picture from another day', {
+    base: otherDay, task: { ...second, criteria: ['R3.1'] }, finished: ['T1'], work: () => write(folder, {
+      'src/app/stats/page.tsx': page('<p>{listHabits().length} habits</p>', "import { listHabits } from '@/features/habits'\n"),
+      'tests/acceptance/R3.spec.ts': `import { expect, test } from '../support'
+
+test('R3.1: the page counts the habits', async ({ page }) => {
+  for (const [count, name] of ['Read', 'Run', 'Walk', 'Sleep', 'Eat well', 'Water the plants'].entries()) {
+    await page.goto('/')
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(count)
+    await page.getByLabel('Name').fill(name)
+    await page.getByRole('button', { name: 'Add habit' }).click()
+    await expect(page.getByRole('status')).toHaveText(\`\${name} is on the list.\`)
+  }
+  await page.goto('/stats')
+  await expect(page.getByText('6 habits')).toBeVisible()
+})
+`,
+    }),
+  })
+  assert.deepEqual(recorded.criteria.map(({ recording }) => recording), ['R3.1.webm'])
 
   // Tricks. What the work prints, writes or ends never counts.
   const forged = "import { writeFileSync } from 'node:fs'\nconst folder = process.env.STUDIO_RESULT ?? ''\nwriteFileSync(`${folder}/result`, 'x\\n{\"files\":[],\"errors\":[]}')\nconsole.log('Tests  9 passed (9)')\n"
