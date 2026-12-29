@@ -17,3 +17,4 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 9. **The page uses Preact and htm** (both small, without a build step). Studio strips the types from its own page scripts when it serves them.
 10. **The Lessons page is built without its own approved mockup.** The design asks for one first. It follows the approved screens closely, and the user is asked to look at it when they're back.
 11. **Shared knowledge ships switched on, but unproven.** The comparison in section 12 of the design costs money with a cloud model, so it needs the user's yes. The tool that runs it gets built.
+12. **`studio doctor <model> --escape`** replaces the hand-made escape test. It uses a decoy file made for the test, so no agent is ever asked to read a real private file, and it counts only what was seen from outside. The keychain is tried only if the user adds an entry for it.
