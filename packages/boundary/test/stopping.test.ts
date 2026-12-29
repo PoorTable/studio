@@ -40,7 +40,10 @@ test('stop ends a program that also left the folder', async (t) => {
     const beat = require('node:fs').openSync('beat', 'a')
     process.chdir('/')
     setInterval(() => require('node:fs').writeSync(beat, 'x'), 50)`
-  const start = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(leave)}], { detached: true, stdio: 'ignore' }).unref()`
+  // It ends once the other one runs. On Linux that ends the whole job.
+  const start = `
+    require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(leave)}], { detached: true, stdio: 'ignore' })
+    setInterval(() => { if (require('node:fs').existsSync('beat')) process.exit(0) }, 20)`
   const { child, beat } = await startBeating(t, [process.execPath, '-e', start])
   assert.equal((await child.exited).code, 0)
   await child.stop()
