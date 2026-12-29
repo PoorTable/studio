@@ -6,8 +6,8 @@ import { Brief, parseAs, Plan, TaskEvidence } from '@studio/project'
 import { agreeUntil, gitIn, isDone, opened, until, world } from './fixture.ts'
 
 test('goes from an idea to a finished product, with proof for every part', async (t) => {
-  const w = world(t)
-  const studio = await opened(t, w)
+  const w = world(t, { parts: 2 })
+  const studio = await opened(w)
   const id = await studio.create('A habit tracker for couples')
   assert.equal(id, 'habit-tracker-couples')
   const state = await agreeUntil(studio, id, isDone)

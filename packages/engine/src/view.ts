@@ -69,7 +69,7 @@ export function stepOf(record: AppRecord): AppSummary['step'] {
 }
 
 function isRunning(record: AppRecord, { step, broken }: Now, { isCloud }: Around): boolean {
-  return broken === null && !record.paused && !isDone(record) && (step !== null || nextStep(record, isCloud) !== null)
+  return broken === null && !record.paused && !record.hold && !isDone(record) && (step !== null || nextStep(record, isCloud) !== null)
 }
 
 export function waitingFor(record: AppRecord, now: Pick<Now, 'broken'>): Waiting | null {

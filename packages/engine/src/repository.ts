@@ -9,7 +9,7 @@ import type { Draft } from './record.ts'
 export type Files = Map<string, Buffer | { mode: string; hash: string } | null>
 
 /** Every file of a commit by path. */
-export type Tree = Map<string, { mode: string; hash: string }>
+export type Tree = ReadonlyMap<string, { mode: string; hash: string }>
 
 export interface NewCommit { parent: string | null; files: Files; message: string; name: string }
 
@@ -34,7 +34,19 @@ export function openRepository(folder: string) {
     await writeFile(join(place.gitDir, 'info/exclude'), EXCLUDED)
   }
 
-  async function tree(commit: string): Promise<Tree> {
+  const trees = new Map<string, Promise<Tree>>()
+
+  /** A commit never changes, so the latest few are kept. */
+  function tree(commit: string): Promise<Tree> {
+    const known = trees.get(commit) ?? readTree(commit)
+    trees.delete(commit)
+    trees.set(commit, known)
+    known.catch(() => trees.delete(commit))
+    if (trees.size > 12) trees.delete(trees.keys().next().value!)
+    return known
+  }
+
+  async function readTree(commit: string): Promise<Tree> {
     return new Map(parts(await git(place, ['ls-tree', '-r', '-z', '--full-tree', commit])).map((line) => {
       const [about, path] = [line.slice(0, line.indexOf('\t')), line.slice(line.indexOf('\t') + 1)]
       const [mode, , hash] = about.split(' ')
@@ -44,9 +56,8 @@ export function openRepository(folder: string) {
 
   /** The content of a file, or null when the commit doesn't have it. */
   async function read(commit: string, path: string): Promise<Buffer | null> {
-    const entry = parts(await git(place, ['ls-tree', '-z', '--full-tree', commit, '--', `:(top,literal)${path}`]))[0]
-    if (!entry?.startsWith('100')) return null
-    return git(place, ['cat-file', 'blob', entry.split(/[ \t]/)[2]!])
+    const file = (await tree(commit)).get(path)
+    return file?.mode.startsWith('100') ? git(place, ['cat-file', 'blob', file.hash]) : null
   }
 
   /** Makes a commit from content, without the project's folder, its index or its branch. */

@@ -18,6 +18,7 @@ export interface Turn extends Call {
   read(path: string): string | null
   /** What the agent does when nothing is scripted. */
   usual(): void
+  parts: number
 }
 /** One job of the scripted agent. Without an answer, it says that it finished. */
 export type Script = (turn: Turn) => Partial<JobResult> | void | Promise<Partial<JobResult> | void>
@@ -123,7 +124,11 @@ export function fakeKnowledge(changes: Partial<Knowledge> = {}) {
 const usual: Record<Kind, (turn: Turn, ids: string[]) => void> = {
   questions: ({ write, prompt }) => write('question.yaml', prompt.includes('You have asked 0') && !prompt.includes('The change to make')
     ? 'done: false\ntopic: audience\nquestion: Who will use it?\nchoices: [Me, Both of us]\nsuggestion: Both of us\n' : 'done: true\n'),
-  brief: ({ write, prompt }) => write('brief.yaml', toYaml(brief(prompt.includes('The change to make') ? [requirement(1), requirement(2), requirement(3)] : undefined, prompt.includes('The change to make') ? { name: 'Twosome' } : {}))),
+  brief: ({ write, prompt, parts }) => {
+    const isChange = prompt.includes('The change to make')
+    const numbers = Array.from({ length: isChange ? parts + 1 : parts }, (_, index) => index + 1)
+    write('brief.yaml', toYaml(brief(numbers.map((number) => requirement(number)), isChange ? { name: 'Twosome' } : {})))
+  },
   look: ({ write }) => write('look.yaml', toYaml(look())),
   plan: ({ write, prompt }) => {
     const ids = /in exactly one task: (.*?)\. The/.exec(prompt)![1]!.split(', ')
@@ -146,7 +151,7 @@ const usual: Record<Kind, (turn: Turn, ids: string[]) => void> = {
 const FILES: Record<string, Kind> = { 'question.yaml': 'questions', 'brief.yaml': 'brief', 'look.yaml': 'look', 'plan.yaml': 'plan', 'lesson.yaml': 'lesson', 'verdict.yaml': 'dispute' }
 
 /** An agent that does what it's told in `scripts`, job by job for each kind, and good work after that. */
-export function scriptedAgent(scripts: Partial<Record<Kind, (Script | null)[]>> = {}) {
+export function scriptedAgent(scripts: Partial<Record<Kind, (Script | null)[]>> = {}, parts = 1) {
   const calls: Call[] = []
   const left = Object.fromEntries(Object.entries(scripts).map(([kind, list]) => [kind, [...list]]))
   const agent: Options['agent'] = async ({ model, localModel }, job) => {
@@ -157,7 +162,7 @@ export function scriptedAgent(scripts: Partial<Record<Kind, (Script | null)[]>> 
     const call: Call = { kind, model: localModel ?? model, prompt, copy, job, task: task && `T${task}` }
     calls.push(call)
     const turn: Turn = {
-      ...call, write: (path, text) => put(copy, path, text), read: (path) => get(copy, path),
+      ...call, parts, write: (path, text) => put(copy, path, text), read: (path) => get(copy, path),
       usual: () => usual[kind](turn, [...new Set(prompt.split('## The part to build')[0]!.split('## What has to work')[1]?.match(/\bR\d+\.\d+/g))]),
     }
     const script = left[kind]?.shift()
@@ -167,11 +172,14 @@ export function scriptedAgent(scripts: Partial<Record<Kind, (Script | null)[]>> 
   return { agent, calls, count: (kind: Kind) => calls.filter((call) => call.kind === kind).length }
 }
 
-export interface World { root: string; options: Options; blueprint: ReturnType<typeof fakeBlueprint>; knowledge: ReturnType<typeof fakeKnowledge>; agent: ReturnType<typeof scriptedAgent> }
+export interface World { studios: Engine[]; root: string; options: Options; blueprint: ReturnType<typeof fakeBlueprint>; knowledge: ReturnType<typeof fakeKnowledge>; agent: ReturnType<typeof scriptedAgent> }
 
-export function world(t: TestContext, { scripts, blueprint = fakeBlueprint(), knowledge = fakeKnowledge(), ...changes }: Partial<Options> & { scripts?: Parameters<typeof scriptedAgent>[0]; blueprint?: ReturnType<typeof fakeBlueprint>; knowledge?: ReturnType<typeof fakeKnowledge> } = {}): World {
+/** `parts` is how many requirements the brief gets, and so how many tasks there are. */
+export function world(t: TestContext, { scripts, parts = 1, blueprint = fakeBlueprint(), knowledge = fakeKnowledge(), ...changes }: Partial<Options> & { parts?: number; scripts?: Parameters<typeof scriptedAgent>[0]; blueprint?: ReturnType<typeof fakeBlueprint>; knowledge?: ReturnType<typeof fakeKnowledge> } = {}): World {
+  const studios: Engine[] = []
+  t.after(() => Promise.all(studios.map((studio) => studio.close()))) // Before the folder is removed.
   const root = tempFolder(t)
-  const agent = scriptedAgent(scripts)
+  const agent = scriptedAgent(scripts, parts)
   const options: Options = {
     home: join(root, 'home'), projects: join(root, 'projects'), blueprint, knowledge, agent: agent.agent,
     models: async () => [
@@ -182,13 +190,13 @@ export function world(t: TestContext, { scripts, blueprint = fakeBlueprint(), kn
     isCloud: ({ model }) => model !== 'local', contextOf: async () => 200_000,
     ...changes,
   }
-  return { root, options, blueprint, knowledge, agent }
+  return { studios, root, options, blueprint, knowledge, agent }
 }
 
 /** Opens Studio until the test ends. */
-export async function opened(t: TestContext, { options }: World): Promise<Engine> {
+export async function opened({ options, studios }: World): Promise<Engine> {
   const studio = await openStudio(options)
-  t.after(() => studio.close())
+  studios.push(studio)
   return studio
 }
 
