@@ -3,6 +3,7 @@ import { html } from './html.ts'
 import { Icon, Said } from './pieces.ts'
 import { notTested, overall, requirementResult, type ShownRequirement } from './results.ts'
 import type { ModelInfo, PageApp, TaskEvidence, TaskState } from './types.ts'
+import { studioApp } from './window.ts'
 import { count, ended, list, modelName, partsOf } from './words.ts'
 
 /** On the left when an app is finished: what was shown to work, and what wasn't. */
@@ -26,7 +27,12 @@ export function Outcome({ app }: { app: PageApp }) {
         ${check.map((text) => html`<${Said} as="p">${text}<//>`)}
         <span>Only you can judge ${check.length === 1 ? 'this' : 'these'}.${byHand > 0 && ` ${byHand === 1 ? 'One requirement is' : `${byHand} requirements are`} open only because of that.`}</span>
       </div>`}
-    <p class="muted">Your project is in <code class="said" title=${app.folder}>${short(app.folder)}</code></p>`
+    <p class="muted">Your project is in <code class="said" title=${app.folder}>${short(app.folder)}</code></p>
+    ${studioApp && html`
+      <div class="buttons">
+        ${app.step === 'done' && html`<button type="button" class="quiet" onClick=${() => studioApp!.openReport(app.id)}>Open the report</button>`}
+        <button type="button" class="quiet" onClick=${() => studioApp!.showFolder(app.id)}>${/Mac/.test(navigator.platform) ? 'Show in Finder' : 'Show the folder'}</button>
+      </div>`}`
 }
 
 /** Long enough for any usual place. Of others, the start and the end say enough. */
