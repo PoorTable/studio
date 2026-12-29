@@ -3,11 +3,11 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSy
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { ActionError, type Action } from '@studio/project'
+import { ActionError, toYaml, type Action } from '@studio/project'
 import { writeReports } from '../../evidence/src/index.ts'
 import { openStudio, type Engine } from '../src/index.ts'
 import { agreeUntil, choice, fakeBlueprint, fakeKnowledge, filesIn, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script } from './fixture.ts'
-import { settings } from './samples.ts'
+import { direction, look, settings } from './samples.ts'
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 
@@ -57,6 +57,21 @@ describe('Studio', { concurrency: 2 }, () => {
     await agreeUntil(studio, id, isDone)
     assert.deepEqual(studio.app(id)!.look!.pages, [])
     await assert.rejects(fetch(again.look!.pages[0]!))
+  })
+
+  test('text that is hard to read is put right without another try, and the user sees which color changed', async (t) => {
+    const pale = { ...direction('x').colors, 'text-muted': '#999999', 'on-primary': '#5577CC' }
+    const w = world(t, { scripts: { look: [({ write }) => write('look.yaml', toYaml({ ...look(), directions: [direction('Calm'), direction('Pale', { colors: pale })] }))] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const { look: shown } = await agreeUntil(studio, id, isWaitingFor('look'))
+    assert.equal(w.agent.count('look'), 1)
+    const [muted, onPrimary] = shown!.changed
+    assert.deepEqual([shown!.changed.length, muted!.direction, muted!.color, muted!.from, onPrimary!.color], [2, 1, 'text-muted', '#999999', 'on-primary'])
+    assert.deepEqual(shown!.proposal.directions.map(({ colors }) => colors), [direction('x').colors, { ...pale, 'text-muted': muted!.to, 'on-primary': onPrimary!.to }])
+    await studio.act(id, { do: 'approve-look', direction: 1 })
+    await agreeUntil(studio, id, ({ tasks }) => tasks.length > 0)
+    assert.deepEqual(studio.app(id)!.look!.changed, shown!.changed)
   })
 
   test('says so when the looks can’t be shown, and shows them once the user continues', async (t) => {
@@ -147,6 +162,22 @@ describe('Studio', { concurrency: 2 }, () => {
     await Promise.all([firstDone, agreeUntil(studio, second, isDone)])
     assert.equal(most, 1)
     assert.deepEqual(studio.apps().map(({ id, step }) => [id, step]), [['habits', 'done'], ['habits-2', 'done']])
+  })
+
+  test('a stop is shown at once, although another app has its turn next', async (t) => {
+    const proceed = Promise.withResolvers<void>()
+    const useless: Script = () => {}
+    const w = world(t, { scripts: { questions: [useless, useless, useless, async ({ usual }) => { await proceed.promise; usual() }] } })
+    const studio = await opened(w)
+    const first = await studio.create('habits')
+    // Created while the last try still runs, so that it's the one who waits longest.
+    await until(studio, first, ({ doing }) => doing?.endsWith('try 3'))
+    const second = await studio.create('rota')
+    await until(studio, second, ({ doing }) => doing?.includes('with red'))
+    const { waiting } = studio.app(first)!
+    proceed.resolve()
+    assert.equal(waiting?.for, 'problem')
+    await until(studio, second, isWaitingFor('answer'))
   })
 
   test('a second Studio in the same folder is refused until the first has closed', async (t) => {

@@ -1,4 +1,4 @@
-import type { Architecture, Brief, CheckResult, JobKind, Look, ModelChoice, Plan, Question, Settings, TaskEvidence, Verdict } from '@studio/project'
+import type { Architecture, Brief, CheckResult, JobKind, Look, LookChange, ModelChoice, Plan, Question, Settings, TaskEvidence, Verdict } from '@studio/project'
 
 export type OpenQuestion = Extract<Question, { done: false }>
 
@@ -42,7 +42,8 @@ export type Happening =
   | { is: 'brief-written'; brief: Brief }
   | { is: 'prepared'; commit: string; ms: number }
   | { is: 'brief-saved'; commit: string }
-  | { is: 'look-proposed'; look: Look }
+  /** Older journals have no `changed`. */
+  | { is: 'look-proposed'; look: Look; changed?: LookChange[] }
   | { is: 'look-applied'; brief: Brief; commit: string }
   | { is: 'planned'; architecture: Architecture; plan: Plan; added: string[]; commit: string }
   // One task. Drafts are outside the project's branch until every check has passed.

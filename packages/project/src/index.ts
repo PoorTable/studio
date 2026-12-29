@@ -1,5 +1,6 @@
 export * from './brief.ts'
 export * from './look.ts'
+export * from './contrast.ts'
 export * from './plan.ts'
 export * from './proof.ts'
 export * from './evidence.ts'

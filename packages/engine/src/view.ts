@@ -43,7 +43,7 @@ export function view(record: AppRecord, now: Now, around: Around): AppState {
     doing: !isRunning(record, now, around) ? null : now.step ? doing(now.step, record) : 'Waiting for its turn',
     conversation: record.messages,
     brief: record.briefApproved ? record.brief : record.written ?? record.brief,
-    look: record.look && { proposal: record.look.proposal, approved: record.look.approved, pages: isLookOpen(record) ? now.lookPages : [] },
+    look: record.look && { proposal: record.look.proposal, changed: record.look.changed, approved: record.look.approved, pages: isLookOpen(record) ? now.lookPages : [] },
     tasks: record.tasks.map((task) => taskState(task, record, now)),
     preview: now.preview,
     costUsd: record.costUsd,

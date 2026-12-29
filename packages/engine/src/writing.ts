@@ -31,7 +31,7 @@ export interface Refusal { problems: string[] }
 /** `parseAs` reads no more than this either. */
 const LARGEST_FILE = 1024 * 1024
 
-const RULES = `Work only in the current folder. Studio reads only the files named under “What to write” and checks them itself. Everything else that you change or say is ignored. Nobody can answer questions, so decide yourself.`
+export const RULES = `Work only in the current folder. Studio reads only the files named under “What to write” and checks them itself. Everything else that you change or say is ignored. Nobody can answer questions, so decide yourself.`
 
 /** Gives a model a writing job and looks at what it wrote. */
 export async function runWritingJob(app: App, step: JobStep, job: WritingJob): Promise<void> {
@@ -99,6 +99,16 @@ async function orProblems<T>(work: () => Promise<T>): Promise<T | Refusal> {
     return await work()
   } catch (error) {
     if (error instanceof Unreadable) return { problems: error.problems }
+    throw error
+  }
+}
+
+/** The problems that `find` returns, or those of a file that can't be read at all. */
+export function problemsOf(find: () => string[]): string[] {
+  try {
+    return find()
+  } catch (error) {
+    if (error instanceof Unreadable) return error.problems
     throw error
   }
 }

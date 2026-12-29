@@ -1,6 +1,6 @@
 import type { AppState, Message } from '@studio/project'
 import { finished, HABIT_BRIEF, HABIT_PARTS, HELP, IDEA, later, oneModel, passed, PLOT_BRIEF, QUESTIONS, SETTINGS } from './content.ts'
-import { CHOIR_LOOKS, HABIT_LOOKS, lookOf, PLOT_LOOK } from './looks.ts'
+import { CHOIR_CHANGES, CHOIR_LOOKS, HABIT_LOOKS, lookOf, PLOT_LOOK } from './looks.ts'
 import { companiesOf, projectFolder } from './studio.ts'
 
 const talk = (...texts: [Message['from'], string][]): Message[] => texts.map(([from, text], n) => ({ from, text, at: `2026-12-29T09:0${n}:00Z` }))
@@ -19,7 +19,7 @@ export function usualApps(site: string): AppState[] {
   return [
     app({
       id: 'twosome', name: 'Twosome', step: 'building', needsYou: true, brief: HABIT_BRIEF, preview: `${site}/twosome`, costUsd: 1.84, minutes: 42,
-      look: { proposal: lookOf(HABIT_LOOKS), pages: HABIT_LOOKS.map((_, n) => `${site}/look/twosome/${n}`), approved: 0 },
+      look: { proposal: lookOf(HABIT_LOOKS), changed: [], pages: HABIT_LOOKS.map((_, n) => `${site}/look/twosome/${n}`), approved: 0 },
       conversation: talk(['user', IDEA], ['studio', 'How should the site know who is ticking?'], ['user', 'Two buttons, one each'], ['studio', 'Kitchen wall it is.']),
       waiting: { for: 'help', task: 'T5', ...HELP },
       tasks: [
@@ -31,12 +31,12 @@ export function usualApps(site: string): AppState[] {
     }),
     app({
       id: 'choir-rota', name: 'Choir rota', step: 'look', running: false, needsYou: true, idea: 'A rota for our church choir, so nobody sings every Sunday', costUsd: 0.21, minutes: 6,
-      waiting: { for: 'look' }, look: { proposal: lookOf(CHOIR_LOOKS), pages: CHOIR_LOOKS.map((_, n) => `${site}/look/choir-rota/${n}`), approved: null },
+      waiting: { for: 'look' }, look: { proposal: lookOf(CHOIR_LOOKS), changed: CHOIR_CHANGES, pages: CHOIR_LOOKS.map((_, n) => `${site}/look/choir-rota/${n}`), approved: null },
       conversation: talk(['user', 'A rota for our church choir, so nobody sings every Sunday'], ['studio', 'How many of each voice do you need?'], ['user', 'Two'], ['studio', 'The brief is approved. Here are three looks on a real page of your app, so what you pick is what gets built.']),
     }),
     app({
       id: 'plot-diary', name: 'Plot diary', step: 'done', running: false, idea: PLOT_BRIEF.idea, brief: PLOT_BRIEF, folder: projectFolder('plot-diary'), preview: `${site}/plot-diary`, costUsd: 2.4, minutes: 95,
-      look: { proposal: lookOf([PLOT_LOOK]), pages: [], approved: 0 },
+      look: { proposal: lookOf([PLOT_LOOK]), changed: [], pages: [], approved: 0 },
       conversation: talk(['user', PLOT_BRIEF.idea], ['studio', 'Everything in your brief is built.']),
       tasks: [
         finished('T1', 'Beds', PLOT_BRIEF, { R1: 'beds', R4: 'beds' }, { model: 'deepseek', agentModel: 'deepseek-v4-pro', attempts: 2 }),
@@ -69,6 +69,7 @@ export function everyState(site: string): AppState[] {
     { ...building, id: 'sign-in', name: 'Signed out', running: false, waiting: { for: 'sign-in', detail: 'ChatGPT isn’t signed in. In another terminal, run: studio signin chatgpt' } },
     { ...building, id: 'limit', name: 'Over the limit', running: false, costUsd: 20.03, waiting: { for: 'limit', detail: 'This app has cost $20.03, and you set $20 as the limit.' } },
     { ...building, id: 'problem', name: 'No internet', running: false, waiting: { for: 'problem', detail: 'DeepSeek can’t be reached, and there’s no other model on your list for building.' } },
+    { ...look, id: 'long-problem', name: 'A long problem', look: null, waiting: { for: 'problem', detail: `local (3 times) couldn’t write a look that Studio can use.\n${Array.from({ length: 30 }, (_, n) => `Morning ${n + 1}: text-muted (#9a9a92) on background (#fbf9f4) has a contrast of 2.68 to 1 and needs 4.5 to 1.`).join('\n')}\nContinue to try again, or choose another model first.` } },
     { ...building, ...quiet, id: 'local', name: 'Local only', settings: oneModel('local'), sentTo: [], costUsd: null, tasks: building.tasks.map((task) => (task.model ? { ...task, model: 'local' } : task)) },
     { ...done, id: 'part-shown', name: 'Finished, not all shown', tasks: done.tasks.map((task) => (task.id === 'T3' ? { ...task, evidence: { ...task.evidence!, criteria: task.evidence!.criteria.map((each) => ({ ...each, outcome: 'failed' })) } } : task)) },
     {
@@ -80,7 +81,7 @@ export function everyState(site: string): AppState[] {
     },
     { ...done, id: 'all-proven', name: 'Everything shown', brief: { ...PLOT_BRIEF, requirements: PLOT_BRIEF.requirements.map((each) => ({ ...each, criteria: each.criteria.filter(({ test }) => test === 'browser') })) } },
     app({
-      id: 'hostile', name: '<img src=x onerror=alert(1)> \u202Eeman a', step: 'building', needsYou: true, preview: 'javascript:alert(1)', look: { proposal: lookOf(HABIT_LOOKS), pages: ['https://example.com/', 'data:text/html,hello', 'nothing'], approved: 0 },
+      id: 'hostile', name: '<img src=x onerror=alert(1)> \u202Eeman a', step: 'building', needsYou: true, preview: 'javascript:alert(1)', look: { proposal: lookOf(HABIT_LOOKS), changed: [], pages: ['https://example.com/', 'data:text/html,hello', 'nothing'], approved: 0 },
       brief: { ...HABIT_BRIEF, summary: `${'Averylongwordwithoutanyspaces'.repeat(6)} <script>alert(1)</script>` },
       conversation: talk(['studio', '<b>Not bold</b> <a href="https://example.com">not a link</a>\n\u202Eturned around']),
       waiting: { for: 'help', task: 'T1', question: '"><iframe src="https://example.com"></iframe> Which one?', choices: ['<script>alert(2)</script>', 'Unbroken'.repeat(30)] },

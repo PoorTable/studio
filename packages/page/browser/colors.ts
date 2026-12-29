@@ -13,10 +13,11 @@ export function mix(color: string, other: string, share: number): string {
 }
 
 const strength = ([r, g, b]: Rgb) => (Math.max(r, g, b) - Math.min(r, g, b)) / 255
-export const isDark = (color: string) => {
+export const brightness = (color: string) => {
   const [r, g, b] = read(color)
-  return r * 0.3 + g * 0.59 + b * 0.11 < 128
+  return r * 0.3 + g * 0.59 + b * 0.11
 }
+export const isDark = (color: string) => brightness(color) < 128
 
 /** A light tint of an app's look, for behind its pages. Always light enough for dark text. */
 export function tintOf(colors: Pick<Direction['colors'], 'background' | 'primary'> | null | undefined): string | undefined {

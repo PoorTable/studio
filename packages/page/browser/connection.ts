@@ -25,7 +25,7 @@ export function useStudio(id: string | null): { link: Link; home: Overview | nul
  * Hears what happens for as long as the page is in view. Browsers keep only six connections to one address,
  * so tabs in the background would soon hold all of them. A tab that comes back gets the newest state at once.
  */
-function follow(path: string, setLink: (link: Link) => void, hear: (event: string, data: any) => void): () => void {
+export function follow(path: string, setLink: (link: Link) => void, hear: (event: string, data: any) => void): () => void {
   let now = new AbortController()
   let again: ReturnType<typeof setTimeout> | undefined
   const listen = async ({ signal }: AbortController) => {

@@ -19,6 +19,12 @@ for (const [name, schema, example] of [
   test(`the example of a ${name} can be read as it is shown`, () => assert.deepEqual(parseAs(schema, toYaml(example)), example))
 }
 
+test('everything that the example of a brief promises has a requirement', () => {
+  const { summary, pages, requirements } = BRIEF_EXAMPLE
+  assert.match([summary, ...pages.map(({ purpose }) => purpose)].join(), /rehearsal times.*form/i)
+  assert.deepEqual(requirements.map(({ title }) => title), ['Ask about joining', 'See the rehearsal times'])
+})
+
 test('the examples keep to the rules that come with them', () => {
   const [brief, plan] = [Brief.parse(BRIEF_EXAMPLE), Plan.parse(PLAN_EXAMPLE)]
   assert.deepEqual(briefProblems(brief, null), [])

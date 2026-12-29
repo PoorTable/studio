@@ -168,7 +168,8 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
 /** Someone who waits for a question goes first. Otherwise Studio stays with one app until that one can't go on. */
 function pick(ready: RunningApp[], last: RunningApp | undefined, turns: Map<RunningApp, number>): RunningApp | undefined {
   const longestAgo = (apps: RunningApp[]) => apps.toSorted((a, b) => (turns.get(a) ?? 0) - (turns.get(b) ?? 0))[0]
-  return longestAgo(ready.filter((app) => app.isTalking())) ?? ready.find((app) => app === last) ?? longestAgo(ready)
+  // A note takes no time, and it may say that an app has stopped. That can't wait for the job of another one.
+  return ready.find((app) => app.next()?.do === 'note') ?? longestAgo(ready.filter((app) => app.isTalking())) ?? ready.find((app) => app === last) ?? longestAgo(ready)
 }
 
 /** Until the user has chosen: the first model that is ready, for everything. Only one, so nothing goes to a second company unasked. */

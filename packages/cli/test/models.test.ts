@@ -22,7 +22,7 @@ function installed(t: TestContext, programs: string[], env: Record<string, strin
     mkdirSync(dirname(join(root, 'studio', path)), { recursive: true })
     writeFileSync(join(root, 'studio', path), text)
   }
-  return { root, save, tested: (model: string, report: object) => save(`doctor/${model}.json`, JSON.stringify({ model, jobs: [], warnings: [], refusals: [], costUsd: null, ...report })) }
+  return { root, save, tested: (model: string, report: object) => save(`doctor/${model}.json`, JSON.stringify({ model, jobs: [{ name: 'look' }], warnings: [], refusals: [], costUsd: null, ...report })) }
 }
 
 const list = async (ports: number[] = []): Promise<Record<string, ModelInfo>> => Object.fromEntries((await modelList(ports)).map((model) => [model.id, model]))
@@ -68,6 +68,12 @@ test('the last test of a model says which steps it suits, and what else it found
   assert.deepEqual([local!.suits, local!.localModel], [['questions', 'design', 'planning'], 'qwen3:8b'])
   assert.deepEqual(local!.notes, ['Tested with qwen3:8b.', 'Context is 4,096 tokens.'])
   assert.deepEqual([chatgpt!.suits, chatgpt!.notes], [[], ['It failed its last test. To see why, run: studio doctor chatgpt']])
+})
+
+test('a result from before models had to write a look counts as none', async (t) => {
+  const { save } = installed(t, [])
+  save('doctor/local.json', JSON.stringify({ model: 'local', jobs: ['write', 'edit', 'run'].map((name) => ({ name, passed: true })), suits: ['questions', 'look', 'planning'], warnings: [] }))
+  assert.equal((await list()).local!.suits, null)
 })
 
 test('a damaged result counts as none', async (t) => {

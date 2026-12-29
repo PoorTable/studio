@@ -122,6 +122,27 @@ describe('when something goes wrong', { concurrency: 2 }, () => {
     assert.match(state.waiting?.for === 'problem' ? state.waiting.detail : '', /red \(3 times\)/)
   })
 
+  test('an app that stopped keeps its approved brief when Studio is started again, and goes on from there', async (t) => {
+    const useless: Script = ({ write }) => write('look.yaml', 'directions: []\n')
+    const w = world(t, { scripts: { look: [useless, useless, useless] } })
+    const before = await opened(w)
+    const id = await before.create('habits')
+    const stopped = await agreeUntil(before, id, isWaitingFor('problem'))
+    assert.equal(stopped.step, 'look')
+    const counts = () => (['questions', 'brief', 'look'] as const).map(w.agent.count)
+    const asked = counts()
+    await before.close()
+
+    const studio = await opened(w)
+    const again = studio.app(id)!
+    assert.deepEqual([again.step, again.waiting, again.brief, again.conversation], ['look', stopped.waiting, stopped.brief, stopped.conversation])
+    assert.deepEqual(counts(), asked, 'nothing starts before the user says so')
+    await studio.act(id, { do: 'continue' })
+    await until(studio, id, isWaitingFor('look'))
+    assert.deepEqual(counts(), [asked[0], asked[1], asked[2]! + 1])
+    assert.ok(w.agent.calls.at(-1)!.prompt.includes(stopped.brief!.summary))
+  })
+
   test('a file behind a link is never read, whatever it leads to', async (t) => {
     const w = world(t, { scripts: { questions: [({ copy, write }) => { write('real.yaml', 'done: true\n'); symlinkSync(join(copy, 'real.yaml'), join(copy, 'question.yaml')) }] } })
     const studio = await opened(w)
@@ -132,7 +153,7 @@ describe('when something goes wrong', { concurrency: 2 }, () => {
 
   test('the user never sees a look, a brief or a question that breaks the rules', async (t) => {
     const same: Script = ({ write }) => write('question.yaml', 'done: false\ntopic: audience\nquestion: who will USE it\nchoices: []\nsuggestion: x\n')
-    const invisible: Script = ({ write }) => write('look.yaml', toYaml({ ...look(), directions: [direction('Calm'), direction('Fog', { colors: { ...direction('x').colors, text: '#ffffff' } })] }))
+    const invisible: Script = ({ write }) => write('look.yaml', toYaml({ ...look(), directions: [direction('Calm'), direction('Fog', { colors: { ...direction('x').colors, surface: '#707070', text: '#ffffff' } })] }))
     const w = world(t, { parts: 2, scripts: { questions: [null, same], look: [invisible] } })
     const studio = await opened(w)
     const id = await studio.create('habits')

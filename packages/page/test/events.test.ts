@@ -3,6 +3,7 @@ import { get as httpGet, type OutgoingHttpHeaders } from 'node:http'
 import { ReadableStream as NodeStream } from 'node:stream/web'
 import { test, type TestContext } from 'node:test'
 import type { Look, TaskState } from '@studio/project'
+import { follow, type Link } from '../browser/connection.ts'
 import { eventsIn } from '../browser/read-events.ts'
 import { appState, fakeStudio, openPage, settings } from './fixture.ts'
 
@@ -56,6 +57,66 @@ test('state arrives by event: at once, and again with every change', async (t) =
   assert.deepEqual([overview.event, overview.data.apps[1].name], ['home', 'Renamed'])
 })
 
+test('a stop is sent at once, also in the middle of many other changes', async (t) => {
+  const fake = fakeStudio([appState({ doing: 'Designing looks' })])
+  const { port, own, changed } = await openPage(t, fake)
+  const next = await events(t, port, own, '/api/events?app=twosome')
+  const busy = setInterval(changed, 5, 'twosome')
+  t.after(() => clearInterval(busy))
+  await next()
+  await next()
+  fake.apps[0] = appState({ running: false, needsYou: true, waiting: { for: 'problem', detail: 'Try again' } })
+  changed('twosome')
+  const stopped = performance.now()
+  for (;;) if ((await next()).data.waiting?.for === 'problem') break
+  const took = performance.now() - stopped
+  assert.ok(took < 1000, `took ${Math.round(took)} ms`)
+})
+
+/** Only as much of a browser tab as the connection needs. */
+function tab(t: TestContext, port: number, own: Record<string, string>) {
+  const events = new EventTarget()
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  const given: Record<string, unknown> = {
+    document: page, addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
+    fetch: (path: string, { signal }: RequestInit) => new Promise((resolve, reject) => {
+      httpGet({ host: '127.0.0.1', port, path, headers: own, agent: false, signal: signal! }, (response) => {
+        response.on('error', () => {})
+        resolve({ status: response.statusCode, ok: true, body: NodeStream.from(response) })
+      }).on('error', reject)
+    }),
+  }
+  const before = Object.keys(given).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  for (const [name, value] of Object.entries(given)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  let stop = () => {}
+  t.after(() => {
+    stop()
+    for (const [name, old] of before) old ? Object.defineProperty(globalThis, name, old) : Reflect.deleteProperty(globalThis, name)
+  })
+  return { follow: (...how: Parameters<typeof follow>) => { stop = follow(...how) }, show(isShown: boolean) { page.hidden = !isShown; page.dispatchEvent(new Event('visibilitychange')) } }
+}
+
+test('a page that was hidden while Studio stopped shows it as soon as it is seen again', async (t) => {
+  const fake = fakeStudio([appState({ doing: 'Designing looks' })])
+  const { port, own, changed } = await openPage(t, fake)
+  const page = tab(t, port, own)
+  const [seen, links]: [any[], Link[]] = [[], []]
+  page.follow('/api/events?app=twosome', (link) => links.push(link), (event, data) => { if (event === 'app') seen.push(data.waiting?.for ?? data.doing) })
+  await t.waitFor(() => assert.deepEqual(seen, ['Designing looks']))
+  page.show(false)
+  fake.apps[0] = appState({ running: false, waiting: { for: 'problem', detail: 'Try again' } })
+  changed('twosome')
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  assert.deepEqual(seen, ['Designing looks'], 'a hidden page leaves its connection to others')
+
+  const back = performance.now()
+  page.show(true)
+  await t.waitFor(() => assert.equal(seen.at(-1), 'problem'), { interval: 5 })
+  const took = performance.now() - back
+  assert.ok(took < 1000, `took ${Math.round(took)} ms`)
+  assert.ok(!links.includes('lost'), `${links}`)
+})
+
 test('many changes at once become one event', async (t) => {
   const fake = fakeStudio()
   const { port, own, changed } = await openPage(t, fake)
@@ -87,7 +148,7 @@ test('the page only gets addresses of confined sites on this computer, under a n
   await next()
   await next()
   const shown = async (preview: string | null, pages: string[]) => {
-    fake.apps[0] = appState({ preview, look: { proposal, pages, approved: null } })
+    fake.apps[0] = appState({ preview, look: { proposal, changed: [], pages, approved: null } })
     changed('twosome')
     await next()
     const { data } = await next()
@@ -101,7 +162,7 @@ test('the page only gets addresses of confined sites on this computer, under a n
 
 test('the overview takes colors from the look, and says what an app waits for', async (t) => {
   const fake = fakeStudio([
-    appState({ look: { proposal, pages: [], approved: 1 }, waiting: { for: 'limit', detail: 'x' } }),
+    appState({ look: { proposal, changed: [], pages: [], approved: 1 }, waiting: { for: 'limit', detail: 'x' } }),
     appState({ id: 'b', look: null }),
   ])
   const { port, own } = await openPage(t, fake)

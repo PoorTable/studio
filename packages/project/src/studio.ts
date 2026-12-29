@@ -1,6 +1,7 @@
 // What the page and the command line see. Everything here survives JSON.
 import type { Brief, Question } from './brief.ts'
 import type { CheckResult, TaskEvidence } from './evidence.ts'
+import type { LookChange } from './contrast.ts'
 import type { Look } from './look.ts'
 import type { Lesson } from './parts.ts'
 
@@ -65,8 +66,11 @@ export interface AppState extends AppSummary {
   doing: string | null
   conversation: Message[]
   brief: Brief | null
-  /** `pages` has a full address for each direction, such as `http://127.0.0.1:51234/look/1`. */
-  look: { proposal: Look; pages: string[]; approved: number | null } | null
+  /**
+   * `pages` has a full address for each direction, such as `http://127.0.0.1:51234/look/1`.
+   * `changed` are the colors that Studio moved so that text is easy to read. The proposal has the new ones.
+   */
+  look: { proposal: Look; changed: LookChange[]; pages: string[]; approved: number | null } | null
   tasks: TaskState[]
   /** Null while nothing can be shown. */
   preview: string | null

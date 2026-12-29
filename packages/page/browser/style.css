@@ -146,6 +146,8 @@ select:disabled { opacity: 1; color: var(--muted); cursor: default; }
 .card.ask { background: var(--ask); border: 0; box-shadow: none; }
 .card.ask h2 { font-size: 17px; line-height: 1.35; }
 .card.ask.tight { gap: 6px; }
+.long { max-height: 32dvh; overflow-y: auto; }
+.long[tabindex] { min-height: 3lh; }
 .question { padding: 18px; gap: 14px; }
 .question h2 { margin-bottom: 4px; }
 .question[aria-busy="true"] .choices { opacity: .55; }
@@ -209,6 +211,9 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 .swatch i { width: 18px; height: 26px; }
 .details { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px 12px; }
 .details dt { color: var(--muted); }
+.changes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--soft); }
+.changes span { display: inline-flex; align-items: center; gap: 5px; }
+.changes i { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px #19191b33; }
 .colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 12px; }
 .colors li { display: flex; flex-direction: column; gap: 6px; }
 .colors i { height: 84px; box-shadow: inset 0 0 0 1px #19191b1f; }

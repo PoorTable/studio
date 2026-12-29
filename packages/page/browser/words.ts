@@ -1,5 +1,6 @@
 // The names and phrases the page uses, in one place.
-import type { Card, CheckName, Direction, ModelInfo, Settings, Stage, TaskState } from './types.ts'
+import { brightness } from './colors.ts'
+import type { Card, CheckName, ColorChange, Direction, ModelInfo, Settings, Stage, TaskState } from './types.ts'
 
 export const STAGES: Record<Stage, string> = {
   questions: 'Questions', design: 'Brief and look', planning: 'Planning', tests: 'Writing tests', building: 'Building',
@@ -17,6 +18,19 @@ export const TOPICS = {
 
 export const CORNERS: Record<Direction['corners'], { small: string; large: string }> = {
   sharp: { small: '0px', large: '0px' }, soft: { small: '6px', large: '7px' }, round: { small: '9px', large: '12px' },
+}
+
+const TEXTS: Partial<Record<ColorChange['color'], string>> = {
+  'text': 'the text', 'text-muted': 'the quieter text', 'on-primary': 'the text on the main color', 'on-accent': 'the text on the accent color', 'on-danger': 'the text on warnings',
+}
+
+/** What Studio did to colors that were too close to what's behind them. */
+export function changedColors(changes: ColorChange[]): string {
+  const moved = (how: 'darker' | 'lighter') => {
+    const colors = changes.filter(({ from, to }) => (brightness(to) < brightness(from)) === (how === 'darker'))
+    return colors.length > 0 ? [`${list(colors.map(({ color }) => TEXTS[color] ?? color))} ${how}`] : []
+  }
+  return `Studio made ${list([...moved('darker'), ...moved('lighter')])}, so that it's easy to read.`
 }
 
 /** "a", "a and b", "a, b and c" */
