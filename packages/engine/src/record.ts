@@ -8,7 +8,7 @@ export interface Draft { base: string; commit: string }
 
 export interface TaskRecord {
   task: Task
-  tests: Draft | null
+  tests: Draft & { words: Record<string, string> } | null
   /** Whether the tests were seen to fail for the right reason. */
   testsConfirmed: boolean
   /** Built, and waiting for the checks. */
@@ -167,7 +167,7 @@ export function apply(record: AppRecord, event: Event): void {
       break
     }
 
-    case 'tests-drafted': Object.assign(task!, { tests: { base: event.base, commit: event.commit }, testsConfirmed: false }); break
+    case 'tests-drafted': Object.assign(task!, { tests: { base: event.base, commit: event.commit, words: event.words }, testsConfirmed: false }); break
     case 'tests-confirmed': task!.testsConfirmed = true; break
     case 'tests-refused': task!.tests = null; failLast(record, 'tests', event.task, event.problems); break
     case 'work-drafted': task!.work = { base: event.base, commit: event.commit, dispute: event.dispute }; break

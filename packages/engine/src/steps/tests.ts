@@ -5,7 +5,7 @@ import type { JobStep } from '../next.ts'
 import type { Options } from '../options.ts'
 import { taskOf } from '../record.ts'
 import type { Files } from '../repository.ts'
-import { requirementOf } from '../rules.ts'
+import { requirementOf, wordsOf } from '../rules.ts'
 import { limitFor, type WritingJob } from '../writing.ts'
 import { notesPart, requirementsWith } from './shared.ts'
 
@@ -23,6 +23,7 @@ export async function testsJob(app: App, step: JobStep): Promise<WritingJob> {
   const paths = testFiles(options, tested)
   const old = await Promise.all(paths.map(async (path) => (await repository.read(base, path))?.toString('utf8') ?? null))
   const wanted = requirementsWith(brief, tested)
+  const words = wordsOf(brief, task.criteria)
   return {
     intro: `You write acceptance tests for one part of a product: ${options.blueprint.label}. The part isn't built yet. Someone else builds it afterwards and can't change your tests, so test exactly what the criteria say and nothing more. Don't build anything.`,
     parts: [
@@ -58,7 +59,7 @@ export async function testsJob(app: App, step: JobStep): Promise<WritingJob> {
       if (problems.length > 0) return { problems }
       const files: Files = new Map(paths.map((path, index) => [path, Buffer.from(texts[index]!)]))
       const commit = await repository.write({ parent: base, files, message: `Tests for ${task.id}`, name: `${task.id}/tests` })
-      return [{ is: 'tests-drafted', task: task.id, base, commit }]
+      return [{ is: 'tests-drafted', task: task.id, base, commit, words }]
     },
   }
 }

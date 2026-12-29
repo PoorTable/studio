@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Brief, parseAs, Plan, TaskEvidence } from '@studio/project'
+import { Brief, parseAs, Plan, TaskEvidence, toYaml } from '@studio/project'
 import { agreeUntil, gitIn, isDone, opened, until, world } from './fixture.ts'
+import { brief, requirement } from './samples.ts'
 
 test('goes from an idea to a finished product, with proof for every part', async (t) => {
   const w = world(t, { parts: 2 })
@@ -29,9 +30,10 @@ test('goes from an idea to a finished product, with proof for every part', async
   ])
   const evidence = parseAs(TaskEvidence, readFileSync(join(folder, 'studio/evidence/T1/result.json'), 'utf8'))
   assert.deepEqual([evidence.builtBy, evidence.criteria[0]!.outcome, evidence.hints, evidence.costUsd?.toFixed(1)], [{ model: 'red', agentModel: null, attempts: 1 }, 'passed', ['How forms work'], '0.2'])
+  assert.deepEqual(evidence.words, { 'R1.1': 'Part 1 works' })
   assert.ok(existsSync(join(folder, 'studio/evidence/T1/R1.1.webm')), 'the recording stays here')
-  const brief = parseAs(Brief, readFileSync(join(folder, 'studio/brief.yaml'), 'utf8'))
-  assert.deepEqual([brief.name, brief.idea, brief.assumptions], ['Twosome', 'A habit tracker for couples', ['Who will use it? Both of us']])
+  const saved = parseAs(Brief, readFileSync(join(folder, 'studio/brief.yaml'), 'utf8'))
+  assert.deepEqual([saved.name, saved.idea, saved.assumptions], ['Twosome', 'A habit tracker for couples', ['Who will use it? Both of us']])
   assert.equal(parseAs(Plan, readFileSync(join(folder, 'studio/plan.yaml'), 'utf8')).tasks.length, 2)
   assert.equal(readFileSync(join(folder, 'node_modules/.bin/tool'), 'utf8'), '1')
   assert.equal(w.blueprint.seen.installs, 1)
@@ -41,4 +43,16 @@ test('goes from an idea to a finished product, with proof for every part', async
   await studio.close()
   await assert.rejects(fetch(preview!))
   assert.deepEqual([w.blueprint.seen.stopped, w.blueprint.seen.serving.length], [w.blueprint.seen.serving.length, w.blueprint.seen.serving.length])
+})
+
+test('a part that only a person can judge gets no tests, is built and checked, and is never called tested', async (t) => {
+  const byHand = brief([requirement(1), requirement(2, [{ id: 'R2.1', text: 'It feels calm', test: 'by-hand' }])])
+  const w = world(t, { parts: 2, scripts: { brief: [({ write }) => write('brief.yaml', toYaml(byHand))] } })
+  const studio = await opened(w)
+  const id = await studio.create('habits')
+  const state = await agreeUntil(studio, id, isDone)
+  assert.deepEqual([w.agent.count('tests'), w.agent.count('build')], [1, 2])
+  const { criteria, words } = state.tasks[1]!.evidence!
+  assert.deepEqual([criteria.map(({ outcome }) => outcome), words], [['not-tested'], { 'R2.1': 'It feels calm' }])
+  assert.match(state.conversation.at(-1)!.text, /look at it yourself:\n- It feels calm/)
 })

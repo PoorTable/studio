@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
-import { toYaml, type AppState } from '@studio/project'
+import { parseAs, proofOf, TaskEvidence, toYaml, type AppState } from '@studio/project'
 import { agreeUntil, filesIn, gitIn, isDone, isWaitingFor, opened, until, world, type Script, type World } from './fixture.ts'
 import { architecture, brief, look, requirement, task } from './samples.ts'
 
@@ -115,6 +115,31 @@ describe('a change to a finished app', { concurrency: 3 }, () => {
     assert.deepEqual(filesIn(join(projectOf(w), 'tests/acceptance')), ['R2.spec.ts', 'R3.spec.ts'])
     assert.match(promptsOf(w, 'plan')[1]!, /What is taken out[^]*R1 Part 1/)
   })
+
+  for (const [name, requirements] of Object.entries({
+    'that rewrites a criterion': [requirement(1, [{ id: 'R1.1', text: 'Part 1 works offline', test: 'browser' }])],
+    'that takes a requirement out and gives its number to another': [{ ...requirement(1, [{ id: 'R1.1', text: 'People can share part 9', test: 'browser' }]), title: 'Part 9', text: 'I want part 9' }],
+  })) {
+    test(`${name} plans, tests and builds it again, whatever was proven before`, async (t) => {
+      const words = requirements[0]!.criteria[0]!.text
+      const w = world(t, { scripts: {
+        brief: [null, ({ write }) => write('brief.yaml', toYaml(brief(requirements, { name: 'Twosome' })))],
+        plan: [null, ({ write }) => { write('plan.yaml', toYaml({ tasks: [task(2, { module: 'part-1', criteria: ['R1.1'], details: 'Make part 1 again.' })] })); write('architecture.yaml', toYaml(architecture(['part-1']))) }],
+        tests: [null, ({ write }) => write('tests/acceptance/R1.spec.ts', "test('R1.1: new words', async () => {})\n")],
+        build: [null, () => {}, ({ write }) => write('src/features/part-1/index.ts', '// works R1.1;\n// again\n')],
+      } })
+      const { studio, id, seen, finish } = await changed(w, 'Change part 1')
+      await agreeUntil(studio, id, () => w.agent.count('build') === 2)
+      assert.equal(proofOf({ id: 'R1.1', text: words, test: 'browser' }, studio.app(id)!.tasks.flatMap(({ evidence }) => evidence ?? [])).outcome, 'not-tested')
+      const { state, kinds } = await finish()
+      assert.deepEqual(kinds, ['questions', 'brief', 'plan', 'tests', 'build', 'build'], 'what was there before is not enough')
+      assert.ok(seen.slice(0, seen.findIndex(({ tasks }) => tasks[1]?.status === 'done')).every(({ step }) => step !== 'done'))
+      assert.deepEqual(state.tasks.map(({ evidence }) => evidence!.words), [{ 'R1.1': 'Part 1 works' }, { 'R1.1': words }])
+      const saved = parseAs(TaskEvidence, readFileSync(join(projectOf(w), 'studio/evidence/T2/result.json'), 'utf8'))
+      assert.equal(proofOf({ id: 'R1.1', text: words, test: 'browser' }, [saved]).outcome, 'passed')
+      assert.match(promptsOf(w, 'tests')[1]!, new RegExp(words))
+    })
+  }
 
   test('needs a criterion that shows it, or there would be nothing to check', async (t) => {
     const w = world(t, { scripts: { brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([requirement(1)], { name: 'Twosome' })))] } })

@@ -1,4 +1,4 @@
-import type { Architecture, Brief, CheckResult, Direction, Look, Plan, Requirement, Settings, Task } from '@studio/project'
+import { CHECKS, type Architecture, type Brief, type CheckResult, type Direction, type Look, type Plan, type Requirement, type Settings, type Task } from '@studio/project'
 
 export const requirement = (number: number, criteria: Requirement['criteria'] = [{ id: `R${number}.1`, text: `Part ${number} works`, test: 'browser' }]): Requirement =>
   ({ id: `R${number}`, title: `Part ${number}`, text: `I want part ${number}`, criteria })
@@ -7,6 +7,9 @@ export const brief = (requirements: Requirement[] = [requirement(1), requirement
   name: null, idea: 'a habit tracker', summary: 'Track habits.', audience: 'Two people',
   pages: [{ path: '/', name: 'Home', purpose: 'See the week' }], data: [], requirements, assumptions: [], outOfScope: [], ...changes,
 })
+
+/** The words of these criteria, as `requirement` writes them. */
+export const wordsOf = (ids: string[]): Record<string, string> => Object.fromEntries(ids.map((id) => [id, `Part ${id.slice(1).split('.')[0]} works`]))
 
 export const task = (number: number, changes: Partial<Task> = {}): Task => ({
   id: `T${number}`, title: `Build part ${number}`, module: `part-${number}`, criteria: [`R${number}.1`], details: `Make part ${number}.`,
@@ -32,9 +35,7 @@ export const look = (...names: string[]): Look => ({
   screen: [{ part: 'header', links: ['Home'] }, { part: 'footer', text: 'Made at home' }],
 })
 
-export const CHECK_NAMES = ['scope', 'code', 'acceptance'] as const
-
-export const passed = (names: readonly CheckResult['check'][] = CHECK_NAMES): CheckResult[] =>
+export const passed = (names: readonly CheckResult['check'][] = CHECKS): CheckResult[] =>
   names.map((check) => ({ check, outcome: 'passed', failures: [], ms: 1 }))
 
 export const settings = (changes: Partial<Settings> = {}): Settings => {

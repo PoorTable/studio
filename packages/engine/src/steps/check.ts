@@ -10,7 +10,7 @@ import type { Try } from '../policy.ts'
 import { missingProof, provenCriteria, type Results } from '../proof.ts'
 import { taskOf, unitOf, type TaskRecord } from '../record.ts'
 import type { Files } from '../repository.ts'
-import { requirementOf } from '../rules.ts'
+import { requirementOf, wordsOf } from '../rules.ts'
 import { LOCK_FILE } from '../workshop.ts'
 
 const LARGEST_PICTURE = 5 * 1024 * 1024
@@ -34,7 +34,7 @@ export async function confirmTests(app: App, id: string): Promise<void> {
 
 /** Runs every check on finished work. Only what passes them all becomes part of the project. */
 export async function checkWork(app: App, id: string): Promise<void> {
-  const { options: { blueprint }, repository } = app
+  const { repository } = app
   const own = taskOf(app.record, id)
   const { task } = own
   const problem = await packagesProblem(app, own.work!)
@@ -43,7 +43,7 @@ export async function checkWork(app: App, id: string): Promise<void> {
     const startedAt = performance.now()
     const results = await runChecks(app, request)
     const ms = Math.round(performance.now() - startedAt)
-    const problems = missingProof(task, request.brief, blueprint.checks.names, results)
+    const problems = missingProof(task, request.brief, results)
     const last = lastTry(app, 'build', id)!
     countHints(app, last.hints, problems.length === 0)
     if (problems.length > 0) return app.append({ is: 'work-refused', task: id, checks: results.checks, problems: inShort(problems, ''), ms })
@@ -53,6 +53,7 @@ export async function checkWork(app: App, id: string): Promise<void> {
       task: id, title: task.title, module: task.module, criteria, checks: results.checks,
       builtBy: { model: last.model.model, agentModel: last.model.localModel, attempts: own.builds },
       costUsd: own.costUsd, hints: last.hints.map(({ title }) => title), finishedAt: app.now().toISOString(),
+      words: own.tests?.words ?? wordsOf(request.brief, task.criteria),
     }
     files.set(`studio/evidence/${id}/result.json`, Buffer.from(`${JSON.stringify(evidence, null, 2)}\n`))
     const work = await repository.write({ parent: commit, files, message: 'Evidence', name: `${id}/evidence` })
@@ -63,12 +64,12 @@ export async function checkWork(app: App, id: string): Promise<void> {
 
 /** Runs the checks on the user's own changes, with the part that was finished last. */
 export async function checkChanges(app: App): Promise<void> {
-  const { record, options: { blueprint } } = app
+  const { record } = app
   const last = record.tasks.findLast(({ evidence }) => evidence !== null)!
   const startedAt = performance.now()
   await inCheckCopy(app, last, { base: record.commit!, commit: record.commit! }, 'work', async (request) => {
     const results = await runChecks(app, request)
-    const problems = missingProof(last.task, request.brief, blueprint.checks.names, results)
+    const problems = missingProof(last.task, request.brief, results)
     const ms = Math.round(performance.now() - startedAt)
     app.append({ is: 'adopted-checked', problems: inShort(problems, ''), ms })
     if (problems.length > 0) {

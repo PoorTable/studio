@@ -113,9 +113,10 @@ function intro(label: string): string {
 async function partsFor({ record, options, repository }: App, { task, notes }: TaskRecord, tests: string, last: Try | undefined, goesOn: boolean): Promise<Part[]> {
   const { blueprint } = options
   const module = record.architecture!.modules.find(({ name }) => name === task.module)!
+  const written = await repository.tree(tests)
   const read = async (path: string) => (await repository.read(tests, path))?.toString('utf8') ?? ''
   const uses = await Promise.all(module.uses.map(async (name) => ({ path: publicFile(name), text: await read(publicFile(name)) })))
-  const own = testFiles(options, task.criteria)
+  const own = testFiles(options, task.criteria).filter((path) => written.has(path))
   const mayChange = [
     `- everything in src/features/${module.name}/ (${module.purpose}). Others use it only through ${publicFile(module.name)}.`,
     ...task.files.map((file) => `- ${file}`),
@@ -132,7 +133,7 @@ async function partsFor({ record, options, repository }: App, { task, notes }: T
     { title: 'Files you may change', text: mayChange.join('\n'), must: true },
     {
       title: 'Tests that have to pass', must: true,
-      text: `${own.map((path) => `- ${path}`).join('\n')}\nDon't change them. If you're sure that one contradicts what has to work, say why in ${DISPUTE}.`,
+      text: own.length === 0 ? '' : `${own.map((path) => `- ${path}`).join('\n')}\nDon't change them. If you're sure that one contradicts what has to work, say why in ${DISPUTE}.`,
     },
     { title: 'What the checks reject', text: blueprint.checks.names.map((name) => `- ${name}: ${WHAT_CHECKS_REJECT[name]}`).join('\n'), must: true },
     { title: 'Rules of the project', text: blueprint.rules },

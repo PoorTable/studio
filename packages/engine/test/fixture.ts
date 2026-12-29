@@ -1,5 +1,5 @@
 import type { JobResult } from '@studio/agents'
-import { toYaml, type AppState, type Blueprint, type CheckRequest, type CheckResult, type Hint, type Knowledge, type Lesson, type ModelChoice, type Settings } from '@studio/project'
+import { CHECKS, toYaml, type AppState, type Blueprint, type CheckRequest, type CheckResult, type Hint, type Knowledge, type Lesson, type ModelChoice, type Settings } from '@studio/project'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { tempFolder } from '../../boundary/test/helpers.ts'
 import { openStudio, type AgentJob, type Engine, type Options } from '../src/index.ts'
-import { architecture, brief, CHECK_NAMES, look, requirement, settings } from './samples.ts'
+import { architecture, brief, look, requirement, settings } from './samples.ts'
 
 type Kind = 'questions' | 'brief' | 'look' | 'plan' | 'tests' | 'build' | 'lesson' | 'dispute'
 
@@ -69,7 +69,7 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
       }
     },
     checks: {
-      names: CHECK_NAMES,
+      names: CHECKS,
       testFile: (id) => `tests/acceptance/${id}.spec.ts`,
       async confirmFailing(request) {
         seen.requests.push(request)
@@ -88,8 +88,10 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
         const allowed = [`src/features/${request.task.module}/`, ...request.task.files, ...request.task.criteria.map((id) => `tests/acceptance/${id.split('.')[0]}.spec.ts`), ...(request.task.packages.length ? ['package'] : [])]
         check('scope', changed.filter((path) => !allowed.some((each) => path.startsWith(each))).map((path) => `${path} belongs to nobody`))
         check('code', feature(request).split('\n').flatMap((line, index) => (line.includes('BROKEN') ? [`src/features/${request.task.module}/index.ts:${index + 1} ${line}`] : [])))
+        for (const name of ['modules', 'design', 'unit'] as const) check(name, [])
         const works = (id: string) => feature(request).includes(`works ${id};`)
         check('acceptance', request.task.criteria.filter((id) => !works(id)).map((id) => `${id}: nothing there`))
+        for (const name of ['accessibility', 'appearance'] as const) check(name, [])
         const criteria = request.task.criteria.map((id) => {
           put(request.evidence, `${id}-390.png`, 'picture')
           put(request.evidence, `${id}.webm`, 'film')

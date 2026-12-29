@@ -46,7 +46,8 @@ export type Happening =
   | { is: 'look-applied'; brief: Brief; commit: string }
   | { is: 'planned'; architecture: Architecture; plan: Plan; added: string[]; commit: string }
   // One task. Drafts are outside the project's branch until every check has passed.
-  | { is: 'tests-drafted'; task: string; base: string; commit: string }
+  /** `words` are the texts of the criteria that the tests were written for, by id. */
+  | { is: 'tests-drafted'; task: string; base: string; commit: string; words: Record<string, string> }
   | { is: 'tests-confirmed'; task: string; ms: number }
   | { is: 'tests-refused'; task: string; problems: string[]; ms: number }
   | { is: 'work-drafted'; task: string; base: string; commit: string; dispute: string | null }

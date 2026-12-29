@@ -3,6 +3,7 @@ import type { Event } from './events.ts'
 import { isDone, isLookOpen, MOST_QUESTIONS, nextStep, type IsCloud, type Step } from './next.ts'
 import { nameOf } from './policy.ts'
 import { recordOf, taskOf, type AppRecord, type TaskRecord } from './record.ts'
+import { needsTests } from './rules.ts'
 
 /** What isn't in the journal, because it ends when Studio does. */
 export interface Now {
@@ -83,7 +84,7 @@ export function waitingFor(record: AppRecord, now: Pick<Now, 'broken'>): Waiting
   return stuck ? { for: 'help', task: stuck.task.id, question: stuck.stuck!.question, choices: stuck.stuck!.choices } : null
 }
 
-function taskState(record: TaskRecord, { current, job }: AppRecord, now: Now): TaskState {
+function taskState(record: TaskRecord, { brief, current, job }: AppRecord, now: Now): TaskState {
   const { task, evidence, stuck, work, tests, testsConfirmed, model, attempt } = record
   const isChecking = now.step?.do === 'check-work' && now.step.task === task.id
   const isCurrent = current === task.id
@@ -93,7 +94,7 @@ function taskState(record: TaskRecord, { current, job }: AppRecord, now: Now): T
     if (work) return 'checking'
     if (job?.task === task.id) return job.job === 'build' ? 'building' : 'testing'
     if (!isCurrent) return 'waiting'
-    return tests && testsConfirmed ? 'building' : 'testing'
+    return (tests && testsConfirmed) || !needsTests(brief!, task) ? 'building' : 'testing'
   }
   return { id: task.id, title: task.title, status: status(), attempt, model: model && nameOf(model), checks: isChecking ? now.checks : record.checks, evidence }
 }

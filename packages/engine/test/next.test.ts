@@ -5,7 +5,7 @@ import type { Happening } from '../src/events.ts'
 import { nextStep, type Step } from '../src/next.ts'
 import { recordOf } from '../src/record.ts'
 import { stateOf, type Now } from '../src/view.ts'
-import { brief, CHECK_NAMES, passed, plan, requirement, settings, task } from './samples.ts'
+import { brief, passed, plan, requirement, settings, task, wordsOf } from './samples.ts'
 import { at, evidence, home, isCloud, red, started, story, tried, until } from './story.ts'
 
 const next = (happenings: Happening[]): Step | null => nextStep(recordOf(happenings.map(at)), isCloud)
@@ -74,7 +74,7 @@ test('nothing runs while the user has paused, or while something holds the app',
 
 test('a refused build is tried again, by the next model after that, and then the user is asked', () => {
   const both = { ...settings(), models: { ...settings().models, building: [red, home] }, limits: { costUsd: null, minutes: null, attempts: 2 } }
-  const start: Happening[] = [...until('started', 'T1'), { is: 'settings', settings: both }, { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1' }, { is: 'tests-confirmed', task: 'T1', ms: 1 }]
+  const start: Happening[] = [...until('started', 'T1'), { is: 'settings', settings: both }, { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1', words: wordsOf(['R1.1']) }, { is: 'tests-confirmed', task: 'T1', ms: 1 }]
   const once = [...start, ...refusal('T1', 'w1')]
   assert.deepEqual(next(once), job('build', 'T1', 2))
   assert.deepEqual(next([...once, ...refusal('T1', 'w2')]), job('build', 'T1', 1, home))
@@ -100,7 +100,7 @@ test('a part that needs a stuck one waits, and the app is never done with it', (
 })
 
 test('a dispute is compared once by a fresh job, then the user decides', () => {
-  const start = [...until('started', 'T1'), { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1' }, { is: 'tests-confirmed', task: 'T1', ms: 1 }] satisfies Happening[]
+  const start = [...until('started', 'T1'), { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1', words: wordsOf(['R1.1']) }, { is: 'tests-confirmed', task: 'T1', ms: 1 }] satisfies Happening[]
   const disputed = [...start, ...refusal('T1', 'w1', 'The test wants red.')]
   assert.deepEqual(next(disputed), job('dispute', 'T1'))
   const verdict = (say: 'test-is-right' | 'test-is-wrong' | 'unclear'): Happening => ({ is: 'verdict', task: 'T1', verdict: { verdict: say, reason: 'The brief says so.' } })
@@ -124,7 +124,7 @@ test('writing jobs get three tries, then the app waits, and continuing starts af
 
 test('limits hold before the next job, never before the checks of finished work, and allow the same again', () => {
   const limited: Happening = { is: 'settings', settings: settings({ limits: { costUsd: 2, minutes: null, attempts: 3 } }) }
-  const working = [...until('started', 'T1'), limited, started('tests', 'T1'), tried('tests', 'T1', { costUsd: 2.5 }), { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1' }] satisfies Happening[]
+  const working = [...until('started', 'T1'), limited, started('tests', 'T1'), tried('tests', 'T1', { costUsd: 2.5 }), { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1', words: wordsOf(['R1.1']) }] satisfies Happening[]
   assert.deepEqual(next(working), { do: 'confirm-tests', task: 'T1' })
   const confirmed: Happening[] = [...working, { is: 'tests-confirmed', task: 'T1', ms: 1 }]
   const hold = held(next(confirmed))
@@ -189,7 +189,7 @@ test("a lesson never keeps finished work waiting", () => {
 
 test('the state shows what runs, survives JSON and never holds a function', () => {
   const during = [...until('task-done', 'T1')]
-  const checking = state(during, { step: { do: 'check-work', task: 'T1' }, checks: passed([CHECK_NAMES[0]]), since: 0 })
+  const checking = state(during, { step: { do: 'check-work', task: 'T1' }, checks: passed(['scope']), since: 0 })
   assert.deepEqual([checking.doing, checking.tasks[0]!.status, checking.tasks[0]!.checks.length, checking.running], ['Checking “Build part 1”', 'checking', 1, true])
   assert.deepEqual(JSON.parse(JSON.stringify(checking)), checking)
   assert.equal(state(until('answered')).waiting?.for, 'answer')

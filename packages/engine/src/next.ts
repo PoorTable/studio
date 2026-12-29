@@ -3,6 +3,7 @@ import type { AskedAbout, Happening } from './events.ts'
 import { decide, type Decision } from './policy.ts'
 import { unproven } from './proof.ts'
 import { NEW_TESTS, taskOf, TEST_IS_RIGHT, TEST_IS_WRONG, TRY_AGAIN, unitOf, type AppRecord, type TaskRecord } from './record.ts'
+import { needsTests } from './rules.ts'
 
 export const MOST_QUESTIONS = 12
 /** How often one model may correct a file that Studio can't use. */
@@ -45,7 +46,7 @@ export function nextStep(record: AppRecord, isCloud: IsCloud): Step | null {
 
   if (record.lesson) return job('lesson', taskOf(record, record.lesson.task))
   const task = nextTask(record)
-  if (task) return taskStep(task, job)
+  if (task) return taskStep(task, job, needsTests(record.brief!, task.task))
   if (record.tasks.some(({ evidence }) => evidence === null)) return null // Stuck, and the user knows.
   const open = unproven(record.brief!, record.tasks)
   if (open.length > 0) return note({ is: 'held', for: 'problem', unit: null, detail: `Every part is built, but nothing shows that ${open.join(', ')} works, so Studio doesn't call this finished.` })
@@ -72,9 +73,10 @@ function nextTask({ tasks, current }: AppRecord): TaskRecord | undefined {
   return ready.find(({ task }) => task.id === current) ?? ready[0]
 }
 
-function taskStep(record: TaskRecord, job: (kind: JobKind, task: TaskRecord) => Step): Step {
+function taskStep(record: TaskRecord, job: (kind: JobKind, task: TaskRecord) => Step, isTested: boolean): Step {
   const { task, tests, testsConfirmed, work, dispute, compared } = record
   if (work) return { do: 'check-work', task: task.id }
+  if (!isTested) return job('build', record)
   if (dispute !== null) return compared ? askAboutDispute(record, dispute) : job('dispute', record)
   if (!tests) return job('tests', record)
   if (!testsConfirmed) return { do: 'confirm-tests', task: task.id }
@@ -98,7 +100,7 @@ function jobStep(record: AppRecord, isCloud: IsCloud, job: JobKind, task: TaskRe
   if (decision.do === 'try') return { do: 'job', job, task: id, model: decision.model, attempt: decision.attempt }
   if (job === 'lesson') return note(noLesson(decision.do === 'pause' ? decision.detail : decision.problems.join(' ')))
   if (decision.do === 'pause') return note({ is: 'held', for: decision.for, detail: decision.detail, unit: null })
-  if (task && job !== 'questions') return ask(task, job === 'build' || job === 'tests' ? job : 'dispute', decision)
+  if (task) return ask(task, job === 'build' || job === 'tests' ? job : 'dispute', decision, needsTests(record.brief!, task.task))
   return note({ is: 'held', for: 'problem', unit, detail: `${whoTried(decision)} couldn't write ${THE_RESULT[job]} that Studio can use. ${first(decision.problems)}\nContinue to try again, or choose another model first.` })
 }
 
@@ -119,10 +121,10 @@ function limitReached({ settings: { limits }, costUsd, ms, since }: AppRecord): 
   return null
 }
 
-function ask({ task }: TaskRecord, about: AskedAbout, decision: Extract<Decision, { do: 'give-up' }>): Step {
+function ask({ task }: TaskRecord, about: AskedAbout, decision: Extract<Decision, { do: 'give-up' }>, isTested: boolean): Step {
   const what = { tests: 'No usable tests could be written for', build: "Studio can't finish", dispute: "Studio can't tell whether a test is right in" }[about]
   const question = `${what} “${task.title}”. ${whoTried(decision)} tried. This stands in the way:\n${first(decision.problems)}\nHow should it go on? You can also say in your own words what to do differently.`
-  const choices = { tests: [TRY_AGAIN], build: [TRY_AGAIN, NEW_TESTS], dispute: [TEST_IS_RIGHT, TEST_IS_WRONG] }[about]
+  const choices = { tests: [TRY_AGAIN], build: isTested ? [TRY_AGAIN, NEW_TESTS] : [TRY_AGAIN], dispute: [TEST_IS_RIGHT, TEST_IS_WRONG] }[about]
   return note({ is: 'stuck', task: task.id, about, question, choices })
 }
 

@@ -1,5 +1,5 @@
 // What the formats can't say about a brief and a plan. The messages go to whoever wrote them.
-import type { Architecture, Brief, Plan, Requirement } from '@studio/project'
+import type { Architecture, Brief, Plan, Requirement, Task } from '@studio/project'
 
 const MOST_CRITERIA = 5
 const MOST_FILES = 6
@@ -70,6 +70,16 @@ export function planProblems({ tasks }: Plan, { modules }: Architecture, context
 }
 
 const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@\d[\w.+-]*)?$/
+
+/** The texts of these criteria, by id. */
+export function wordsOf(brief: Brief, criteria: string[]): Record<string, string> {
+  return Object.fromEntries(brief.requirements.flatMap((each) => each.criteria).filter(({ id }) => criteria.includes(id)).map(({ id, text }) => [id, text]))
+}
+
+/** Whether a browser can test anything about a task. The rest is for a person to judge. */
+export function needsTests(brief: Brief, { criteria }: Task): boolean {
+  return brief.requirements.flatMap((each) => each.criteria).some(({ id, test }) => test === 'browser' && criteria.includes(id))
+}
 
 /** `R2` for `R2.1`. */
 export function requirementOf(criterion: string): string {
