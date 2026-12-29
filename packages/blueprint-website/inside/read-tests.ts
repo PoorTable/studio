@@ -3,7 +3,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ts from 'typescript'
-import { memberProblem, OBJECT_MEMBERS, OWN_GLOBALS } from './test-words.ts'
+import { follow } from './follow.ts'
+import { OWN_GLOBALS } from './test-words.ts'
 
 export interface ReadTest {
   file: string
@@ -13,6 +14,8 @@ export interface ReadTest {
   criterion: string
   /** How often it waits for something, which tells how much there is to see. */
   steps: number
+  /** The lines of the expectations in it, or in what it calls, that are about something that is there. */
+  positives: number[]
 }
 
 interface Problem { file: string; line: number; text: string }
@@ -22,6 +25,7 @@ const FOLDER = 'tests/acceptance'
 const FROM_SUPPORT = ['expect', 'followMenu', 'test']
 const FIXTURES = ['page', 'context', 'browser']
 const CALLS = ['describe', 'beforeEach', 'step']
+const ONLY_MISSING = "expects only that something is missing or what the address is, and a broken page passes that too. Add what a visitor sees once the criterion is true, such as await expect(page.getByText('…')).toBeVisible()."
 const LATER = 'Use await, and let the test fail.'
 
 /** The tests in `now`, and why some can't count. `before` has the files as they were, and `own` the criteria that this task may write tests for. */
@@ -39,6 +43,8 @@ export function readTests(now: string, before: string, own: string[]): { tests: 
     const read = readFile(text, requirement)
     const old = join(before, name)
     if (read.problems.length === 0 && existsSync(old)) read.problems.push(...changedTests(readFileSync(old, 'utf8'), text, own))
+    // Whoever works on another task can't change these tests, so only the task that writes one hears about it.
+    if (read.problems.length === 0) read.problems.push(...read.tests.filter(({ criterion, positives }) => own.includes(criterion) && positives.length === 0).map(({ line, title }) => ({ line, text: `"${title}" ${ONLY_MISSING}` })))
     tests.push(...read.tests.map((each) => ({ file, ...each })))
     problems.push(...read.problems.map((each) => ({ file, ...each })))
   }
@@ -54,10 +60,10 @@ function readFile(text: string, requirement: string): { tests: Omit<ReadTest, 'f
     const line = broken.file ? broken.file.getLineAndCharacterOfPosition(broken.start ?? 0).line + 1 : 1
     return { tests: [], problems: [{ line, text: `This isn't valid TypeScript: ${ts.flattenDiagnosticMessageText(broken.messageText, ' ')}` }] }
   }
-  const source = parse(text)
-  const problems: Omit<Problem, 'file'>[] = []
+  const { source, problems: strays, positives } = follow(text)
+  const problems: (Omit<Problem, 'file'> & { at: number })[] = []
   const add = (node: ts.Node, problem: string | undefined) => {
-    if (problem) problems.push({ line: lineOf(node), text: problem })
+    if (problem) problems.push({ line: lineOf(node), text: problem, at: node.getStart() })
   }
   const listed = listTests(source.statements, [], requirement, add)
   const seen = new Set<string>()
@@ -66,11 +72,14 @@ function readFile(text: string, requirement: string): { tests: Omit<ReadTest, 'f
     seen.add(title)
   }
   const comment = text.split('\n').findIndex((line) => /@ts-(?:nocheck|ignore|expect-error)/.test(line))
-  if (comment !== -1) problems.push({ line: comment + 1, text: "Comments such as @ts-ignore hide mistakes. Remove it and fix what it hides." })
+  if (comment !== -1) problems.push({ line: comment + 1, at: 0, text: "Comments such as @ts-ignore hide mistakes. Remove it and fix what it hides." })
   checkWords(source, new Set(listed.map(({ call }) => call)), requirement, add)
+  strays.forEach(({ node, text: problem }) => add(node, problem))
+  // One mistake can break several rules, and the first one says it best.
+  const first = [...Map.groupBy(problems.toSorted((a, b) => a.line - b.line || a.at - b.at), ({ line }) => line).values()].map(([each]) => each!)
   return {
-    tests: listed.filter(({ criterion }) => criterion !== '').map(({ call, title, criterion }) => ({ line: lineOf(call), title, criterion, steps: count(call, ts.isAwaitExpression) })),
-    problems,
+    tests: listed.filter(({ criterion }) => criterion !== '').map(({ call, title, criterion }) => ({ line: lineOf(call), title, criterion, steps: count(call, ts.isAwaitExpression), positives: positives(call) })),
+    problems: first.map(({ line, text: problem }) => ({ line, text: problem })),
   }
 }
 
@@ -125,13 +134,6 @@ function checkWords(source: ts.SourceFile, inPlainSight: Set<ts.CallExpression>,
     if (ts.isExportDeclaration(node) || ts.isExportAssignment(node) || node.kind === ts.SyntaxKind.ExportKeyword) return add(node, 'A file of tests exports nothing. Remove export.')
     if (ts.isTryStatement(node)) add(node, `A test with try goes on after a failure and shows nothing. ${LATER}`)
     if (node.kind === ts.SyntaxKind.ImportKeyword || ts.isMetaProperty(node)) add(node, 'Tests import only from \'../support\', at the top of the file.')
-    if (ts.isElementAccessExpression(node)) add(node, ts.isNumericLiteral(node.argumentExpression) ? undefined : ts.isStringLiteralLike(node.argumentExpression) ? memberProblem(node.argumentExpression.text) : 'Between […] only a number may stand. For a list, use for … of or .at(…).')
-    if (ts.isComputedPropertyName(node)) add(node, 'Write names out instead of putting them together in […].')
-    if (ts.isPropertyAccessExpression(node)) add(node.name, memberProblem(node.name.text) ?? staticProblem(node))
-    if (ts.isBindingElement(node)) {
-      const property = node.propertyName ?? node.name
-      if (ts.isIdentifier(property) || ts.isStringLiteral(property)) add(property, ts.isObjectBindingPattern(node.parent) ? memberProblem(property.text) : undefined)
-    }
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText()
       if (name === 'test' && !inPlainSight.has(node)) add(node, 'Every test stands at the top of the file or of a group, not in a condition, a loop or a function.')
@@ -151,12 +153,6 @@ function importProblem({ moduleSpecifier, importClause }: ts.ImportDeclaration):
   if (from === '@playwright/test' && onlyTypes) return undefined
   if (from === '../support' && names?.every((each) => !each.propertyName && FROM_SUPPORT.includes(each.name.text))) return undefined
   return `Tests import only from '../support': import { ${FROM_SUPPORT.join(', ')} } from '../support'. Types may come from '@playwright/test'.`
-}
-
-/** `Object` and `Promise` can do more than a test needs. */
-function staticProblem(node: ts.PropertyAccessExpression): string | undefined {
-  const allowed = OBJECT_MEMBERS[node.expression.getText()]
-  return allowed && !allowed.includes(node.name.text) ? `Of ${node.expression.getText()}, tests use only ${allowed.join(', ')}.` : undefined
 }
 
 function parameterProblem({ parameters }: ts.ArrowFunction | ts.FunctionExpression): string | undefined {
