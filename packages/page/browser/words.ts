@@ -1,0 +1,75 @@
+// The names and phrases the page uses, in one place.
+import type { Card, CheckName, Direction, ModelInfo, Settings, Stage } from './types.ts'
+
+export const STAGES: Record<Stage, string> = {
+  questions: 'Questions', design: 'Brief and look', planning: 'Planning', tests: 'Writing tests', building: 'Building',
+}
+
+export const CHECKS: Record<CheckName, string> = {
+  scope: 'Right files only', code: 'Clean code', modules: 'Kept modular', design: 'Matches the look',
+  unit: 'Small tests', acceptance: 'Does what you asked', accessibility: 'Accessible', appearance: 'Nothing else moved',
+}
+
+export const TOPICS = {
+  'audience': 'who it\'s for', 'tasks': 'what people do there', 'pages': 'its pages', 'content': 'what it shows and saves',
+  'must-haves': 'what it can\'t do without', 'out-of-scope': 'what to leave out', 'brand': 'its name and looks',
+}
+
+export const CORNERS: Record<Direction['corners'], { small: string; large: string }> = {
+  sharp: { small: '0px', large: '0px' }, soft: { small: '6px', large: '7px' }, round: { small: '9px', large: '12px' },
+}
+
+/** "a", "a and b", "a, b and c" */
+export function list(words: string[]): string {
+  return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
+}
+
+export function count(number: number, one: string, many = `${one}s`): string {
+  return `${number} ${number === 1 ? one : many}`
+}
+
+export function dollars(amount: number): string {
+  return `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
+}
+
+export function duration(minutes: number): string {
+  const all = Math.round(minutes)
+  const hours = Math.floor(all / 60)
+  return hours === 0 ? count(all, 'minute') : [count(hours, 'hour'), all % 60 > 0 && count(all % 60, 'minute')].filter(Boolean).join(' ')
+}
+
+export function modelName(id: string | null, models: ModelInfo[] | null): string {
+  return models?.find((model) => model.id === id)?.label ?? id ?? 'an unknown model'
+}
+
+/** The companies that these settings let Studio send an app to. */
+export function companies(settings: Settings, models: ModelInfo[] | null): string[] {
+  if (settings.localOnly) return []
+  const used = new Set(Object.values(settings.models).flat().map(({ model }) => model))
+  return [...new Set((models ?? []).filter(({ id }) => used.has(id)).flatMap(({ company }) => company ?? []))]
+}
+
+/** Where an app stands, for Home. */
+export function standing({ step, running, waitingFor, parts, proven }: Card): string {
+  const progress = parts ? `, ${parts.done} of ${parts.all} parts done` : ''
+  const paused = !running && waitingFor === null
+  switch (step) {
+    case 'questions': return paused ? 'Paused at the questions' : 'Getting to know your idea'
+    case 'brief': return waitingFor === 'brief' ? 'Brief ready to approve' : 'Writing the brief'
+    case 'look': return waitingFor === 'look' ? 'Look ready to approve' : 'Making the looks'
+    case 'building': return paused ? `Paused${progress}` : parts ? `Building${progress}` : 'Planning the parts'
+    case 'done': return proven && proven.done === proven.all ? 'Finished, every test passed'
+      : `Finished${proven ? `, ${proven.done} of ${proven.all} requirements shown to work` : ''}`
+  }
+}
+
+/** What an app needs from the user, if it's more than an approval that `standing` names already. */
+export function need({ waitingFor }: Card): string | null {
+  switch (waitingFor) {
+    case 'answer': case 'help': return '1 question for you'
+    case 'sign-in': return 'Needs you to sign in'
+    case 'limit': return 'Reached a limit you set'
+    case 'problem': return 'Stopped, needs you'
+    default: return null
+  }
+}

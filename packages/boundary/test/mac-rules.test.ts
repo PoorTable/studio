@@ -28,14 +28,15 @@ test('the browser gets one name and nothing else', () => {
   assert.equal(allowBrowser('; Network\n'), '; Network\n(allow mach-register mach-lookup (global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer."))\n')
 })
 
-const [shell] = globSync(join(homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell'))
+const cache = process.platform === 'darwin' ? 'Library/Caches' : '.cache'
+const [shell] = globSync(join(homedir(), cache, 'ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell'))
 
 for (const browser of [true, false]) {
-  test(`Playwright's browser ${browser ? 'runs' : "doesn't run"} in a job that ${browser ? 'asked' : "didn't ask"} for one`, { skip: onlyMac || (!shell && "Playwright's browser isn't installed") }, async (t) => {
+  test(`Playwright's browser ${browser ? 'runs' : "doesn't run"} in a job that ${browser ? 'asked' : "didn't ask"} for one`, { skip: (!browser && onlyMac) || (!shell && "Playwright's browser isn't installed") }, async (t) => {
     const { tempDir, policy, run } = pretendHome(t)
     policy.browser = browser
     const { stdout, stderr } = await run([shell!, '--headless', '--no-sandbox', `--user-data-dir=${tempDir}/profile`, '--dump-dom', 'data:text/html,hello'])
-    if (browser) assert.match(stdout, /hello/, stderr)
+    if (browser) assert.match(stdout, /hello<\/body>/, stderr)
     else assert.match(stderr, /MachPortRendezvousServer.*Permission denied/)
   })
 }

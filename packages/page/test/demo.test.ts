@@ -1,0 +1,76 @@
+import { Brief, Look, Question, TaskEvidence, type Action, type AppState, type Studio } from '@studio/project'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { everyState, usualApps } from '../demo/apps.ts'
+import { SITE_PAGES } from '../demo/site.ts'
+import { demoStudio } from '../demo/studio.ts'
+
+const site = 'http://127.0.0.1:4000'
+
+/** Everything the page would show, in the form that the real Studio promises. */
+function checkForm(app: AppState): void {
+  if (app.brief) Brief.parse(app.brief)
+  if (app.look) Look.parse(app.look.proposal)
+  if (app.waiting?.for === 'answer') Question.parse(app.waiting.question)
+  for (const { evidence } of app.tasks) if (evidence) TaskEvidence.parse(evidence)
+}
+
+/** Resolves as soon as the app is as described. */
+function until(studio: Studio, id: string, fits: (app: AppState) => boolean): Promise<AppState> {
+  return new Promise((resolve) => {
+    const look = () => {
+      const app = studio.app(id)
+      if (!app || !fits(app)) return
+      stop()
+      resolve(app)
+    }
+    const stop = studio.onChange(look)
+    look()
+  })
+}
+
+test('every app in the demo has the form that Studio promises, and its files are there', () => {
+  const apps = [...usualApps(site), ...everyState(site)]
+  assert.equal(new Set(apps.map(({ id }) => id)).size, apps.length)
+  for (const app of apps) {
+    checkForm(app)
+    for (const { id, evidence } of app.tasks) {
+      const files = (evidence?.criteria ?? []).flatMap(({ screenshots, recording }) => [...screenshots.map(({ file }) => file), ...(recording ? [recording] : [])])
+      for (const file of files) assert.ok(existsSync(join(app.folder, 'studio', 'evidence', id, file)), `${app.id}: ${id}/${file} is missing`)
+    }
+    for (const address of [app.preview, ...(app.look?.pages ?? [])]) {
+      if (address?.startsWith(site)) assert.ok(new URL(address).pathname in SITE_PAGES, `${app.id}: ${address} doesn't exist`)
+    }
+  }
+})
+
+test('the demo covers each thing that an app can wait for', () => {
+  const waits = new Set([...usualApps(site), ...everyState(site)].map(({ waiting }) => waiting?.for ?? 'nothing'))
+  assert.deepEqual([...waits].sort(), ['answer', 'brief', 'help', 'limit', 'look', 'nothing', 'problem', 'sign-in'])
+})
+
+test('an idea goes all the way to a finished website', { timeout: 20_000 }, async (t) => {
+  const studio = demoStudio({ apps: [], site, paceMs: 1 })
+  t.after(() => studio.close())
+  const id = await studio.create('A habit tracker for couples')
+  const act = (action: Action) => studio.act(id, action)
+
+  for (;;) {
+    const { waiting } = await until(studio, id, (app) => app.waiting?.for === 'answer' || app.waiting?.for === 'brief')
+    if (waiting?.for === 'brief') break
+    await act({ do: 'answer', answer: null })
+  }
+  await act({ do: 'approve-brief', brief: studio.app(id)!.brief! })
+  await until(studio, id, ({ waiting }) => waiting?.for === 'look')
+  await act({ do: 'comment-look', text: 'Rounder' })
+  await until(studio, id, ({ waiting }) => waiting?.for === 'look')
+  await act({ do: 'approve-look', direction: 1 })
+  await until(studio, id, ({ waiting }) => waiting?.for === 'help')
+  await act({ do: 'help', answer: 'Leave them blank' })
+  const app = await until(studio, id, ({ step }) => step === 'done')
+  checkForm(app)
+  assert.ok(app.tasks.length > 0 && app.tasks.every(({ status }) => status === 'done'))
+  assert.equal(app.look!.approved, 1)
+})

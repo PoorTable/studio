@@ -1,0 +1,102 @@
+import { useState } from 'preact/hooks'
+import type { Act } from './app.ts'
+import { BriefForm } from './brief-form.ts'
+import { html, type Children } from './html.ts'
+import { Said } from './pieces.ts'
+import type { Brief, PageApp } from './types.ts'
+
+/** The user's changes to a brief that isn't approved yet, with the version they started from. */
+const changed = new Map<string, { from: string; brief: Brief }>()
+
+export function BriefTab({ app, act, busy }: { app: PageApp; act: Act; busy: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const [, redraw] = useState(0)
+  const open = app.waiting?.for === 'brief'
+  if (!app.brief) return html`<${NoBrief} app=${app} />`
+
+  const from = JSON.stringify(app.brief)
+  const own = changed.get(app.id)
+  // Studio wrote a new brief in the meantime, so the changes don't fit any more.
+  if (own && (own.from !== from || !open)) changed.delete(app.id)
+  const mine = changed.get(app.id)?.brief
+  const brief = mine ?? app.brief
+  const close = () => {
+    setEditing(false)
+    // The form takes its buttons with it, and the focus shouldn't go too.
+    document.getElementById('work')?.focus({ preventScroll: true })
+  }
+  const keep = (next: Brief | null) => {
+    if (next) changed.set(app.id, { from, brief: next })
+    else changed.delete(app.id)
+    close()
+    redraw((n) => n + 1)
+  }
+
+  if (editing && open) return html`<${BriefForm} brief=${brief} save=${keep} cancel=${close} />`
+  return html`
+    <article class="paper">
+      <${ReadBrief} brief=${brief} />
+      ${open && html`
+        <div class="buttons end">
+          <button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act({ do: 'approve-brief', brief })}>Approve the brief</button>
+          <button type="button" class="outline" onClick=${() => setEditing(true)}>Change it</button>
+          ${mine
+            ? html`<span class="muted">This includes your changes.</span><button type="button" class="plain" onClick=${() => keep(null)}>Undo my changes</button>`
+            : html`<span class="muted">Nothing gets built before you approve this.</span>`}
+        </div>`}
+      ${!open && app.step !== 'questions' && app.step !== 'brief' && html`<p class="muted">You approved this brief. ${app.step === 'done' ? 'To add something, describe it in the conversation.' : ''}</p>`}
+    </article>`
+}
+
+function ReadBrief({ brief }: { brief: Brief }) {
+  const [title, rest] = titleOf(brief.summary)
+  return html`
+    <div class="intro"><${Said} as="h2" class=${`display ${title.length > 110 ? 'long' : ''}`}>${title}<//>${rest && html`<${Said} as="p" class="lead">${rest}<//>`}<p><span class="muted">For </span><${Said}>${brief.audience}<//></p></div>
+    <section class="list">
+      <h3>What it must do</h3>
+      ${brief.requirements.map(({ id, title, text, criteria }) => html`
+        <div key=${id} class="requirement">
+          <div class="heading"><${Said} as="h4">${title}<//><span class="muted">${id}</span></div>
+          ${text !== title && html`<${Said} as="p">${text}<//>`}
+          <ul>${criteria.map((each) => html`<li key=${each.id}><span class="muted">${each.test === 'browser' ? 'Tested: ' : 'You check: '}</span><${Said}>${each.text}<//></li>`)}</ul>
+        </div>`)}
+    </section>
+    <div class="columns">
+      <${Column} title="Name"><${Said}>${brief.name ?? 'None yet. Each look suggests one.'}<//><//>
+      <${Column} title="Pages"><${Lines} items=${brief.pages.map(({ name, purpose }) => `${name}: ${purpose}`)} /><//>
+      <${Column} title="What it saves"><${Lines} items=${brief.data.map(({ name, fields }) => `${name}: ${fields.join(', ')}`)} none="Nothing" /><//>
+      <${Column} title="Studio assumed"><${Lines} items=${brief.assumptions} none="Nothing" /><//>
+      <${Column} title="Left out for now"><${Lines} items=${brief.outOfScope} none="Nothing" /><//>
+    </div>`
+}
+
+function Column({ title, children }: { title: string; children: Children }) {
+  return html`<div><h3>${title}</h3>${children}</div>`
+}
+
+function Lines({ items, none = '' }: { items: string[]; none?: string }) {
+  return items.length === 0 ? html`<span class="muted">${none}</span>` : html`<ul>${items.map((each) => html`<${Said} as="li">${each}<//>`)}</ul>`
+}
+
+/** The first sentence is the title, unless there's only one. */
+function titleOf(summary: string): [string, string] {
+  const [, first, rest] = /^(.{8,110}?)[.!]\s+(.+)$/s.exec(summary) ?? []
+  return first && rest ? [first, rest] : [summary.replace(/\.$/, ''), '']
+}
+
+function NoBrief({ app }: { app: PageApp }) {
+  const waits = 'Comes from your answers'
+  return html`
+    <article class="paper">
+      <div class="intro"><h2 class="display">Your brief comes next</h2><p class="lead">When the questions are answered, Studio puts everything on this one page. You can change it, and nothing gets built before you approve it.</p></div>
+      <section class="list">
+        <h3>What it must do</h3>
+        <div class="requirement open"><h4>Each thing your website has to do</h4><p>With how it will be tested</p></div>
+        <div class="requirement open"><h4>In your words, as far as possible</h4><p>${waits}</p></div>
+      </section>
+      <div class="columns open">
+        ${['Pages', 'Studio assumed', 'Left out for now'].map((title) => html`<${Column} title=${title}><span class="muted">${waits}</span><//>`)}
+      </div>
+      <p class="muted">${app.waiting?.for === 'answer' ? `Question ${app.waiting.number} of at most ${app.waiting.atMost}.` : app.step === 'brief' ? 'Studio is writing it now.' : ''}</p>
+    </article>`
+}
