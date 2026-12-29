@@ -1,9 +1,10 @@
-import { expect, test } from './support'
+import { test } from './support'
 import { pages } from './support/pages'
 
+// Whether the answer is the right one is up to Studio, which knows what the page is meant to do.
 for (const { path, file } of pages) {
-  test(file, async ({ page }) => {
+  test(file, async ({ page }, info) => {
     const answer = await page.goto(path)
-    expect(answer?.status(), `${path} answers with ${answer?.status()}.`).toBeLessThan(400)
+    info.annotations.push({ type: 'studio-asked', description: JSON.stringify({ path, status: answer?.status() ?? 0 }) })
   })
 }

@@ -1,7 +1,7 @@
 import type { FullResult, Reporter, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter'
 import { relative } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import type { BrowserResult, Seen } from './results.ts'
+import type { Asked, BrowserResult, Seen, Tried } from './results.ts'
 import { save, takeKey } from './seal.ts'
 
 /** Tells Studio what every single test did. Studio decides what that means. */
@@ -12,11 +12,11 @@ export default class implements Reporter {
 
   onTestEnd(test: TestCase, { status, errors, steps, annotations }: TestResult) {
     const file = inProject(test.location.file)
-    const seen = annotations.find(({ type }) => type === 'studio-seen')?.description
+    const told = <T>(what: string) => JSON.parse(annotations.findLast(({ type }) => type === `studio-${what}`)?.description ?? 'null') as T | null
     this.#tests.push({
-      project: test.parent.project()?.name ?? '', file, title: test.titlePath().slice(3).join(' › '), line: test.location.line, status, wantsStatus: test.expectedStatus, checks: checksIn(steps),
+      project: test.parent.project()?.name ?? '', file, title: test.titlePath().slice(3).join(' › '), line: test.location.line, status, wantsStatus: test.expectedStatus, checks: checksIn(steps, test.location.file),
       failures: errors.map((error) => ({ line: error.location && inProject(error.location.file) === file ? error.location.line : null, text: plain(error) })),
-      seen: seen === undefined ? null : JSON.parse(seen) as Seen,
+      seen: told<Seen>('seen'), asked: told<Asked>('asked'), broken: told<string[]>('broken') ?? [], tried: told<Tried[]>('tried') ?? [],
     })
   }
 
@@ -36,7 +36,8 @@ export default class implements Reporter {
 const inProject = (file: string) => relative(process.cwd(), file)
 
 /** Expectations in the test itself, and not those that Studio or a fixture adds around it. */
-const checksIn = (steps: TestStep[]): number => steps.reduce((sum, { category, steps: inner }) => sum + (category === 'expect' ? 1 : category === 'test.step' ? checksIn(inner) : 0), 0)
+const checksIn = (steps: TestStep[], file: string): number[] => steps.filter(({ category }) => category === 'expect' || category === 'test.step')
+  .flatMap(({ category, error, location, steps: inner }) => [...(category === 'expect' && !error && location?.file === file ? [location.line] : []), ...checksIn(inner, file)])
 
 /** The error without colors and without the list of internal steps. */
 const plain = ({ message = '', value = '' }: TestError) => stripVTControlCharacters(message || value).replace(/^Error: /, '').replace(/\n\s*Call log:[^]*$/, '')

@@ -58,6 +58,17 @@ test('everything else is refused, each with a reason that helps', async (t) => {
   ])
 })
 
+test('scripts and styles that no check reads are refused, and so are routes that nobody planned', async (t) => {
+  const files = ['src/app/page.tsx', 'src/app/habits/']
+  const kinds = ['list.js', 'list.jsx', 'list.mjs', 'list.cjs', 'list.mts', 'list.cts', 'list.mdx', 'LIST2.JS', 'index.tsx']
+  const found = await problems(t, Object.fromEntries([...kinds.map((name) => [`src/features/habits/${name}`, 'x\n']), ['src/app/habits/page.js', 'x\n'], ['src/features/habits/list.scss', 'x\n'], ['src/features/habits/run.wasm', 'x\n'], ['src/app/habits/route.ts', 'x\n'], ['src/app/habits/data/route.tsx', 'x\n']]), { files })
+  same(found, [
+    ...kinds.slice(0, 8).map((name) => new RegExp(`^src/features/habits/${name.replace('.', '\\.')}: Scripts end in \\.ts`)), /^src\/app\/habits\/page\.js: Scripts end in/, /list\.scss: Nothing checks/, /run\.wasm: Nothing checks/,
+    /^src\/app\/habits\/route\.ts: The plan lists no route\.ts here/, /^src\/app\/habits\/data\/route\.tsx: The plan lists no route\.ts/,
+  ])
+  same(await problems(t, { 'src/app/habits/route.ts': 'x\n', 'src/features/habits/about.json': '{}\n', 'src/features/habits/photo.jpg': 'x\n' }, { files: [...files, 'src/app/habits/route.ts'] }), [])
+})
+
 test('tests and migrations of earlier tasks stay as they are', async (t) => {
   same(await problems(t, (folder) => {
     write(folder, { 'src/features/habits/old.test.ts': 'weaker\n' })

@@ -2,7 +2,7 @@ import type { Checks } from '@studio/project'
 import { WIDTH_OF } from '../../inside/results.ts'
 import { assertBrowser, runBrowser, type Ran } from './browser.ts'
 import { shortList } from './failures.ts'
-import { judgeMissing } from './judge-missing.ts'
+import { judgeMissing, judgeTrial, undecided } from './judge-missing.ts'
 import { openRooms } from './rooms.ts'
 import { reasonsNotBuilt, testableCriteria, withoutTest } from './run.ts'
 import { scopeProblems } from './scope.ts'
@@ -11,6 +11,8 @@ import { runStatic } from './static.ts'
 
 /** Nothing is built, so what a test looks for isn't there, however long it waits. */
 const PATIENCE_MS = 1000
+/** A trial run waits for everything that is missing, one after the other. */
+const TRIAL_PATIENCE_MS = 500
 
 /** See `Checks` in `packages/project`. */
 export const confirmFailing: Checks['confirmFailing'] = async (request, signal) => {
@@ -41,11 +43,16 @@ export const confirmFailing: Checks['confirmFailing'] = async (request, signal) 
     const runs: Ran[] = []
     for (const project of Object.keys(WIDTH_OF)) {
       if (left.length === 0) break
-      const ran = await runBrowser(copy, await rooms.open(`browser-${runs.length}`), await site, { tests: left, projects: [project], pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, stop)
+      const ran = await runBrowser(copy, await rooms.open(`browser-${runs.length}`), await site, { tests: left, projects: [project], pages: false, patienceMs: PATIENCE_MS, mostFailures: 0, trial: false }, stop)
       runs.push(ran)
       left = left.filter(({ file, title }) => ran.result?.tests.some((each) => each.file === file && each.title === title && each.status === 'passed'))
     }
-    return refused(judgeMissing(own, runs))
+    const useless = judgeMissing(own, runs)
+    const open = useless.length > 0 ? [] : undecided(own, runs)
+    if (open.length === 0) return refused(useless)
+    const [narrow] = Object.keys(WIDTH_OF)
+    const trial = await runBrowser(copy, await rooms.open('browser-trial'), await site, { tests: open, projects: [narrow!], pages: false, patienceMs: TRIAL_PATIENCE_MS, mostFailures: 0, trial: true }, stop)
+    return refused(judgeTrial(open, trial))
   } finally {
     over.abort(new Error('The round is over.'))
     await site.then((each) => each.stop(), () => {})

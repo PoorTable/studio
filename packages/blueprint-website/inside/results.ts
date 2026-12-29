@@ -28,11 +28,22 @@ export interface BrowserTest {
   line: number
   status: string
   wantsStatus: string
-  /** How many expectations it checked. */
-  checks: number
+  /** The lines of the expectations that came true. */
+  checks: number[]
   failures: Failure[]
   seen: Seen | null
+  /** For a look at one page: its address, and the status that the site answered with. */
+  asked: Asked | null
+  /** What went wrong in the code of the pages that it opened. */
+  broken: string[]
+  /** Only after a trial run. */
+  tried: Tried[]
 }
+
+export interface Asked { path: string; status: number }
+
+/** An expectation, and whether it was true. */
+export interface Tried { line: number; passed: boolean }
 
 export interface BrowserResult { status: string; tests: BrowserTest[]; errors: (Failure & { file: string | null })[] }
 
@@ -48,6 +59,8 @@ export interface BrowserOrder {
   patienceMs: number
   /** Stops after this many failures. */
   mostFailures: number
+  /** Goes on after every failure, and tells which expectations are true: `tried`. */
+  trial: boolean
 }
 
 export const WIDTH_OF: Record<string, number> = { '390 px': 390, '1280 px': 1280 }

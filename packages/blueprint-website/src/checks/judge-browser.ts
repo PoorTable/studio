@@ -1,7 +1,7 @@
 import type { ReadTest } from '../../inside/read-tests.ts'
 import { WIDTH_OF, type BrowserResult, type BrowserTest } from '../../inside/results.ts'
 import { short } from './failures.ts'
-import { pageFor } from './pages.ts'
+import { pageFor, type FixedPage } from './pages.ts'
 
 const PROJECTS = Object.keys(WIDTH_OF)
 const PAGES = 'tests/pages.spec.ts'
@@ -17,7 +17,7 @@ interface Problem { place: string; width: string; text: string }
  */
 export function judgeBrowser({ tests, pages, ran: { result, passed, timedOut, output }, shown }: {
   tests: ReadTest[]
-  pages: string[]
+  pages: FixedPage[]
   ran: { result: BrowserResult | undefined; passed: boolean; timedOut: boolean; output: string }
   shown: Shown
 }): { failures: string[]; failed: Set<string> } {
@@ -29,11 +29,11 @@ export function judgeBrowser({ tests, pages, ran: { result, passed, timedOut, ou
   const problems: Problem[] = []
   const failed = new Set<string>()
   const missing: Problem[] = []
-  const known = [...tests, ...pages.map((page) => ({ file: PAGES, title: page, line: 1 }))]
+  const known: { file: string; title: string; line: number; positives?: number[]; page?: FixedPage }[] = [...tests, ...pages.map((page) => ({ file: PAGES, title: page.file, line: 1, page }))]
   for (const test of known) {
     for (const project of PROJECTS) {
       const runs = result.tests.filter((each) => each.project === project && each.file === test.file && each.title === test.title)
-      const found = runs.length === 0 ? undefined : runs.length > 1 ? [{ line: null, text: 'was reported more than once, which only happens when a test reports itself.' }] : problemsOf(runs[0]!, shown)
+      const found = runs.length === 0 ? undefined : runs.length > 1 ? [{ line: null, text: 'was reported more than once, which only happens when a test reports itself.' }] : problemsOf(runs[0]!, test, shown)
       const isPage = test.file === PAGES
       const name = isPage ? '' : `"${test.title}" `
       const place = (line: number | null) => (isPage ? `${test.title}:1` : `${test.file}:${line ?? test.line}`)
@@ -52,12 +52,28 @@ export function judgeBrowser({ tests, pages, ran: { result, passed, timedOut, ou
   return { failures, failed }
 }
 
-function problemsOf({ status, wantsStatus, failures, checks, seen, project, file, title }: BrowserTest, shown: Shown): { line: number | null; text: string }[] {
-  if (status !== 'passed') return failures.length > 0 ? failures.map(({ line, text }) => ({ line, text: `failed: ${text}` })) : [{ line: null, text: status === 'skipped' ? 'was skipped. Every test has to run.' : `ended as ${status}.` }]
+type Found = { line: number | null; text: string }[]
+
+function problemsOf({ status, wantsStatus, failures, checks, seen, asked, broken, project, file, title }: BrowserTest, { page, positives = [] }: { page?: FixedPage; positives?: number[] }, shown: Shown): Found {
+  const errors = broken.map((text) => ({ line: null, text: `${page ? 'This page' : 'A page that it opened'} has an error in its code: ${text}` }))
+  if (status !== 'passed') return failures.length > 0 ? [...failures.map(({ line, text }) => ({ line, text: `failed: ${text}` })), ...errors] : [{ line: null, text: status === 'skipped' ? 'was skipped. Every test has to run.' : `ended as ${status}.` }]
   if (wantsStatus !== 'passed') return [{ line: null, text: 'is expected to fail, so it shows nothing.' }]
-  if (checks === 0) return [{ line: null, text: 'checks nothing at this width. Say with await expect(…) what a visitor sees there.' }]
+  const elsewhere = page ? problemsOfPage(page, asked, seen) : []
+  if (elsewhere.length + errors.length > 0) return elsewhere.length > 0 ? elsewhere : errors
+  if (page) return []
+  // Tests of earlier tasks may be from before this rule, and nobody can change them.
+  if (positives.length === 0 ? checks.length === 0 : !checks.some((line) => positives.includes(line))) return [{ line: null, text: 'checks nothing at this width that is there. Say with await expect(…).toBeVisible() or the like what a visitor sees there.' }]
   if (!seen) return [{ line: null, text: "doesn't end on a page of the site. Use page, and end on what the criterion is about." }]
-  return file === PAGES || shown.has(project, { file, title }) ? [] : [{ line: null, text: 'left no picture of the page.' }]
+  return shown.has(project, { file, title }) ? [] : [{ line: null, text: 'left no picture of the page.' }]
+}
+
+function problemsOfPage({ redirects, isMissing }: FixedPage, asked: BrowserTest['asked'], seen: BrowserTest['seen']): Found {
+  const say = (text: string) => [{ line: null, text }]
+  if (!asked || !seen) return say("This page doesn't show anything of the site.")
+  if (asked.status === 404 && isMissing) return []
+  if (asked.status >= 400) return say(`${asked.path} answers with ${asked.status}.`)
+  if (seen.path === asked.path || redirects) return []
+  return say(`${asked.path} leads to ${seen.path}, so nobody ever sees this page. If that's meant, call redirect('${seen.path}') in this file itself. Otherwise let it show its own content.`)
 }
 
 /** The same problem at both widths is one line. */

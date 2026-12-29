@@ -49,8 +49,8 @@ export async function runBrowser(copy: string, room: Room, site: Site, { tests, 
   }
 }
 
-/** Playwright matches against the project, the file and the titles, with a space between them. */
-const pattern = ({ file, title }: ReadTest) => [file.split('/').at(-1)!, ...title.split(' › ')].join(' ').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+/** Playwright matches against the project, the file and the titles, with a space between them. A title may have a › of its own. */
+export const pattern = ({ file, title }: Pick<ReadTest, 'file' | 'title'>) => `${file.split('/').at(-1)!} ${title}`.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replaceAll(' › ', ' (?:› )?')
 
 /** Throws when the browser is missing, before anything runs, because no change to the project could help. */
 export async function assertBrowser(copy: string): Promise<void> {
