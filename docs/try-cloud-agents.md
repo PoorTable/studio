@@ -76,7 +76,7 @@ security delete-generic-password -s studio-escape-test
 
 ## 4. See what the model suits
 
-Three small jobs: write a file, fix a bug, run a program.
+Four small jobs: write a file, design a small look, fix a bug, run a program. A model that fails the look gets neither looks nor plans suggested to it.
 
 ```bash
 node packages/cli/src/main.ts doctor claude --pass-env ANTHROPIC_API_KEY

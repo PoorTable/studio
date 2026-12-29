@@ -17,6 +17,9 @@ export const BRIEF_EXAMPLE = {
       { id: 'R1.1', text: 'After sending the form with all fields filled in, the page says that the message was saved', test: 'browser' },
       { id: 'R1.2', text: 'Sending the form without an email address shows an error next to that field', test: 'browser' },
     ],
+  }, {
+    id: 'R2', title: 'See the rehearsal times', text: 'Visitors see when we rehearse',
+    criteria: [{ id: 'R2.1', text: 'The page shows the day, the time and the place of the next rehearsals', test: 'browser' }],
   }],
   assumptions: ['The site is in English'],
   outOfScope: ['Sending the messages by email'],
@@ -38,6 +41,7 @@ export function briefJob({ record, options }: App): WritingJob {
           '- A criterion says what a person does and what they then see, so that a test in a real browser can show it. Use `test: browser` for these, and `test: by-hand` only for what no machine can judge.',
           `- ${LIMITS} List them under \`outOfScope\` if they come up.`,
           '- Everything you decide yourself goes under `assumptions`.',
+          '- Before you finish, go through `summary`, `pages` and `data` once more. Only what a requirement covers gets built, so whatever they promise, such as contact details, needs a requirement. Add it if the user asked for it. Otherwise take the promise out.',
           ...(request === null ? ['- Set `name` only if the user already has one. Otherwise write `null`.'] : [
             '- Write the whole brief, with everything from the finished product that stays as it is, word for word and with the same numbers.',
             '- Give new requirements new numbers. Rewrite a criterion only if the change makes it wrong, and leave out a requirement only if the change removes it.',
