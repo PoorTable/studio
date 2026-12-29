@@ -37,11 +37,11 @@ export function Parts({ app, paused, act, busy }: { app: PageApp; paused: boolea
     </div>`
 }
 
-function stateOf({ status, attempt }: TaskState, now: { asked: boolean; next: boolean; paused: boolean; attempts: number }): { kind: string; note: string } {
+function stateOf({ status, attempt, evidence }: TaskState, now: { asked: boolean; next: boolean; paused: boolean; attempts: number }): { kind: string; note: string } {
   if (now.asked) return { kind: 'asked', note: 'Needs your answer' }
   const again = attempt > 1 ? `, try ${attempt}${attempt <= now.attempts ? ` of ${now.attempts}` : ''}` : ''
   switch (status) {
-    case 'done': return { kind: 'finished', note: '' }
+    case 'done': return { kind: 'finished', note: evidence?.neverFailed?.length ? 'Some tests never seen failing' : '' }
     case 'stuck': return { kind: 'asked', note: 'Stuck' }
     case 'waiting': return { kind: 'later', note: now.next ? 'Up next' : '' }
     default: return { kind: 'busy', note: now.paused ? 'Paused' : { testing: 'Writing its tests', building: `Building${again}`, checking: 'Running checks' }[status] }

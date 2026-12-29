@@ -8,18 +8,20 @@ import { Parts } from './parts.ts'
 import { appLink, modelsLink, type Tab } from './route.ts'
 import { Outcome } from './tests.ts'
 import type { Message, PageApp, Waiting } from './types.ts'
-import { ended, partsOf, TOPICS } from './words.ts'
+import { CHANGED, count, ended, list, partsOf, TOPICS } from './words.ts'
 
 type Question = Extract<Waiting, { for: 'answer' }>
 type Help = Extract<Waiting, { for: 'help' }>
-type Stop = Extract<Waiting, { for: 'sign-in' | 'limit' | 'problem' }>
+type Stop = Extract<Waiting, { for: 'sign-in' | 'limit' | 'no-cost' | 'problem' }>
+/** What the user is doing with the question about a stuck part, besides picking an answer. */
+type Way = 'own' | 'leave' | 'change' | null
 
 export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp; tab: Tab; act: Act; busy: boolean; direction: number; choose(direction: number): void }) {
   const { waiting, step } = app
   const paused = !app.running && waiting === null && step !== 'done'
   const inParts = step === 'building' && app.tasks.length > 0
-  const [ownFor, setOwnFor] = useState<string | null>(null)
-  const own = waiting?.for === 'help' && (waiting.choices.length === 0 || ownFor === waiting.question)
+  const [picked, setPicked] = useState<{ question: string; way: Way } | null>(null)
+  const way = waiting?.for !== 'help' ? null : picked?.question === waiting.question ? picked.way : waiting.choices.length === 0 ? 'own' : null
   // Before the looks, because those fill the whole side.
   const early = step === 'look'
   const now = app.running && app.doing && !(inParts && waiting === null) && html`
@@ -31,26 +33,26 @@ export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp;
         ${early && now}
         ${step === 'look' && app.look && app.look.approved === null && html`<${Directions} look=${app.look} direction=${direction} choose=${choose} />`}
         ${inParts && html`<${Parts} app=${app} paused=${paused} act=${act} busy=${busy} />`}
-        ${step === 'done' && html`<${Outcome} app=${app} />`}
+        ${step === 'done' && html`<${Outcome} app=${app} act=${act} busy=${busy} />`}
         ${waiting?.for === 'answer' && html`<${QuestionCard} key=${waiting.number} waiting=${waiting} act=${act} busy=${busy} />`}
         ${paused && !inParts && html`<${PausedCard} act=${act} busy=${busy} />`}
         ${!early && now}
       </div>
-      ${waiting?.for === 'help' && html`<${HelpCard} key=${waiting.question} app=${app} waiting=${waiting} act=${act} busy=${busy} own=${own} writeOwn=${() => setOwnFor(waiting.question)} />`}
+      ${waiting?.for === 'help' && html`<${HelpCard} key=${waiting.question} app=${app} waiting=${waiting} act=${act} busy=${busy} way=${way} go=${(way: Way) => setPicked({ question: waiting.question, way })} />`}
       ${waiting && 'detail' in waiting && html`<${StopCard} id=${app.id} waiting=${waiting} act=${act} busy=${busy} />`}
-      ${!own && html`<${Say} app=${app} act=${act} busy=${busy} direction=${direction} tab=${tab} />`}
+      ${waiting?.for !== 'help' && html`<${Say} app=${app} act=${act} busy=${busy} direction=${direction} tab=${tab} />`}
       <p class="hidden" role="status">${newsOf(app)}</p>
     </section>`
 }
 
 /** What a screen reader says when something changes. */
-function newsOf({ waiting, doing, step, tasks }: PageApp): string {
+function newsOf({ waiting, doing, step, tasks, changed }: PageApp): string {
   switch (waiting?.for) {
     case 'answer': case 'help': return `Studio asks: ${waiting.question}`
     case 'brief': return 'The brief is ready for you to approve.'
     case 'look': return 'The looks are ready for you to approve.'
-    case 'sign-in': case 'limit': case 'problem': return waiting.detail
-    default: return step === 'done' ? `${ended(partsOf(tasks))}.` : (doing ?? '')
+    case 'sign-in': case 'limit': case 'no-cost': case 'problem': return waiting.detail
+    default: return step === 'done' ? changed ? `${CHANGED}.` : `${ended(partsOf(tasks))}.` : (doing ?? '')
   }
 }
 
@@ -94,34 +96,85 @@ function QuestionCard({ waiting: { question, number, atMost }, act, busy }: { wa
     </div>`
 }
 
-function HelpCard({ app, waiting: { question, choices }, act, busy, own, writeOwn }: { app: PageApp; waiting: Help; act: Act; busy: boolean; own: boolean; writeOwn(): void }) {
+/** A question about a stuck part. Whatever the answer, there's always a way to go on without that part. */
+function HelpCard({ app, waiting, act, busy, way, go }: { app: PageApp; waiting: Help; act: Act; busy: boolean; way: Way; go(way: Way): void }) {
+  const { task, question, choices, leaveOut, worksAlready } = waiting
+  const ways = { leave: useRef<HTMLButtonElement>(null), change: useRef<HTMLButtonElement>(null) }
+  const from = useRef(way)
+  useEffect(() => {
+    // Whoever turns back is where they were before.
+    if (from.current === 'leave' || from.current === 'change') ways[from.current].current?.focus()
+    from.current = way
+  }, [way])
+  const back = () => go(choices.length === 0 ? 'own' : null)
+  if (way === 'change') return html`<${ChangeBrief} id=${app.id} act=${act} busy=${busy} back=${back} />`
+  if (way === 'leave' && leaveOut) return html`<${LeaveOut} leaveOut=${leaveOut} act=${() => act({ do: 'leave-out', task })} busy=${busy} back=${back} />`
   const answer = (text: string) => act({ do: 'help', answer: text })
   return html`
     <div class="card ask">
       <${LongSaid} as="h2">${question}<//>
-      ${choices.length > 0 && html`<div class="buttons">
-        ${choices.map((choice, n) => html`<button type="button" class=${n === 0 ? 'dark' : 'light'} aria-disabled=${busy} onClick=${() => busy || answer(choice)}><${Said}>${choice}<//></button>`)}
+      ${worksAlready.length > 0 && html`
+        <div>What they test:<ul>${worksAlready.map((text) => html`<${Said} as="li">${text}<//>`)}</ul></div>
+        <span>If it works, Studio runs every check now. The result will say that nobody has seen these tests fail.</span>`}
+      ${(choices.length > 0 || worksAlready.length > 0) && html`<div class="buttons">
+        ${worksAlready.length > 0 && html`<button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act({ do: 'works-already', task })}>It works already</button>`}
+        ${choices.map((choice, n) => html`<button type="button" class=${n === 0 && worksAlready.length === 0 ? 'dark' : 'light'} aria-disabled=${busy} onClick=${() => busy || answer(choice)}><${Said}>${choice}<//></button>`)}
       </div>`}
-      ${own && html`<${Composer} about=${`${app.id} help ${question}`} label="Your own answer" placeholder="Answer in your own words" busy=${busy} send=${answer} focus=${choices.length > 0} />`}
-      ${(app.running || !own) && html`<span>${app.running && 'The rest carries on. '}${!own && html`<button type="button" class="link" onClick=${writeOwn}>Something else</button>`}</span>`}
+      ${way === 'own' && html`<${Composer} about=${`${app.id} help ${question}`} label="Your own answer" placeholder="Answer in your own words" busy=${busy} send=${answer} focus=${choices.length > 0} />`}
+      <div class="buttons">
+        ${way !== 'own' && html`<button type="button" class="link" onClick=${() => go('own')}>${choices.length > 0 ? 'Something else' : 'Answer in your own words'}</button>`}
+        <button type="button" class="link" ref=${ways.change} onClick=${() => go('change')}>Change the brief</button>
+        ${leaveOut && html`<button type="button" class="link" ref=${ways.leave} onClick=${() => go('leave')}>Leave this out</button>`}
+      </div>
+      ${!leaveOut && html`<span>Nothing would be left of your app without this part, so it can't be left out. You can change the brief instead.</span>`}
+      ${app.running && html`<span>The rest carries on.</span>`}
+    </div>`
+}
+
+function ChangeBrief({ id, act, busy, back }: { id: string; act: Act; busy: boolean; back(): void }) {
+  return html`
+    <div class="card ask">
+      <h2>What should be different in the brief?</h2>
+      <${Composer} about=${`${id} change`} label="What should be different in the brief" placeholder="Drop, change or add something" busy=${busy} send=${(text: string) => act({ do: 'change', text })} focus />
+      <span>Studio writes the brief again, and you approve it before anything else gets built. Finished parts are kept.</span>
+      <div class="buttons"><button type="button" class="light" onClick=${back}>Leave the brief as it is</button></div>
+    </div>`
+}
+
+/** Says all that goes before the user agrees. */
+function LeaveOut({ leaveOut: { criteria, parts }, act, busy, back }: { leaveOut: NonNullable<Help['leaveOut']>; act(): void; busy: boolean; back(): void }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus({ preventScroll: true }), [])
+  return html`
+    <div class="card ask">
+      <h2 ref=${heading} tabindex="-1">Leave this out?</h2>
+      ${parts.length > 0 && html`<p>${parts.length === 1 ? 'Another part needs it and goes too' : `${parts.length} other parts need it and go too`}: <${Said}>${list(parts.map((each) => `"${each}"`))}<//>.</p>`}
+      ${criteria.length > 0 && html`<div>${criteria.length === 1 ? 'This goes' : `These ${count(criteria.length, 'point')} go`} out of your brief:<ul>${criteria.map((text) => html`<${Said} as="li">${text}<//>`)}</ul></div>`}
+      <span>Studio then goes on with the rest. You can ask for it again later.</span>
+      <div class="buttons">
+        <button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act()}>Leave it out</button>
+        <button type="button" class="light" onClick=${back}>Keep it</button>
+      </div>
     </div>`
 }
 
 const STOPS = {
   'sign-in': { title: 'You need to sign in', next: 'I\'ve done that' },
   'limit': { title: 'Reached a limit you set', next: 'Go on' },
+  'no-cost': { title: 'Your cost limit can\'t work', next: 'Go on without it' },
   'problem': { title: 'I had to stop', next: 'Try again' },
 }
 
 function StopCard({ id, waiting, act, busy }: { id: string; waiting: Stop; act: Act; busy: boolean }) {
   const { title, next } = STOPS[waiting.for]
-  const go = html`<button type="button" class=${waiting.for === 'limit' ? 'light' : 'dark'} aria-disabled=${busy} onClick=${() => busy || act({ do: 'continue' })}>${next}</button>`
+  const go = html`<button type="button" class=${waiting.for === 'limit' || waiting.for === 'no-cost' ? 'light' : 'dark'} aria-disabled=${busy} onClick=${() => busy || act({ do: 'continue' })}>${next}</button>`
   return html`
     <div class="card ask">
       <h2>${title}</h2>
       <${LongSaid} as="p">${waiting.detail}<//>
       <div class="buttons">
         ${waiting.for === 'limit' && html`<a class="button dark" href=${modelsLink(id)}>Change the limits</a>`}
+        ${waiting.for === 'no-cost' && html`<a class="button dark" href=${modelsLink(id)}>Choose another model</a>`}
         ${go}
         ${waiting.for === 'problem' && html`<a class="button light" href=${modelsLink(id)}>Choose another model</a>`}
       </div>

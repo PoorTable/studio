@@ -1,5 +1,5 @@
 import type { AppState, Message } from '@studio/project'
-import { finished, HABIT_BRIEF, HABIT_PARTS, HELP, IDEA, later, oneModel, passed, PLOT_BRIEF, QUESTIONS, SETTINGS } from './content.ts'
+import { finished, HABIT_BRIEF, HABIT_PARTS, HELP, IDEA, later, oneModel, passed, PLOT_BRIEF, QUESTIONS, SETTINGS, textsOf } from './content.ts'
 import { CHOIR_CHANGES, CHOIR_LOOKS, HABIT_LOOKS, lookOf, PLOT_LOOK } from './looks.ts'
 import { companiesOf, projectFolder } from './studio.ts'
 
@@ -8,7 +8,7 @@ const talk = (...texts: [Message['from'], string][]): Message[] => texts.map(([f
 function app(changes: Partial<AppState> & Pick<AppState, 'id' | 'name'>): AppState {
   const settings = changes.settings ?? SETTINGS
   return {
-    step: 'questions', running: true, needsYou: false, idea: IDEA, folder: projectFolder('twosome'), settings, sentTo: companiesOf(settings),
+    step: 'questions', running: true, needsYou: false, changed: false, idea: IDEA, folder: projectFolder('twosome'), settings, sentTo: companiesOf(settings),
     waiting: null, doing: null, conversation: [], brief: null, look: null, tasks: [], preview: null, costUsd: 0.06, minutes: 0,
     ...changes,
   }
@@ -65,9 +65,23 @@ export function everyState(site: string): AppState[] {
     { ...building, ...quiet, id: 'first-part', name: 'Building the first part', tasks: [{ ...later('T1', 'Pages and navigation'), status: 'testing', model: 'claude' }, later('T2', 'Add, rename and remove habits')], preview: null },
     { ...building, ...quiet, id: 'rejected', name: 'A try was rejected', tasks: parts({ ...later('T4', 'Week, side by side'), status: 'building', model: 'deepseek', attempt: 2, checks: [...passed(3), { check: 'design', outcome: 'failed', failures: ['src/features/week/Week.module.css:14: The color #d03020 isn’t in your approved look. Use var(--primary).'], ms: 900 }] }) },
     { ...building, ...quiet, id: 'paused', name: 'Paused', running: false },
-    { ...building, id: 'stuck', name: 'Stuck', running: false, waiting: { for: 'help', task: 'T4', question: 'Three tries with two models didn’t get the week to fit on a phone. Should it scroll sideways, or show three days at a time?', choices: [] }, tasks: parts({ ...later('T4', 'Week, side by side'), status: 'stuck', model: 'claude', attempt: 3, checks: [...passed(5), { check: 'acceptance', outcome: 'failed', failures: ['R3.2, 390 px wide: The page is 512 px wide, so it scrolls sideways.', 'R3.1, 390 px wide: Found 5 of the 7 days.'], ms: 9000 }] }) },
+    { ...building, id: 'stuck', name: 'Stuck', running: false, waiting: { for: 'help', task: 'T4', question: 'Three tries with two models didn’t get the week to fit on a phone. Should it scroll sideways, or show three days at a time?', choices: [], leaveOut: { criteria: textsOf('R3', 'R5'), parts: ['Month by month'] }, worksAlready: [] }, tasks: parts({ ...later('T4', 'Week, side by side'), status: 'stuck', model: 'claude', attempt: 3, checks: [...passed(5), { check: 'acceptance', outcome: 'failed', failures: ['R3.2, 390 px wide: The page is 512 px wide, so it scrolls sideways.', 'R3.1, 390 px wide: Found 5 of the 7 days.'], ms: 9000 }] }) },
+    {
+      ...building, id: 'works-already', name: 'Maybe it works already', running: false,
+      waiting: {
+        for: 'help', task: 'T4', choices: ['Try again'], leaveOut: { criteria: textsOf('R3'), parts: [] }, worksAlready: textsOf('R3'),
+        question: 'The new tests for “Week, side by side” pass already, although nothing is built for them. Claude (3 times) tried. Does it work already, or do the tests look at the wrong thing?',
+      },
+      tasks: parts({ ...later('T4', 'Week, side by side'), status: 'stuck', model: 'claude' }),
+    },
+    {
+      ...building, id: 'only-part', name: 'Stuck on the only part', running: false, preview: null, brief: { ...HABIT_BRIEF, requirements: HABIT_BRIEF.requirements.slice(0, 1) },
+      waiting: { for: 'help', task: 'T1', question: 'Studio can’t finish “Add, rename and remove habits”. Claude (3 times) tried. This stands in the way:\nR1.1: The new habit is gone after reopening the site.\nHow should it go on?', choices: ['Try again', 'Write new tests'], leaveOut: null, worksAlready: [] },
+      tasks: [{ ...later('T1', 'Add, rename and remove habits'), status: 'stuck', model: 'claude', attempt: 3 }],
+    },
     { ...building, id: 'sign-in', name: 'Signed out', running: false, waiting: { for: 'sign-in', detail: 'ChatGPT isn’t signed in. In another terminal, run: studio signin chatgpt' } },
     { ...building, id: 'limit', name: 'Over the limit', running: false, costUsd: 20.03, waiting: { for: 'limit', detail: 'This app has cost $20.03, and you set $20 as the limit.' } },
+    { ...building, id: 'no-cost', name: 'A limit that can’t work', running: false, costUsd: null, waiting: { for: 'no-cost', detail: 'You set a limit of $20.00, but ChatGPT doesn’t say what its work costs, so Studio can’t keep to it. Everything finished is saved. Continue to go on without the limit for this model, or choose another model first.' } },
     { ...building, id: 'problem', name: 'No internet', running: false, waiting: { for: 'problem', detail: 'DeepSeek can’t be reached, and there’s no other model on your list for building.' } },
     { ...look, id: 'long-problem', name: 'A long problem', look: null, waiting: { for: 'problem', detail: `local (3 times) couldn’t write a look that Studio can use.\n${Array.from({ length: 30 }, (_, n) => `Morning ${n + 1}: text-muted (#9a9a92) on background (#fbf9f4) has a contrast of 2.68 to 1 and needs 4.5 to 1.`).join('\n')}\nContinue to try again, or choose another model first.` } },
     { ...building, ...quiet, id: 'local', name: 'Local only', settings: oneModel('local'), sentTo: [], costUsd: null, tasks: building.tasks.map((task) => (task.model ? { ...task, model: 'local' } : task)) },
@@ -80,11 +94,17 @@ export function everyState(site: string): AppState[] {
       conversation: talk(['user', PLOT_BRIEF.idea], ['studio', 'I couldn’t get the harvest to add up, so I stopped there.']),
     },
     { ...done, id: 'all-proven', name: 'Everything shown', brief: { ...PLOT_BRIEF, requirements: PLOT_BRIEF.requirements.map((each) => ({ ...each, criteria: each.criteria.filter(({ test }) => test === 'browser') })) } },
+    {
+      ...done, id: 'never-failed', name: 'Finished, never seen failing',
+      tasks: done.tasks.map((task) => (task.id === 'T3' ? { ...task, evidence: { ...task.evidence!, neverFailed: ['R3.1'], builtBy: { ...task.evidence!.builtBy, attempts: 0 } } } : task)),
+      conversation: talk(['user', PLOT_BRIEF.idea], ['user', 'It works already'], ['studio', 'Studio runs every check on “Harvest” now. The result will say that nobody has seen its tests fail.'], ['studio', '“Harvest” passes every check. You said that some of it works already, so nobody has seen those tests fail.']),
+    },
+    { ...done, id: 'changed', name: 'Changed afterwards', changed: true },
     app({
       id: 'hostile', name: '<img src=x onerror=alert(1)> \u202Eeman a', step: 'building', needsYou: true, preview: 'javascript:alert(1)', look: { proposal: lookOf(HABIT_LOOKS), changed: [], pages: ['https://example.com/', 'data:text/html,hello', 'nothing'], approved: 0 },
       brief: { ...HABIT_BRIEF, summary: `${'Averylongwordwithoutanyspaces'.repeat(6)} <script>alert(1)</script>` },
       conversation: talk(['studio', '<b>Not bold</b> <a href="https://example.com">not a link</a>\n\u202Eturned around']),
-      waiting: { for: 'help', task: 'T1', question: '"><iframe src="https://example.com"></iframe> Which one?', choices: ['<script>alert(2)</script>', 'Unbroken'.repeat(30)] },
+      waiting: { for: 'help', task: 'T1', question: '"><iframe src="https://example.com"></iframe> Which one?', choices: ['<script>alert(2)</script>', 'Unbroken'.repeat(30)], leaveOut: { criteria: ['<b>All of it</b>', 'Unbroken'.repeat(30)], parts: ['<img src=x onerror=alert(4)>'] }, worksAlready: ['<script>alert(5)</script>'] },
       tasks: [{ ...later('T1', '<svg onload=alert(3)>'), status: 'checking', model: '<i>model</i>', checks: [{ check: 'scope', outcome: 'failed', failures: Array.from({ length: 9 }, (_, n) => `src/${'deep/'.repeat(30)}file${n}.ts:1: <u>wrong</u>`), ms: 1 }] }],
     }),
   ]

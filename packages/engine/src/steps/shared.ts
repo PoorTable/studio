@@ -6,11 +6,11 @@ import type { AppRecord, TaskRecord } from '../record.ts'
 export const LIMITS = "Sign-in, payments, sending email and connections to outside services aren't possible yet."
 
 /** What the user wants, in their own words. A change comes with what exists. */
-export function ideaParts({ idea, request, before }: AppRecord): Part[] {
+export function ideaParts({ idea, request, brief, cutShort }: AppRecord): Part[] {
   if (request === null) return [{ title: 'The idea', from: 'the user', text: idea, must: true }]
   return [
     { title: 'The change to make', from: 'the user', text: request, must: true },
-    { title: 'The brief of the finished product', from: 'the user', text: before ? toYaml(before) : idea, must: true },
+    { title: cutShort ? 'The brief as it is now, of which some is not built yet' : 'The brief of the finished product', from: 'the user', text: brief ? toYaml(brief) : idea, must: true },
   ]
 }
 

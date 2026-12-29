@@ -6,10 +6,10 @@ import type { Card, PageApp } from '../browser/types.ts'
 import { partsOf } from '../browser/words.ts'
 
 export function cardOf(summary: AppSummary, app: AppState | undefined): Card {
-  const { id, name, step, running, needsYou } = summary
+  const { id, name, step, running, needsYou, changed } = summary
   const direction = app?.look?.proposal.directions[app.look.approved ?? 0]
   return {
-    id, name, step, running, needsYou,
+    id, name, step, running, needsYou, changed,
     waitingFor: app?.waiting?.for ?? null,
     parts: app && app.tasks.length > 0 ? partsOf(app.tasks) : null,
     proven: app?.brief ? overall(app.brief, app.tasks) : null,

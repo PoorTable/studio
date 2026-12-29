@@ -146,6 +146,8 @@ select:disabled { opacity: 1; color: var(--muted); cursor: default; }
 .card.ask { background: var(--ask); border: 0; box-shadow: none; }
 .card.ask h2 { font-size: 17px; line-height: 1.35; }
 .card.ask.tight { gap: 6px; }
+.card.ask .link { min-height: 44px; margin-right: 8px; }
+.card.ask ul { padding-left: 20px; list-style: disc; max-height: 24dvh; overflow-y: auto; }
 .long { max-height: 32dvh; overflow-y: auto; }
 .long[tabindex] { min-height: 3lh; }
 .question { padding: 18px; gap: 14px; }
@@ -246,7 +248,7 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 .picks .said { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picks svg { flex: none; }
 .picks .failed { color: var(--warn); }
-.picks .not-tested, .picks .by-hand { color: var(--soft); }
+.picks .not-tested, .picks .by-hand, .picks .works-already { color: var(--soft); }
 .picks button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .proof { padding: clamp(18px, 2.6vw, 30px); gap: 22px; }
 .proof h2 { font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
@@ -267,7 +269,7 @@ figcaption { font-size: 15px; color: var(--soft); }
 .results li { border-top: 1px solid var(--line); padding: 11px 0; display: flex; justify-content: space-between; gap: 20px; }
 .results li > span { display: flex; flex-direction: column; min-width: 0; }
 .results strong { flex: none; }
-.results .failed strong, .results .by-hand strong, .results .not-tested strong { color: var(--warn); }
+.results .failed strong, .results .by-hand strong, .results .works-already strong, .results .not-tested strong { color: var(--warn); }
 .results .open strong { color: var(--muted); }
 
 /* Models and lessons */
@@ -313,7 +315,8 @@ th:nth-child(1) { width: 18%; } th:nth-child(2) { width: 24%; } th:nth-child(3) 
   .talk { flex: none; width: clamp(340px, 26vw, 420px); }
   .said-so-far, .side { overflow-y: auto; min-height: 0; }
   .side > * { flex-shrink: 0; }
-  .talk > .card { flex: none; max-height: 55%; overflow-y: auto; }
+  .talk > .card { flex: none; max-height: 65%; overflow-y: auto; }
+  .talk > .card > .long { flex-shrink: 0; }
 }
 
 /* Below that, one side follows the other. The tabs stay at the top, because the work begins far below them. */
@@ -340,6 +343,7 @@ th:nth-child(1) { width: 18%; } th:nth-child(2) { width: 24%; } th:nth-child(3) 
   .composer, .talk > .card { margin: 0 14px 16px; }
   .ask .composer { margin: 0; }
   .facts a:nth-child(2) { order: 1; }
+  .results .works-already { flex-direction: column; gap: 4px; }
   .order { grid-template-columns: auto minmax(0, 1fr) 46px; }
   .order > :nth-child(n) { grid-column: auto; }
   .order > select:first-child { grid-column: 1 / -1; }

@@ -30,7 +30,7 @@ export function unproven(requirements: Requirement[], tasks: { evidence: TaskEvi
   const all = tasks.flatMap(({ evidence }) => evidence ?? [])
   return requirements.flatMap((requirement) => {
     const { outcome, why, criteria } = proofOfRequirement(requirement, all)
-    if (outcome !== 'passed' && outcome !== 'by-hand') return [`${requirement.id}: ${why.join(' ')}`]
+    if (outcome === 'failed' || outcome === 'not-tested') return [`${requirement.id}: ${why.join(' ')}`]
     // A person judges what was built, so something has to be built. The reports ask for this as well.
     return criteria.filter((each) => each.outcome === 'by-hand' && each.evidence?.words?.[each.id] !== each.text)
       .map(({ id }) => `${id}: Nothing was built for it as it's written now.`)

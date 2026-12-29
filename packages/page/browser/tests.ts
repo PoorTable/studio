@@ -1,18 +1,20 @@
 import { useState } from 'preact/hooks'
+import type { Act } from './app.ts'
 import { html } from './html.ts'
 import { Icon, Said } from './pieces.ts'
 import { notTested, overall, requirementResult, type ShownRequirement } from './results.ts'
 import type { ModelInfo, PageApp, TaskEvidence, TaskState } from './types.ts'
-import { count, ended, list, modelName, partsOf } from './words.ts'
+import { CHANGED, count, ended, list, modelName, partsOf } from './words.ts'
 
 /** On the left when an app is finished: what was shown to work, and what wasn't. */
-export function Outcome({ app }: { app: PageApp }) {
+export function Outcome({ app, act, busy }: { app: PageApp; act: Act; busy: boolean }) {
   const { brief, tasks } = app
   if (!brief) return null
-  const { all, passed, byHand, check } = overall(brief, tasks)
+  if (app.changed) return html`<${Changed} app=${app} act=${act} busy=${busy} />`
+  const { all, passed, byHand, open, neverFailed, check } = overall(brief, tasks)
   const parts = partsOf(tasks)
   const some = `${passed} of ${all} requirements shown to work`
-  const verdict = passed < all ? some : all === 1 ? 'The requirement works' : `All ${all} requirements work`
+  const verdict = open === 0 && byHand === 0 && neverFailed.length > 0 ? 'Every test passed, but not all were seen failing' : passed < all ? some : all === 1 ? 'The requirement works' : `All ${all} requirements work`
   return html`
     <h2 class="verdict">${parts.done < parts.all ? ended(parts) : verdict}</h2>
     ${parts.done < parts.all && html`<p>${some}.</p>`}
@@ -20,13 +22,34 @@ export function Outcome({ app }: { app: PageApp }) {
     <${Unfinished} tasks=${tasks} />
     <${Failed} app=${app} />
     <${NotTested} app=${app} />
+    ${neverFailed.length > 0 && html`
+      <div class="card ask tight">
+        <h2>Never seen failing</h2>
+        ${neverFailed.map((text) => html`<${Said} as="p">${text}<//>`)}
+        <span>${neverFailed.length === 1 ? 'Its test passes' : 'Their tests pass'}, but passed before anything was built for ${neverFailed.length === 1 ? 'it' : 'them'}. You said that ${neverFailed.length === 1 ? 'it works' : 'they work'} already, so try ${neverFailed.length === 1 ? 'it' : 'them'} yourself.</span>
+      </div>`}
     ${check.length > 0 && html`
       <div class="card ask tight">
         <h2>Check by hand</h2>
         ${check.map((text) => html`<${Said} as="p">${text}<//>`)}
         <span>Only you can judge ${check.length === 1 ? 'this' : 'these'}.${byHand > 0 && ` ${byHand === 1 ? 'One requirement is' : `${byHand} requirements are`} open only because of that.`}</span>
       </div>`}
-    <p class="muted">Your project is in <code class="said" title=${app.folder}>${short(app.folder)}</code></p>`
+    <${Folder} app=${app} />`
+}
+
+function Folder({ app: { folder } }: { app: PageApp }) {
+  return html`<p class="muted">Your project is in <code class="said" title=${folder}>${short(folder)}</code></p>`
+}
+
+/** Nothing is said about how well it works, because no check has seen it as it is now. */
+function Changed({ app, act, busy }: { app: PageApp; act: Act; busy: boolean }) {
+  return html`
+    <h2 class="verdict">${CHANGED}</h2>
+    <div class="card ask">
+      <p>The files in your project aren't the ones that passed. Studio takes them over as they are now and runs every check again.</p>
+      <div class="buttons"><button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act({ do: 'check' })}>Check it now</button></div>
+    </div>
+    <${Folder} app=${app} />`
 }
 
 /** Long enough for any usual place. Of others, the start and the end say enough. */
@@ -69,8 +92,8 @@ function NotTested({ app }: { app: PageApp }) {
     </div>`
 }
 
-const ICONS = { 'passed': 'tick', 'failed': 'cross', 'not-tested': 'dot', 'by-hand': 'eye' } as const
-const OUTCOMES = { 'passed': 'Passed', 'failed': 'Didn\'t pass', 'not-tested': 'Not tested', 'by-hand': 'Check by hand' }
+const ICONS = { 'passed': 'tick', 'works-already': 'eye', 'failed': 'cross', 'not-tested': 'dot', 'by-hand': 'eye' } as const
+const OUTCOMES = { 'passed': 'Passed', 'works-already': 'Never seen failing', 'failed': 'Didn\'t pass', 'not-tested': 'Not tested', 'by-hand': 'Check by hand' }
 
 export function TestsTab({ app, models }: { app: PageApp; models: ModelInfo[] | null }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -80,10 +103,11 @@ export function TestsTab({ app, models }: { app: PageApp; models: ModelInfo[] | 
   const requirements = app.brief.requirements.map((each) => requirementResult(each, app.tasks))
   const shown = requirements.find(({ id }) => id === picked) ?? requirements.find(({ evidence }) => evidence.length > 0) ?? requirements[0]!
   return html`
+    ${app.changed && html`<p class="warn">These results are for the version before the last change.</p>`}
     <div class="picks" role="group" aria-label="Requirements">
       ${requirements.map(({ id, title, outcome }) => html`
         <button key=${id} type="button" class=${outcome} aria-pressed=${id === shown.id} title=${title} onClick=${() => setPicked(id)}>
-          <${Icon} name=${ICONS[outcome]} size=${18} /><${Said}>${title}<//><span class="hidden">, ${{ 'passed': 'passed', 'failed': 'didn\'t pass', 'not-tested': 'not shown to work yet', 'by-hand': 'check by hand' }[outcome]}</span>
+          <${Icon} name=${ICONS[outcome]} size=${18} /><${Said}>${title}<//><span class="hidden">, ${{ 'passed': 'passed', 'works-already': 'never seen failing', 'failed': 'didn\'t pass', 'not-tested': 'not shown to work yet', 'by-hand': 'check by hand' }[outcome]}</span>
         </button>`)}
     </div>
     <${Proof} key=${shown.id} app=${app} requirement=${shown} models=${models} />
@@ -135,7 +159,7 @@ function BuiltBy({ evidence, models }: { evidence: TaskEvidence[]; models: Model
   return html`
     <div class="muted">
       ${evidence.map(({ task, title, builtBy, costUsd }) => html`
-        <p key=${task}>"<${Said}>${title}<//>" was built by ${modelName(builtBy.model, models)}${builtBy.agentModel && html` (<${Said}>${builtBy.agentModel}<//>)`} on try ${builtBy.attempts}${costUsd !== null && `, for $${costUsd.toFixed(2)}`}.</p>`)}
+        <p key=${task}>"<${Said}>${title}<//>" ${builtBy.attempts === 0 ? html`worked already, so nothing was built for it${costUsd !== null && `. Its tests cost $${costUsd.toFixed(2)}`}` : html`was built by ${modelName(builtBy.model, models)}${builtBy.agentModel && html` (<${Said}>${builtBy.agentModel}<//>)`} on try ${builtBy.attempts}${costUsd !== null && `, for $${costUsd.toFixed(2)}`}`}.</p>`)}
       ${hints.length > 0 && html`<p>It was given ${hints.length === 1 ? 'this hint' : 'these hints'}: <${Said}>${list(hints)}<//>.</p>`}
     </div>`
 }

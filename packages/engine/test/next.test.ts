@@ -9,7 +9,7 @@ import { brief, passed, plan, requirement, settings, task, wordsFor } from './sa
 import { at, evidence, home, isCloud, red, started, story, tried, until } from './story.ts'
 
 const next = (happenings: Happening[]): Step | null => nextStep(recordOf(happenings.map(at)), isCloud)
-const NOTHING: Now = { folder: '/app', step: null, since: null, checks: [], preview: null, lookPages: [], broken: null }
+const NOTHING: Now = { folder: '/app', step: null, since: null, checks: [], preview: null, lookPages: [], broken: null, changed: false }
 const state = (happenings: Happening[], now: Partial<Now> = {}): AppState =>
   stateOf(happenings.map(at), { ...NOTHING, ...now }, { isCloud, companyOf: (model) => `${model} inc.`, now: 0 })
 const job = (kind: string, id: string | null = null, attempt = 1, model = red) => ({ do: 'job', job: kind, task: id, model, attempt })
@@ -124,7 +124,8 @@ test('writing jobs get three tries, then the app waits, and continuing starts af
 
 test('limits hold before the next job, never before the checks of finished work, and allow the same again', () => {
   const limited: Happening = { is: 'settings', settings: settings({ limits: { costUsd: 2, minutes: null, attempts: 3 } }) }
-  const working = [...until('started', 'T1'), limited, started('tests', 'T1'), tried('tests', 'T1', { costUsd: 2.5 }), { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1', words: wordsFor(['R1.1']) }] satisfies Happening[]
+  const priced = (happenings: Happening[]) => happenings.map((each): Happening => (each.is === 'tried' ? { ...each, costUsd: 0 } : each)) // Or the limit couldn't work.
+  const working = [...priced(until('started', 'T1')), limited, started('tests', 'T1'), tried('tests', 'T1', { costUsd: 2.5 }), { is: 'tests-drafted', task: 'T1', base: 'c4', commit: 't1', words: wordsFor(['R1.1']) }] satisfies Happening[]
   assert.deepEqual(next(working), { do: 'confirm-tests', task: 'T1' })
   const confirmed: Happening[] = [...working, { is: 'tests-confirmed', task: 'T1', ms: 1 }]
   const hold = held(next(confirmed))
@@ -141,7 +142,8 @@ test('limits hold before the next job, never before the checks of finished work,
 
 test('pausing and continuing does not lift a limit', () => {
   const limited: Happening = { is: 'settings', settings: settings({ limits: { costUsd: 2, minutes: null, attempts: 3 } }) }
-  assert.equal(held(next([...until('started', 'T1'), limited, ...failure('tests', 'T1', { costUsd: 2 }), { is: 'paused' }, { is: 'continued' }])).for, 'limit')
+  const before = until('started', 'T1').map((each): Happening => (each.is === 'tried' ? { ...each, costUsd: 0 } : each))
+  assert.equal(held(next([...before, limited, ...failure('tests', 'T1', { costUsd: 2 }), { is: 'paused' }, { is: 'continued' }])).for, 'limit')
 })
 
 test('"local only" takes cloud models out at every step', () => {

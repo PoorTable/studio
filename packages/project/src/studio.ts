@@ -8,6 +8,9 @@ import type { Lesson } from './parts.ts'
 export const STAGES = ['questions', 'design', 'planning', 'tests', 'building'] as const
 export type Stage = (typeof STAGES)[number]
 
+/** How often one model may try to build a part, at most. */
+export const MOST_TRIES = 10
+
 export interface ModelChoice {
   /** `claude`, `chatgpt`, `deepseek` or `local`. */
   model: string
@@ -31,8 +34,15 @@ export type Waiting =
   | { for: 'answer'; question: Extract<Question, { done: false }>; number: number; atMost: number }
   | { for: 'brief' }
   | { for: 'look' }
-  | { for: 'help'; task: string; question: string; choices: string[] }
-  | { for: 'sign-in' | 'limit' | 'problem'; detail: string }
+  | {
+    for: 'help'; task: string; question: string; choices: string[]
+    /** What goes out of the brief when the user leaves this part out, and the other parts that go with it because they need it. Null when nothing would be left. */
+    leaveOut: { criteria: string[]; parts: string[] } | null
+    /** Criteria whose tests pass although nothing is built for them. The user may say that they work already. Empty when that isn't what is in the way. */
+    worksAlready: string[]
+  }
+  /** `no-cost`: there is a cost limit, and a model doesn't say what it costs. */
+  | { for: 'sign-in' | 'limit' | 'no-cost' | 'problem'; detail: string }
 
 export interface TaskState {
   id: string
@@ -53,6 +63,8 @@ export interface AppSummary {
   step: 'questions' | 'brief' | 'look' | 'building' | 'done'
   running: boolean
   needsYou: boolean
+  /** The project isn't what was checked, so an app that is done must not be shown as done. */
+  changed: boolean
 }
 
 export interface AppState extends AppSummary {
@@ -85,7 +97,13 @@ export type Action =
   | { do: 'comment-look'; text: string }
   | { do: 'approve-look'; direction: number }
   | { do: 'help'; answer: string }
+  /** Takes a stuck part, and what needs it, out of the brief. */
+  | { do: 'leave-out'; task: string }
+  /** Lets tests count that were never seen failing. */
+  | { do: 'works-already'; task: string }
   | { do: 'change'; text: string }
+  /** Checks an app that was changed after it was done. */
+  | { do: 'check' }
   | { do: 'pause' }
   | { do: 'continue' }
   | { do: 'settings'; settings: Settings }

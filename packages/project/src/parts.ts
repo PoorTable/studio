@@ -56,10 +56,15 @@ export interface CheckRequest {
 export interface Checks {
   /** Runs the checks cheapest first and stops after the first that fails. Never throws because of the project's code. */
   run(request: CheckRequest, onResult?: (result: CheckResult) => void, signal?: AbortSignal): Promise<{ checks: CheckResult[]; criteria: CriterionResult[] }>
-  /** Confirms that new acceptance tests can run, cover every criterion of the task and fail, because nothing is built yet. */
-  confirmFailing(request: CheckRequest, signal?: AbortSignal): Promise<{ ok: boolean; problems: string[] }>
+  /**
+   * Confirms that new acceptance tests can run, cover every criterion of the task and fail, because nothing is built yet.
+   * `passing` has the criteria whose tests pass already, and is only there when nothing else is wrong.
+   */
+  confirmFailing(request: CheckRequest, signal?: AbortSignal): Promise<{ ok: boolean; problems: string[]; passing?: string[] }>
   /** Where the acceptance tests of a requirement go, such as `tests/acceptance/R1.spec.ts`. */
   testFile(requirement: string): string
+  /** A file of acceptance tests without those of these criteria. Null when they can't be cut out without leaving something behind. */
+  withoutTests(text: string, criteria: string[]): string | null
   names: readonly CheckName[]
   /** What this computer lacks for the checks and how to get it, in words for the user, or null. */
   missing(): string | null

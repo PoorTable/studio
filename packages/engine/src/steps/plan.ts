@@ -25,7 +25,7 @@ export async function planJob(app: App, step: JobStep): Promise<WritingJob> {
   const wanted = requirementsWith(brief, needed.map(({ id }) => id))
   const components = await options.blueprint.components(repository.folder)
   const dropped = before?.requirements.filter(({ id }) => !brief.requirements.some((each) => each.id === id)) ?? []
-  const firstNumber = record.tasks.length + 1
+  const firstNumber = Math.max(0, ...record.tasks.map(({ task }) => Number(task.id.slice(1)))) + 1
   return {
     intro: `You plan how a product is built: ${options.blueprint.label}. Split the work into small tasks. Each one is built by someone who sees nothing but that task, and the tasks are done in order.`,
     parts: [

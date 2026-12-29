@@ -16,6 +16,7 @@ test('each action reaches Studio as it was meant', async (t) => {
     { do: 'answer', answer: 'Two buttons, one each' }, { do: 'answer', answer: null }, { do: 'approve-brief', brief },
     { do: 'comment-look', text: 'Softer colors' }, { do: 'approve-look', direction: 2 }, { do: 'help', answer: 'Leave them blank' },
     { do: 'change', text: 'Add a monthly goal' }, { do: 'pause' }, { do: 'continue' }, { do: 'settings', settings },
+    { do: 'leave-out', task: 'T4' }, { do: 'works-already', task: 'T12' }, { do: 'check' },
   ]
   for (const action of actions) {
     calls.length = 0
@@ -56,6 +57,9 @@ test('refuses anything of the wrong form before it reaches Studio', async (t) =>
     ['POST', '/api/apps/twosome/act', { do: 'approve-brief', brief: { ...brief, requirements: [] } }],
     ['POST', '/api/apps/twosome/act', { do: 'settings', settings: { ...settings, limits: { ...settings.limits, costUsd: -1 } } }],
     ['POST', '/api/apps/twosome/act', { do: 'settings', settings: { ...settings, models: { ...settings.models, building: [] } } }],
+    ['POST', '/api/apps/twosome/act', { do: 'works-already' }],
+    ['POST', '/api/apps/twosome/act', { do: 'leave-out', task: '../T1' }],
+    ['POST', '/api/apps/twosome/act', { do: 'leave-out', task: 'T1', brief }],
     ['POST', '/api/apps/twosome/act', []],
     ['POST', '/api/apps', { idea: '' }],
     ['PUT', '/api/defaults', { ...settings, models: { ...settings.models, building: [cloudKey] } }],

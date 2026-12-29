@@ -1,7 +1,8 @@
-import { ActionError, Brief, type Action, type Settings, STAGES } from '@studio/project'
+import { ActionError, Brief, MOST_TRIES, type Action, type Settings, STAGES } from '@studio/project'
 import type { Happening } from './events.ts'
+import { leaving } from './leaving.ts'
 import { isDone, isLookOpen } from './next.ts'
-import type { AppRecord } from './record.ts'
+import { passingOf, type AppRecord } from './record.ts'
 import { openCriteria } from './rules.ts'
 
 const LONGEST_TEXT = 4000
@@ -16,7 +17,7 @@ export function eventFor(record: AppRecord, action: Action): Happening {
       if (!record.written || record.briefApproved) throw new ActionError("There is no brief to approve now. To change a finished app, ask for a change.")
       const brief = Brief.safeParse(action.brief)
       if (!brief.success) throw new ActionError(`This brief can't be used: ${brief.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`).join('; ')}`)
-      if (openCriteria(record.before, brief.data).length === 0) throw new ActionError('Nothing in this brief differs from what is built. Add or change a criterion first.')
+      if (!record.cutShort && openCriteria(record.before, brief.data).length === 0) throw new ActionError('Nothing in this brief differs from what is built. Add or change a criterion first.')
       return { is: 'brief-approved', brief: brief.data }
     }
     case 'comment-look':
@@ -31,9 +32,23 @@ export function eventFor(record: AppRecord, action: Action): Happening {
       if (!stuck) throw new ActionError('There is no open question about a part.')
       return { is: 'helped', task: stuck.task.id, answer: text(action.answer) }
     }
+    case 'leave-out': {
+      if (!record.tasks.some(({ task, stuck }) => stuck && task.id === action.task)) throw new ActionError("This part isn't stuck, so it can't be left out.")
+      const left = leaving(record, action.task)
+      if (!left) throw new ActionError('Nothing would be left of this app without this part. Change the brief instead.')
+      return { is: 'left-out', task: action.task, tasks: left.tasks.map(({ task }) => task.id), brief: left.brief }
+    }
+    case 'works-already': {
+      const passing = passingOf(record.tasks.find(({ task }) => task.id === action.task))
+      if (!passing) throw new ActionError("Whether this part works already isn't open.")
+      return { is: 'works-already', task: action.task, criteria: passing }
+    }
     case 'change':
-      if (!isDone(record)) throw new ActionError('Studio takes a change once this app is finished.')
+      if (!isDone(record) && !record.tasks.some(({ stuck }) => stuck)) throw new ActionError('Studio takes a change once this app is finished, or when a part is stuck.')
       return { is: 'change-asked', text: text(action.text) }
+    case 'check':
+      if (!isDone(record)) throw new ActionError('Only a finished app can be checked again.')
+      return { is: 'check-asked' }
     case 'pause':
       if (record.paused) throw new ActionError('This app is paused already.')
       if (isDone(record)) throw new ActionError('This app is finished, so there is nothing to pause.')
@@ -63,7 +78,7 @@ export function usable(settings: Settings): Settings {
   const { limits, models } = settings
   const isLimit = (limit: number | null) => limit === null || (Number.isFinite(limit) && limit > 0)
   if (!isLimit(limits.costUsd) || !isLimit(limits.minutes)) throw new ActionError('A limit has to be more than zero, or empty for none.')
-  if (!Number.isInteger(limits.attempts) || limits.attempts < 1 || limits.attempts > 10) throw new ActionError('Attempts have to be a whole number from 1 to 10.')
+  if (!Number.isInteger(limits.attempts) || limits.attempts < 1 || limits.attempts > MOST_TRIES) throw new ActionError(`Attempts have to be a whole number from 1 to ${MOST_TRIES}.`)
   if (!STAGES.every((stage) => Array.isArray(models[stage]))) throw new ActionError('Every step needs a list of models.')
   return settings
 }

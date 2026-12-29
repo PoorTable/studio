@@ -6,7 +6,7 @@ import { changedSince, savedIn, type Saved } from './commit.ts'
 import { lookAt, textOf } from './files.ts'
 
 /** From good to bad. The shared rule gives all but `missing`, which is for what only the disk or Git can show. */
-export const STATUSES = ['passed', 'by-hand', 'missing', 'not-tested', 'failed'] as const
+export const STATUSES = ['passed', 'works-already', 'by-hand', 'missing', 'not-tested', 'failed'] as const
 export type Status = (typeof STATUSES)[number]
 
 export const worst = (all: Status[]): Status => STATUSES[Math.max(0, ...all.map((each) => STATUSES.indexOf(each)))]!

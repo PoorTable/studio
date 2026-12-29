@@ -146,13 +146,34 @@ test('new tests have to run, and fail because something is missing', () => {
   const run = (...tests: Partial<BrowserTest>[]) => ({ result: { status: 'failed', errors: [], tests: tests.map((each) => browserTest(each)) }, timedOut: false, output: '' })
   const missing = { status: 'failed', failures: [{ line: 5, text: 'expect(locator).toBeVisible() failed' }] }
   const wide = { project: '1280 px' }
-  assert.deepEqual(judgeMissing(read, [run(missing)]), [])
-  assert.deepEqual(judgeMissing(read, [run({}), run({ ...wide, ...missing })]), [])
-  same(judgeMissing(read, [run({}), run(wide)]), [/^tests\/acceptance\/R1\.spec\.ts:3 "R1\.1: a habit stays" passes already/])
-  same(judgeMissing(read, [run({ status: 'failed', failures: [{ line: 5, text: "TypeError: Cannot read properties of null" }] })]), [/^tests\/acceptance\/R1\.spec\.ts:5 .*can't work: TypeError/])
+  const why = (...given: Parameters<typeof judgeMissing>) => judgeMissing(...given).problems
+  assert.deepEqual(judgeMissing(read, [run(missing)]), { problems: [], passing: [] })
+  assert.deepEqual(why(read, [run({}), run({ ...wide, ...missing })]), [])
+  same(why(read, [run({}), run(wide)]), [/^tests\/acceptance\/R1\.spec\.ts:3 "R1\.1: a habit stays" passes already/])
+  same(why(read, [run({ status: 'failed', failures: [{ line: 5, text: "TypeError: Cannot read properties of null" }] })]), [/^tests\/acceptance\/R1\.spec\.ts:5 .*can't work: TypeError/])
   // What didn't run, or said that it should fail, shows nothing.
-  for (const odd of [run(), run({}), run(missing, missing), run({ ...missing, wantsStatus: 'failed' }), run({ status: 'skipped' }), run({ status: 'interrupted' })]) assert.equal(judgeMissing(read, [odd]).length, 1)
-  same(judgeMissing(read, [{ result: undefined, timedOut: false, output: '1 failed' }]), [/without a result/])
-  same(judgeMissing(read, [run({}), { result: undefined, timedOut: true, output: '' }]), [/didn't finish/])
-  same(judgeMissing(read, [{ result: { status: 'failed', tests: [], errors: [{ file: null, line: null, text: 'SyntaxError: x' }] }, timedOut: false, output: '' }]), [/SyntaxError: x/])
+  for (const odd of [run(), run({}), run(missing, missing), run({ ...missing, wantsStatus: 'failed' }), run({ status: 'skipped' }), run({ status: 'interrupted' })]) assert.equal(why(read, [odd]).length, 1)
+  same(why(read, [{ result: undefined, timedOut: false, output: '1 failed' }]), [/without a result/])
+  same(why(read, [run({}), { result: undefined, timedOut: true, output: '' }]), [/didn't finish/])
+  same(why(read, [{ result: { status: 'failed', tests: [], errors: [{ file: null, line: null, text: 'SyntaxError: x' }] }, timedOut: false, output: '' }]), [/SyntaxError: x/])
+})
+
+test('says which criteria work already, but only when nothing else is wrong with the tests', () => {
+  const [one] = read
+  const two = { ...one!, line: 9, title: 'R1.2: it goes away', criterion: 'R1.2' }
+  const again = { ...one!, line: 15, title: 'R1.1: also at night' }
+  const run = (tests: typeof read, changes: Partial<BrowserTest> = {}, project = '390 px') =>
+    ({ result: { status: 'failed', errors: [], tests: tests.map(({ title }) => browserTest({ title, project, ...changes })) }, timedOut: false, output: '' })
+  const failing = { status: 'failed', failures: [{ line: 5, text: 'expect(locator).toBeVisible() failed' }] }
+  const join = (...runs: ReturnType<typeof run>[]) => ({ ...runs[0]!, result: { ...runs[0]!.result, tests: runs.flatMap(({ result }) => result.tests) } })
+  const passing = (tests: typeof read, ...runs: ReturnType<typeof run>[]) => judgeMissing(tests, runs).passing
+
+  assert.deepEqual(passing([one!], run([one!]), run([one!], {}, '1280 px')), ['R1.1'])
+  assert.deepEqual(passing([one!, two], run([one!, two]), run([one!, two], {}, '1280 px')), ['R1.1', 'R1.2'])
+  assert.deepEqual(passing([one!, two], join(run([one!]), run([two], failing)), run([one!], {}, '1280 px')), ['R1.1'], 'the other one still has to be built')
+  assert.deepEqual(passing([one!, again], run([one!, again]), run([one!, again], {}, '1280 px')), ['R1.1'])
+  // A test that can't work, or didn't run, is a mistake in the tests, and nobody can wave that through.
+  assert.deepEqual(passing([one!, two], join(run([one!]), run([two], { status: 'failed', failures: [{ line: 5, text: 'TypeError: x' }] })), run([one!], {}, '1280 px')), [])
+  assert.deepEqual(passing([one!, two], run([one!]), run([one!], {}, '1280 px')), [])
+  assert.deepEqual(passing([one!], run([one!])), [])
 })

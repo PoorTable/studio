@@ -14,7 +14,7 @@ export const settings: Settings = {
 
 export function appState(changes: Partial<AppState> = {}): AppState {
   return {
-    id: 'twosome', name: 'Twosome', step: 'building', running: true, needsYou: false,
+    id: 'twosome', name: 'Twosome', step: 'building', running: true, needsYou: false, changed: false,
     idea: 'A habit tracker for couples', folder: '/nowhere', settings, sentTo: ['Anthropic'], waiting: null, doing: null,
     conversation: [], brief: null, look: null, tasks: [], preview: null, costUsd: null, minutes: 0,
     ...changes,

@@ -135,6 +135,12 @@ export function openRepository(folder: string) {
     return head()
   }
 
+  /** Whether the folder or its branch holds anything else than this commit. Only looks. */
+  async function differsFrom(commit: string): Promise<boolean> {
+    const [now, status] = await Promise.all([head(), git(place, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=all'])])
+    return now !== commit || status.length > 0
+  }
+
   /** The same work on top of another commit. Null when both changed the same file. */
   async function onto(base: string, draft: Draft, name: string): Promise<string | null> {
     if (draft.base === base) return draft.commit
@@ -167,7 +173,7 @@ export function openRepository(folder: string) {
     if (names.length > 0) await git(place, ['update-ref', '--stdin'], { input: names.map((name) => `delete ${name}\n`).join('') })
   }
 
-  return { folder, place, create, tree, read, write, squash, parentOf, head, moveTo, changedByUser, onto, copyTo, difference, forgetDrafts }
+  return { folder, place, create, tree, read, write, squash, parentOf, head, moveTo, changedByUser, differsFrom, onto, copyTo, difference, forgetDrafts }
 }
 
 const UNFINISHED = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase' }

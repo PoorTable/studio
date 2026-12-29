@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { CheckResult } from '@studio/project'
@@ -37,6 +37,15 @@ test('checks a project as it is now, and changes nothing in it', async (t) => {
   assert.deepEqual([gitIn(folder, 'rev-parse', 'HEAD'), gitIn(folder, 'for-each-ref')], before)
   assert.equal(gitIn(folder, 'status', '--porcelain'), status)
   assert.deepEqual(readdirSync(join(home, 'check')), [])
+})
+
+test('names the criteria whose tests nobody has seen failing', async (t) => {
+  const { folder, check } = await finishedApp(t)
+  assert.deepEqual((await check()).neverFailed, [])
+  const file = join(folder, 'studio/evidence/T1/result.json')
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), neverFailed: ['R1.1'] }))
+  const { checks, neverFailed } = await check()
+  assert.deepEqual([checks.every(({ outcome }) => outcome === 'passed'), neverFailed], [true, ['R1.1']])
 })
 
 test('says when the folder holds no app', async (t) => {
