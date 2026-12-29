@@ -65,10 +65,10 @@ export async function openRooms(copy: string) {
         env: { STUDIO_RESULT: result.folder, STUDIO_PACKAGES: copy, NEXT_TELEMETRY_DISABLED: '1' },
       }
     },
-    /** A folder that more than one job may write to. */
+    /** A new folder that a site and its tests may both write to. Two sites at a time must not share one. */
     async shared(): Promise<string> {
-      const folder = join(workspace.folder, 'shared')
-      await mkdir(folder, { recursive: true, mode: 0o700 })
+      const folder = join(workspace.folder, `shared-${randomUUID()}`)
+      await mkdir(folder, { mode: 0o700 })
       return folder
     },
     async close(): Promise<void> {
