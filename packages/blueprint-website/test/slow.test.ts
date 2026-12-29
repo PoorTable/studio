@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { websiteBlueprint } from '../src/index.ts'
 import { bakeryLook } from './looks.ts'
+import { methodsThatReachPlaywright } from './playwright-types.ts'
 import { write } from './project.ts'
 
 const PACKAGE = join(import.meta.dirname, '..')
@@ -59,6 +60,8 @@ test('a project from the first file to the finished site', { skip, timeout: 15 *
   await timed('install', () => blueprint.install(folder))
   execFileSync('npx', ['playwright', 'install', 'chromium-headless-shell'], { cwd: folder, stdio: 'ignore' })
   t.diagnostic(`size: ${execFileSync('du', ['-sm', folder], { encoding: 'utf8' }).split('\t')[0]} MB`)
+
+  assert.deepEqual(methodsThatReachPlaywright(join(folder, 'node_modules/playwright-core/types/types.d.ts')), [], 'tests may take these apart')
 
   // An empty site passes everything, and so does one that uses every component.
   await passes('check')
