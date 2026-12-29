@@ -43,6 +43,8 @@ jobs:
           sudo cp packages/boundary/linux/studio-bwrap /etc/apparmor.d/
           sudo apparmor_parser -r /etc/apparmor.d/studio-bwrap
           node packages/cli/src/main.ts doctor
+      - name: Install the browser that the checks use
+        run: npx --yes playwright@1.66.1 install --with-deps chromium-headless-shell
       - run: npm test
       - name: Undo it, as docs/linux.md says
         run: |
