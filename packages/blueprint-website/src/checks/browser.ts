@@ -4,10 +4,12 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pictureName, type BrowserOrder, type BrowserResult } from '../../inside/results.ts'
 import type { ReadTest } from '../../inside/read-tests.ts'
-import { programIn, runIn, type Room, type Rooms } from './rooms.ts'
+import { readBytes } from './result.ts'
+import { programIn, runIn, type Room } from './rooms.ts'
 import type { Site } from './site.ts'
 
 const TIME_LIMIT_MS = 10 * 60_000
+const LARGEST_FILE = 50_000_000
 const SYSTEMS_CACHE = process.platform === 'darwin' ? join(homedir(), 'Library/Caches') : process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache')
 /** Where Playwright keeps its own browsers. */
 export const BROWSERS = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(SYSTEMS_CACHE, 'ms-playwright')
@@ -20,23 +22,26 @@ export interface Ran {
   timedOut: boolean
   /** The end of what it printed. Untrusted. */
   output: string
-  /** Where the picture of a test should be. */
-  picture(project: string, test: Pick<ReadTest, 'file' | 'title'>): string
+  /** The picture or the recording of a test, if there is one. Untrusted. */
+  file(kind: 'png' | 'webm', project: string, test: { file: string; title: string }): Promise<Buffer | undefined>
 }
 
 /** Runs tests in Playwright's own browser, next to the site and in limits of their own. */
-export async function runBrowser(copy: string, room: Room, site: Site, { tests, record = [], ...order }: Omit<BrowserOrder, 'tests' | 'record'> & { tests: ReadTest[]; record?: ReadTest[] }, signal: AbortSignal): Promise<Ran> {
+export async function runBrowser(copy: string, room: Room, site: Site, { tests, ...order }: Omit<BrowserOrder, 'tests'> & { tests: ReadTest[] }, signal: AbortSignal): Promise<Ran> {
   const [support, inside, pictures] = [join(room.folder, 'tests/support'), join(room.folder, '.studio'), join(room.policy.tempDir, 'pictures')]
   await rename(join(support, 'index.ts'), join(support, 'project.ts'))
   await Promise.all([
     cp(join(inside, 'support.ts'), join(support, 'index.ts')), cp(join(inside, 'pages.spec.ts'), join(room.folder, 'tests/pages.spec.ts')), mkdir(pictures),
-    writeFile(join(inside, 'order.json'), JSON.stringify({ ...order, tests: tests.map(pattern), record: record.map(pattern) } satisfies BrowserOrder)),
+    writeFile(join(inside, 'order.json'), JSON.stringify({ ...order, tests: tests.map(pattern) } satisfies BrowserOrder)),
   ])
   const policy = { ...room.policy, agentHome: join(site.database, '..'), readable: [...room.policy.readable, BROWSERS], localPorts: [site.port], browser: true }
   const { code, timedOut, output, result } = await runIn({ ...room, policy }, ['node', '--disable-sigusr1', programIn(copy, '@playwright/test/cli.js'), 'test', '--config', '.studio/browser.config.ts'], {
     env: { HOME: room.policy.agentHome, DATABASE_FILE: site.database, STUDIO_SITE: `http://127.0.0.1:${site.port}`, PLAYWRIGHT_BROWSERS_PATH: BROWSERS }, timeLimitMs: TIME_LIMIT_MS, signal,
   })
-  return { result: result as BrowserResult | undefined, passed: code === 0, timedOut, output, picture: (project, { file, title }) => join(pictures, pictureName(project, file, title)) }
+  return {
+    result: result as BrowserResult | undefined, passed: code === 0, timedOut, output,
+    file: (kind, project, { file, title }) => readBytes(join(pictures, `${pictureName(project, file, title)}.${kind}`), LARGEST_FILE),
+  }
 }
 
 /** Playwright matches against the project, the file and the titles, with a space between them. */

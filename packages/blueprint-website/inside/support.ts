@@ -6,6 +6,8 @@ import { accessibilityProblems, test as base } from './project'
 export { expect, followMenu } from './project'
 
 const TALLEST = 4000
+/** Pictures go into Git, so one full of photos shows only the first screen. */
+const LARGEST = 3_000_000
 
 /** Like the project's own `test`. Also keeps what the page looks like when a test has ended. */
 export const test = base.extend<{ seen: void }>({
@@ -25,10 +27,12 @@ export const test = base.extend<{ seen: void }>({
     }
     if (info.errors.length > 0 || !page.url().startsWith('http')) return
     await page.evaluate(() => document.fonts.ready)
-    const { width } = page.viewportSize()!
-    const height = await page.evaluate(() => document.documentElement.scrollHeight)
-    await page.screenshot({ path: `${path}.png`, fullPage: true, animations: 'disabled', clip: { x: 0, y: 0, width, height: Math.min(height, TALLEST) } })
-    const seen: Seen = { path: new URL(page.url()).pathname, main: await page.locator('main').first().boundingBox({ timeout: 1000 }).catch(() => null), accessibility: await accessibilityProblems(page) }
+    const { width, height: screen } = page.viewportSize()!
+    const { height, scrolled } = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, scrolled: scrollY }))
+    const take = (tallest: number) => page.screenshot({ path: `${path}.png`, fullPage: true, animations: 'disabled', clip: { x: 0, y: 0, width, height: Math.min(height, tallest) } })
+    if ((await take(TALLEST)).length > LARGEST) await take(screen)
+    const main = await page.locator('main').first().boundingBox({ timeout: 1000 }).catch(() => null)
+    const seen: Seen = { path: new URL(page.url()).pathname, main: main && { ...main, y: main.y + scrolled }, accessibility: await accessibilityProblems(page) }
     info.annotations.push({ type: 'studio-seen', description: JSON.stringify(seen) })
   }, { auto: true }],
 })

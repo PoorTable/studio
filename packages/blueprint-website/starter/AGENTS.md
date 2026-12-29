@@ -31,6 +31,13 @@ Import with `@/ui`, `@/features/<name>` and `@/database`, and with `./file` insi
 - Every page has one `Page`, and one main heading that comes from it or from its `Hero`. Say something useful when a list is empty.
 - Words follow `studio/design/brand.md`. Pictures and other files go into `public/`. Nothing is loaded from another server.
 
+## Acceptance tests
+
+- `tests/acceptance/R1.spec.ts` has the tests of requirement R1. A title starts with its criterion: `test('R1.2: a name is needed', async ({ page }) => { … })`.
+- Import `test`, `expect` and `followMenu` from `../support`, and nothing else. Every test starts with an empty site, on a phone and on a wide screen.
+- Do what a visitor does: `page.goto('/shop')`, `getByRole`, `fill`, `click`. No `evaluate`, no `route`, no `waitForTimeout`, no `try`, no `.only` and no `.skip`.
+- Look at the result with `await expect(…)`, at both widths, and end on the page that shows it.
+
 ## Before you're done
 
 Run `npm run check`. It has to pass. Fix the cause of a problem and never the check: leave `checks/`, `eslint.config.js` and the other settings as they are. No leftovers: no unused code, no `console.log`, no comments that repeat the code.

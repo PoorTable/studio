@@ -40,7 +40,8 @@ export interface BrowserResult { status: string; tests: BrowserTest[]; errors: (
 export interface BrowserOrder {
   /** Patterns for `<file> <title>`. */
   tests: string[]
-  record: string[]
+  /** Runs them once, slow enough to follow, and records them. */
+  isRecording: boolean
   /** Whether to look at every page with a fixed address as well. */
   pages: boolean
   /** How long to wait for something to appear. */

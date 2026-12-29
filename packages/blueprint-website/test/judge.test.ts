@@ -51,7 +51,7 @@ Unexpected token CurlyBracketBlock
   ])
   same(buildFailures('✓ Running\n> Build error occurred\nError: Something else\n    at x (/y.js:1:1)'), [/^The site can't be built: Error: Something else$/])
   same(buildFailures(''), [/^The site can't be built, and the build didn't say why\.$/])
-  assert.deepEqual(siteErrors('✓ Ready\n⨯ Error: near "x": syntax error\n    at j (/x:1:1)\n⨯ Error: near "x": syntax error\n⨯ TypeError: y'), ['Error: near "x": syntax error', 'TypeError: y'])
+  assert.deepEqual(siteErrors('✓ Ready\n⨯ Error: near "x": syntax error\n    at j (/x:1:1)\n⨯ Error: near "x": syntax error\n⨯ TypeError: y'), ['Error: near "x": syntax error', 'TypeError: y'].map((error) => `The site reported an error while the tests ran: ${error}`))
 })
 
 const unit = (changes: Partial<UnitResult['files'][number]> = {}, test: Partial<UnitResult['files'][number]['tests'][number]> = {}): UnitResult => ({
@@ -82,13 +82,13 @@ const seen = { path: '/', main: null, accessibility: [] }
 const browserTest = (changes: Partial<BrowserTest> = {}): BrowserTest => ({ project: '390 px', file: read[0]!.file, title: read[0]!.title, line: 3, status: 'passed', wantsStatus: 'passed', checks: 1, failures: [], seen, ...changes })
 const both = (changes: Partial<BrowserTest> = {}): BrowserResult => ({ status: 'passed', errors: [], tests: [browserTest(changes), browserTest({ ...changes, project: '1280 px' })] })
 const pictures: Shown = { has: () => true }
-const judge = (result: BrowserResult | undefined, { passed = true, pages = [] as string[], shown = pictures, output = '', timedOut = false, log = '' } = {}) => judgeBrowser({ tests: read, pages, ran: { result, passed, timedOut, output }, shown, log })
+const judge = (result: BrowserResult | undefined, { passed = true, pages = [] as string[], shown = pictures, output = '', timedOut = false } = {}) => judgeBrowser({ tests: read, pages, ran: { result, passed, timedOut, output }, shown })
 
 test('acceptance tests count only when each was seen to pass, once, at both widths', () => {
   assert.deepEqual(judge(both()), { failures: [], failed: new Set() })
   const failed = both({ status: 'failed', failures: [{ line: 5, text: 'expect(locator).toBeVisible() failed\n\nLocator: x' }], seen: null })
-  const { failures, failed: titles } = judge({ ...failed, status: 'failed' }, { passed: false, log: '⨯ Error: no such table: habits\n' })
-  same(failures, [/^tests\/acceptance\/R1\.spec\.ts:5 \[390 px, 1280 px\] "R1\.1: a habit stays" failed: expect\(locator\)\.toBeVisible\(\) failed Locator: x$/, /^The site reported an error while the tests ran: Error: no such table: habits$/])
+  const { failures, failed: titles } = judge({ ...failed, status: 'failed' }, { passed: false })
+  same(failures, [/^tests\/acceptance\/R1\.spec\.ts:5 \[390 px, 1280 px\] "R1\.1: a habit stays" failed: expect\(locator\)\.toBeVisible\(\) failed Locator: x$/])
   assert.deepEqual([...titles], ['R1.1: a habit stays'])
 
   const [one] = both().tests
@@ -111,7 +111,7 @@ test('a run that says one thing and ends another way is a failure', () => {
   // After ten failures the rest doesn't run, and one line says so.
   const many = Array.from({ length: 12 }, (_, index) => ({ ...read[0]!, title: `R1.1: ${index}` }))
   const some = many.slice(0, 5).flatMap(({ title }) => ['390 px', '1280 px'].map((project) => browserTest({ title, project, status: 'failed', failures: [{ line: 1, text: title }] })))
-  const { failures } = judgeBrowser({ tests: many, pages: [], ran: { result: { status: 'failed', tests: some, errors: [] }, passed: false, timedOut: false, output: '' }, shown: pictures, log: '' })
+  const { failures } = judgeBrowser({ tests: many, pages: [], ran: { result: { status: 'failed', tests: some, errors: [] }, passed: false, timedOut: false, output: '' }, shown: pictures })
   assert.equal(failures.length, 6)
   assert.match(failures.at(-1)!, /^7 more tests didn't run/)
 })

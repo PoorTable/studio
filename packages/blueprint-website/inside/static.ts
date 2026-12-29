@@ -16,10 +16,10 @@ const run = (...command: string[]) => new Promise<Lines>((resolve) => {
   })
 })
 
-async function code(): Promise<Lines> {
-  const types = await run(join(process.env.STUDIO_PACKAGES!, 'node_modules/next/dist/bin/next'), 'typegen')
-  return types.passed ? run('checks/code.ts') : types
+async function types(): Promise<Lines> {
+  const generated = await run(join(process.env.STUDIO_PACKAGES!, 'node_modules/next/dist/bin/next'), 'typegen')
+  return generated.passed ? run('checks/code.ts', 'types') : generated
 }
 
-const [codeResult, modules, design] = await Promise.all([code(), run('checks/modules.ts'), run('checks/design.ts')])
-save(key, { code: codeResult, modules, design, tests: readTests('tests/acceptance', before!, own) })
+const [typed, linted, modules, design] = await Promise.all([types(), run('checks/code.ts', 'lint', 'circles'), run('checks/modules.ts'), run('checks/design.ts')])
+save(key, { code: { passed: typed.passed && linted.passed, lines: [typed, linted].filter(({ passed }) => !passed).flatMap(({ lines }) => lines) }, modules, design, tests: readTests('tests/acceptance', before!, own) })
