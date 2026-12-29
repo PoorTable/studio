@@ -1,16 +1,21 @@
 import { Brief, parseAs, Plan, TaskEvidence, type Blueprint, type CheckResult, type Task } from '@studio/project'
-import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
 import { cp, mkdir, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readResult, removeFolder } from './leftovers.ts'
+import { checkPlace } from './check-places.ts'
+import { readResult } from './leftovers.ts'
+import { unproven } from './proof.ts'
 import { openRepository, type Repository } from './repository.ts'
 import { LOCK_FILE } from './workshop.ts'
 
 export interface ProjectChecks {
   name: string | null
+  /** Every check passed, and together they show everything that the brief asks for. */
+  passed: boolean
   /** Without those that compare a change with what was there before. */
   checks: CheckResult[]
+  /** What these checks don't show, also when all of them passed. */
+  open: string[]
   /** Criteria whose parts aren't built yet, so nothing was expected of them. */
   unbuilt: string[]
   /** Criteria that only a person can judge. */
@@ -37,12 +42,12 @@ export async function checkProject({ folder: given, home, blueprint, onResult, s
   if (!head) throw new Error(`${folder} isn't an app that Studio made. Go to the folder of one, then try again.`)
   await mkdir(home, { recursive: true, mode: 0o700 })
   // Not in the temp folder, where previews keep a processor busy.
-  const place = join(await realpath(home), 'check', randomUUID())
+  const { folder: place, remove } = await checkPlace(join(await realpath(home), 'check'))
   try {
     const [copy, evidence] = [join(place, 'copy'), join(place, 'evidence')]
     await Promise.all([copy, evidence].map((path) => mkdir(path, { recursive: true, mode: 0o700 })))
     const repository = openRepository(copy)
-    await openRepository(folder).copyTo(copy, head, { history: 1 })
+    await (signal ? openRepository(folder).until(signal) : openRepository(folder)).copyTo(copy, head, { history: 1 })
     const { files, problems } = await readResult(repository, head, folder, join(place, 'rules'))
     if (problems.length > 0) throw new Error(`Some files here can't be checked:\n${problems.join('\n')}`)
     if (files.size > 0) await repository.moveTo(await repository.write({ parent: head, files, message: 'As it is now', name: 'now' }), head)
@@ -52,24 +57,35 @@ export async function checkProject({ folder: given, home, blueprint, onResult, s
 
     const [brief, plan] = [await read(repository, commit, 'studio/brief.yaml', Brief), await read(repository, commit, 'studio/plan.yaml', Plan)]
     if (!brief) throw new Error('studio/brief.yaml is missing, so nothing says what this app should do.')
-    const built = new Set((await Promise.all((plan?.tasks ?? []).map(({ id }) => read(repository, commit, `studio/evidence/${id}/result.json`, TaskEvidence))))
-      .flatMap((result) => result?.criteria.map(({ id }) => id) ?? []))
+    const saved = await savedResults(repository, commit)
+    const built = new Set(saved.flatMap(({ criteria }) => criteria.map(({ id }) => id)))
     const all = brief.requirements.flatMap(({ criteria }) => criteria)
     const task: Task = {
       id: 'T0', title: 'Everything that is built', module: 'everything', details: '', files: [], names: [], dependsOn: [], packages: [], components: [],
       criteria: all.map(({ id }) => id).filter((id) => built.has(id)),
     }
-    const { checks } = await blueprint.checks.run({ copy, base: commit, task, plan: plan ?? { tasks: [] }, brief, evidence, finished: [] }, (result) => {
+    const { checks, criteria } = await blueprint.checks.run({ copy, base: commit, task, plan: plan ?? { tasks: [] }, brief, evidence, finished: [] }, (result) => {
       if (!isAboutAChange(result)) onResult?.(result)
     }, signal)
     signal?.throwIfAborted()
+    // As if each part had been tested just now, with the words that its tests were written for.
+    const now = saved.map((each) => ({ evidence: { ...each, checks, criteria: each.criteria.map((old) => criteria.find(({ id }) => id === old.id) ?? old) } }))
+    const missing = plan?.tasks.filter(({ id }) => !saved.some(({ task }) => task === id)).map(({ id, title }) => `${id}: “${title}” isn't built yet.`)
+    const open = [...(missing ?? ['studio/plan.yaml is missing, so nothing says which parts this app has.']), ...unproven(brief.requirements, now)]
     return {
-      name: brief.name, checks: checks.filter((each) => !isAboutAChange(each)), unbuilt: all.map(({ id }) => id).filter((id) => !built.has(id)),
+      name: brief.name, passed: open.length === 0 && checks.every(({ outcome }) => outcome === 'passed'), open,
+      checks: checks.filter((each) => !isAboutAChange(each)), unbuilt: all.map(({ id }) => id).filter((id) => !built.has(id)),
       byHand: all.filter(({ id, test }) => test === 'by-hand' && built.has(id)).map(({ id }) => id),
     }
   } finally {
-    await removeFolder(place)
+    await remove()
   }
+}
+
+/** The results of all parts, also of those from before the last change. */
+async function savedResults(repository: Repository, commit: string): Promise<TaskEvidence[]> {
+  const paths = [...(await repository.tree(commit)).keys()].filter((path) => /^studio\/evidence\/[^/]+\/result\.json$/.test(path))
+  return (await Promise.all(paths.map((path) => read(repository, commit, path, TaskEvidence)))).filter((each) => each !== null)
 }
 
 /** The packages that the lock file lists: those that Studio put into the project, or newly installed ones. */
