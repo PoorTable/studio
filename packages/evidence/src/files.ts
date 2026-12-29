@@ -1,6 +1,5 @@
 // Everything in a project may be hostile, so no link in it is followed, neither to read nor to write.
-import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const LARGEST_TEXT = 2_000_000
@@ -43,15 +42,4 @@ export async function ownFolder(project: string, path: string): Promise<void> {
   const { found } = await lookAt(project, path)
   if (found === 'link') throw new Error(`${join(project, path)} is a link or lies behind one. Remove the link and try again.`)
   await mkdir(join(project, path), { recursive: true })
-}
-
-/** Writes beside the file and renames, which replaces a link instead of writing through it. */
-export async function replaceFile(file: string, content: string): Promise<void> {
-  const draft = `${file}.${randomUUID()}.tmp`
-  try {
-    await writeFile(draft, content, { flag: 'wx' })
-    await rename(draft, file)
-  } finally {
-    await rm(draft, { force: true })
-  }
 }

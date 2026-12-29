@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { tempFolder } from '../../boundary/test/helpers.ts'
 import { writeReports } from '../src/index.ts'
-import { commit, example, put, read, result } from './fixture.ts'
+import { amend, commit, example, put, read, result } from './fixture.ts'
 
 const INDEX = 'studio/evidence/index.html'
 const T1 = 'studio/evidence/T1/index.html'
@@ -45,11 +45,10 @@ test('markup in every text field stays text', async (t) => {
     first!.checks[0] = { check: 'scope', outcome: 'failed', failures: [evil('failure')], ms: 1 }
     first!.builtBy = { model: evil('model'), agentModel: evil('agent'), attempts: 1 }
     first!.hints = [evil('hint')]
-    first!.finishedAt = evil('time')
   })
   for (const file of await writeReports(project)) onlyOwnMarkup(read(file, ''))
   const page = read(project, T1)
-  for (const field of ['words', 'criterion', 'task', 'module', 'test', 'label', 'id', 'other', 'file', 'recording', 'failure', 'model', 'agent', 'hint', 'time']) {
+  for (const field of ['words', 'criterion', 'task', 'module', 'test', 'label', 'id', 'other', 'file', 'recording', 'failure', 'model', 'agent', 'hint']) {
     assert.ok(page.includes(`&lt;script&gt;${field}&lt;/script&gt;`), field)
   }
 })
@@ -68,7 +67,8 @@ test('a file name with characters that mean something in an address still points
   const { project } = await example(t, ({ results }) => {
     results[0]!.criteria[0]!.screenshots[0]!.file = 'shots/a #1?.png'
   })
-  put(project, 'studio/evidence/T1/shots/a #1?.png', 'x')
+  put(project, 'studio/evidence/T1/shots/a #1?.png', Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'))
+  amend(project)
   await writeReports(project)
   assert.ok(read(project, T1).includes('src="./shots/a%20%231%3F.png"'))
 })

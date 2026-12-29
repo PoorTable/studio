@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { everyState, usualApps } from '../demo/apps.ts'
+import { overall } from '../browser/results.ts'
 import { SITE_PAGES } from '../demo/site.ts'
 import { demoStudio } from '../demo/studio.ts'
 
@@ -44,6 +45,14 @@ test('every app in the demo has the form that Studio promises, and its files are
       if (address?.startsWith(site)) assert.ok(new URL(address).pathname in SITE_PAGES, `${app.id}: ${address} doesn't exist`)
     }
   }
+})
+
+test('the finished apps in the demo are as proven as they look', () => {
+  const [, , plot] = usualApps(site) as [AppState, AppState, AppState]
+  const proven = (id: string) => overall(everyState(site).find((app) => app.id === id)!.brief!, everyState(site).find((app) => app.id === id)!.tasks)
+  const { all, passed, byHand } = overall(plot.brief!, plot.tasks)
+  assert.deepEqual([all, passed, byHand], [4, 3, 1])
+  assert.deepEqual([proven('all-proven').passed, proven('part-shown').passed, proven('not-finished').passed], [4, 2, 1])
 })
 
 test('the demo covers each thing that an app can wait for', () => {

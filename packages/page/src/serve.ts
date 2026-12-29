@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { notFound, readBody, Refusal, sendJson } from './answer.ts'
 import { eventsFor } from './events.ts'
+import { entryPage } from './entry-page.ts'
 import { sendEvidence } from './evidence.ts'
 import { loadPageFiles } from './files.ts'
 import { guardFor } from './guard.ts'
@@ -25,13 +26,25 @@ const HEADERS = {
   'cache-control': 'no-store',
 }
 
+export interface PageOptions {
+  port?: number
+  /** Gets the next address each time one was used, for a user whose browser lost its way in. */
+  onNewAddress?(url: string): void
+}
+
+export interface ServedPage {
+  /** Always the newest address. Each works once. */
+  readonly url: string
+  close(): Promise<void>
+}
+
 /** Serves Studio's page to one browser on this computer. Closing it leaves `studio` running. */
-export async function servePage(studio: Studio, options: { port?: number } = {}): Promise<{ url: string; close(): Promise<void> }> {
+export async function servePage(studio: Studio, options: PageOptions = {}): Promise<ServedPage> {
   const files = await loadPageFiles()
   const server = createServer()
   await listen(server, options.port ?? 0)
   const { port } = server.address() as AddressInfo
-  const guard = guardFor(port)
+  const guard = guardFor(port, options.onNewAddress)
   const events = eventsFor(studio, port)
 
   /** What each address does. An address is a list of its parts. */
@@ -90,15 +103,17 @@ export async function servePage(studio: Studio, options: { port?: number } = {})
     try {
       const verdict = guard.check(request)
       if ('refused' in verdict) throw new Refusal(403, verdict.refused)
-      if ('next' in verdict) await handle(request, response)
-      else response.writeHead(303, { location: '/', ...('cookie' in verdict && { 'set-cookie': verdict.cookie }) }).end()
+      if ('home' in verdict) return void response.writeHead(303, { location: '/' }).end()
+      response.setHeader('set-cookie', verdict.cookie)
+      if (verdict.secret === null) await handle(request, response)
+      else response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(entryPage(verdict.secret))
     } catch (error) {
       refuse(request, response, error)
     }
   })
 
   return {
-    url: guard.url,
+    get url() { return guard.url() },
     async close() {
       const closed = once(server, 'close')
       server.close()

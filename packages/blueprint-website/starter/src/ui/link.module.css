@@ -1,0 +1,11 @@
+.link {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-color: var(--color-primary);
+  text-decoration-thickness: var(--line-thick);
+  text-underline-offset: var(--space-1);
+}
+
+@media (hover: hover) {
+  .link:hover { text-decoration-color: currentColor; }
+}

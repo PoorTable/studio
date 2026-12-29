@@ -45,8 +45,16 @@ export function result(task: string, criterion: string): TaskEvidence {
     builtBy: { model: 'deepseek', agentModel: 'deepseek-chat', attempts: 2 },
     costUsd: 0.04,
     hints: ['Server Actions in Next.js 16'],
-    finishedAt: '2026-12-29T10:00:00.000Z',
+    finishedAt: task === 'T1' ? '2026-12-29T10:00:00.000Z' : '2026-12-29T11:00:00.000Z',
   }
+}
+
+/** The words that each result was tested with, as the engine records them. */
+function wordsFor(brief: Brief, value: TaskEvidence): Record<string, string> {
+  const ids = new Set(value.criteria.map((each) => each.id))
+  return Object.fromEntries(brief.requirements
+    .filter((requirement) => requirement.criteria.some(({ id }) => ids.has(id)))
+    .flatMap((requirement) => [[requirement.id, requirement.text], ...requirement.criteria.map(({ id, text }) => [id, text])]))
 }
 
 /** A one-pixel PNG. */
@@ -73,6 +81,12 @@ export function commit(project: string, message = 'work'): string {
   return git(project, 'rev-parse', 'HEAD')
 }
 
+/** Takes what changed into the last commit, so that it counts as saved with the results. */
+export function amend(project: string): void {
+  git(project, 'add', '-A')
+  git(project, 'commit', '-q', '--amend', '--no-edit', '--allow-empty')
+}
+
 export function addResult(project: string, value: TaskEvidence): void {
   const folder = `studio/evidence/${value.task}`
   put(project, `${folder}/result.json`, JSON.stringify(value, null, 2))
@@ -86,6 +100,8 @@ export async function example(t: { after(work: () => void): void }, change: (par
   const project = tempFolder(t)
   const parts = { brief: brief(), plan: plan(), results: [result('T1', 'R1.1'), result('T2', 'R2.1')] }
   change(parts)
+  for (const each of parts.results) each.words ??= wordsFor(parts.brief, each)
+  put(project, 'src/app/page.tsx', 'export default () => null\n')
   mkdirSync(join(project, 'studio'))
   await writeYaml(join(project, 'studio/brief.yaml'), parts.brief)
   await writeYaml(join(project, 'studio/plan.yaml'), parts.plan)
