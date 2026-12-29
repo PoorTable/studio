@@ -56,6 +56,29 @@ describe('a commit that the user makes while Studio', { concurrency: 4 }, () => 
     })
   }
 
+  test('checks what the user changed before stays as well, and is checked too', async (t) => {
+    const w = world(t)
+    const now = [['T1/evidence', 'first.txt'], ['adopted', 'second.txt']] as const
+    let done = 0
+    w.options.now = () => {
+      const [draft, file] = now[done] ?? []
+      if (draft && existsSync(join(projectOf(w), '.git/refs/studio', draft))) {
+        done++
+        writeFileSync(join(projectOf(w), file!), 'mine\n')
+        byUser(projectOf(w), 'add', file!)
+        byUser(projectOf(w), 'commit', '-qm', `Add ${file}`)
+      }
+      return new Date()
+    }
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    await agreeUntil(studio, id, isDone)
+    const folder = projectOf(w)
+    assert.deepEqual([done, readFileSync(join(folder, 'first.txt'), 'utf8'), readFileSync(join(folder, 'second.txt'), 'utf8')], [2, 'mine\n', 'mine\n'])
+    for (const title of ['Add first.txt', 'Add second.txt', 'T1: Build part 1']) assert.ok(titles(folder).includes(title), title)
+    assert.ok(gitIn(folder, 'ls-tree', '--name-only', w.blueprint.seen.requests.at(-1)!.base).includes('second.txt'), 'both were checked')
+  })
+
   test('works on the same file stops Studio with a way to bring both together', async (t) => {
     const w = world(t)
     const file = 'studio/design/tokens.json'
