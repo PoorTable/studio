@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
+import { allowOwnServers, takenPorts } from './own-servers.ts'
 import { defaultPrivateRoots, toSandboxConfig, type Policy } from './policy.ts'
 import { shellQuote } from './quote.ts'
 
@@ -97,7 +98,9 @@ async function open(policy: Policy & { privateRoots: string[] }): Promise<Bounda
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
       // On Linux the sandbox has a network of its own, so a local model is only reachable through the proxy.
       if (process.platform === 'linux') inside.push('NO_PROXY=', 'no_proxy=')
-      const line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash')
+      let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash')
+      // On Linux every job has a network of its own, where it can do this anyway.
+      if (policy.ownServers && process.platform === 'darwin') line = allowOwnServers(line, await takenPorts())
       assertOpen()
       const child = spawn(line, {
         shell: '/bin/bash',

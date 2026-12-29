@@ -18,6 +18,8 @@ export interface Policy {
   hosts: string[]
   /** Servers on this computer, such as 11434 for Ollama. */
   localPorts: number[]
+  /** Lets the job run servers of its own on this computer and connect to them. Takes macOS about five seconds. */
+  ownServers?: boolean
   /** Unreadable unless listed above. Defaults to `defaultPrivateRoots()`. */
   privateRoots?: string[]
 }
