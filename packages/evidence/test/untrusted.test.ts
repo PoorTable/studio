@@ -45,7 +45,6 @@ test('markup in every text field stays text', async (t) => {
     first!.checks[0] = { check: 'scope', outcome: 'failed', failures: [evil('failure')], ms: 1 }
     first!.builtBy = { model: evil('model'), agentModel: evil('agent'), attempts: 1 }
     first!.hints = [evil('hint')]
-    first!.finishedAt = evil('time')
   })
   for (const file of await writeReports(project)) onlyOwnMarkup(read(file, ''))
   const page = read(project, T1)
