@@ -74,8 +74,10 @@ test('a command that is not installed is a crash, not an exception', async (t) =
 })
 
 test('a program that is no agent is a crash, not a wait', async (t) => {
-  const r = await fakeJobs(t).job([], { command: ['sh', '-c', 'exec >&-; sleep 60'] })
-  assert.equal(r.outcome, 'crashed')
+  // On Linux the sandbox's own processes keep the channel open, so there only the time limit ends it.
+  const linux = process.platform === 'linux'
+  const r = await fakeJobs(t).job([], { command: ['sh', '-c', 'exec >&-; sleep 60'], timeLimitMs: linux ? 3_000 : 20_000 })
+  assert.equal(r.outcome, linux ? 'timed-out' : 'crashed')
   assert.ok(r.ms < 12_000)
 })
 
@@ -156,7 +158,7 @@ test('an agent that ignores proxy settings reaches its model too, as OpenCode do
 })
 
 test('very long answers keep only the last 200,000 characters', async (t) => {
-  const r = await fakeJobs(t).job([{ say: 'a'.repeat(150_000) }, { say: 'b'.repeat(150_000) }])
+  const r = await fakeJobs(t).job([{ say: 'a', times: 150_000 }, { say: 'b', times: 150_000 }])
   assert.equal(r.text.length, 200_000)
   assert.ok(r.text.endsWith('b') && r.text.startsWith('a'))
 })

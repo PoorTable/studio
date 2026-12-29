@@ -29,9 +29,10 @@ test('private folders are closed except what the job needs', () => {
   assert.deepEqual(paths(allowRead), [policy.workingCopy, policy.agentHome, policy.tempDir, '/Users/a/.nvm'])
 })
 
-test("Linux jobs can run the sandbox package's own helper, wherever Studio is installed", () => {
-  const extra = paths(toSandboxConfig(policy, 'linux').filesystem.allowRead).at(-1)!
-  assert.ok(existsSync(join(extra, 'x64', 'apply-seccomp')), extra)
+test('Linux jobs can run the two helpers they start through, wherever Studio is installed', () => {
+  const [helper, relay] = paths(toSandboxConfig(policy, 'linux').filesystem.allowRead).slice(-2)
+  assert.ok(existsSync(join(helper!, 'x64', 'apply-seccomp')), helper)
+  assert.ok(existsSync(relay!) && relay!.endsWith('relay.ts'), relay)
 })
 
 test('every path is literal, so brackets and stars are not patterns', () => {

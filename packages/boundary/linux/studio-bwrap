@@ -1,0 +1,8 @@
+# Ubuntu keeps ordinary programs from making namespaces of their own, which is how the sandbox
+# confines agents. This allows it for bubblewrap and what it starts, and for nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile studio-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}

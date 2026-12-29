@@ -51,6 +51,9 @@ const PIN = '.studio-boundary'
 /** On Linux every command starts through this program, also when Studio itself is in a private folder. */
 const LINUX_HELPER = join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/sandbox-runtime'))), '../vendor/seccomp')
 
+/** Runs inside Linux jobs that may reach a port of this computer. */
+export const RELAY = join(import.meta.dirname, 'relay.ts')
+
 export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = process.platform): SandboxRuntimeConfig {
   const { workingCopy, agentHome, tempDir, readable, hosts, localPorts } = policy
   // Linux hides a folder by mounting over it, which needs the folder to be there.
@@ -58,7 +61,7 @@ export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = 
   const own = [workingCopy, agentHome, tempDir]
   const onlyHere = platform === 'darwin'
     ? { readable: [], protected: [`/private${SHARED_TEMP}`, join(agentHome, PIN), join(tempDir, PIN)] }
-    : { readable: [LINUX_HELPER], protected: [] }
+    : { readable: [LINUX_HELPER, RELAY], protected: [] }
   return {
     network: {
       allowedDomains: [...hosts, ...localPorts.map((port) => `127.0.0.1:${port}`)],

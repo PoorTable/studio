@@ -23,7 +23,7 @@ test('keys never reach a result', async (t) => {
 
 test('a key cut in half by the length limit is hidden too', async (t) => {
   const secret = 'sk-12345678'
-  const r = await fakeJobs(t).job([{ say: `${secret}${'a'.repeat(200_000 - 5)}` }], { secrets: [secret] })
+  const r = await fakeJobs(t).job([{ say: secret }, { say: 'a', times: 200_000 - 5 }], { secrets: [secret] })
   assert.equal(r.outcome, 'finished', r.detail)
   assert.doesNotMatch(r.text, /45678/)
 })

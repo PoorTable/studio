@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 
 export type Step =
-  | { say: string }
+  | { say: string; times?: number }
   | { run: string[] }
   | { ask: string }
   | { cost: number }
@@ -43,7 +43,7 @@ agent({ name: 'fake' })
       sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: text.replace('$MODEL', model) } },
     })
     for (const step of script) {
-      if ('say' in step) await say(step.say)
+      if ('say' in step) await say(step.say.repeat(step.times ?? 1))
       if ('run' in step) {
         const { error } = spawnSync(step.run[0]!, step.run.slice(1), { stdio: 'ignore' })
         if (error) throw new RequestError(-32603, `could not start ${step.run[0]}: ${error.message}`)

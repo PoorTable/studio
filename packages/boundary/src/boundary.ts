@@ -1,14 +1,16 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
+import { mkdtempDisposable } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import { text } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
 import { isInside, nodePaths } from './paths.ts'
-import { defaultPrivateRoots, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
+import { defaultPrivateRoots, RELAY, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
 import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
 
@@ -43,7 +45,24 @@ export async function checkBoundary(): Promise<{ problems: string[]; warnings: s
   if (problems.length > 0 && process.platform === 'linux') {
     problems.push('To install what is missing: sudo apt-get install bubblewrap socat ripgrep')
   }
+  if (problems.length === 0 && process.platform === 'linux' && !isOpen) problems.push(...await tryOut())
   return { problems, warnings }
+}
+
+/** Runs a harmless program inside the limits. Some systems have all the tools and still forbid what they do. */
+async function tryOut(): Promise<string[]> {
+  await using folder = await mkdtempDisposable(join(tmpdir(), 'studio-check-'))
+  const boundary = await openBoundary({
+    workingCopy: folder.path, agentHome: folder.path, tempDir: folder.path, readable: [], hosts: [], localPorts: [],
+  })
+  try {
+    const { exited, stderr } = await boundary.start(['true'], {})
+    const [{ code }, said] = await Promise.all([exited, text(stderr)])
+    if (code === 0) return []
+    return [`The sandbox can't start on this computer. It said: ${said.trim()}`, "On Ubuntu, AppArmor's rules cause this. docs/linux.md says how to allow it."]
+  } finally {
+    await boundary.close()
+  }
 }
 
 /** Sets the limits for one job. Always `close()` it. */
@@ -87,10 +106,10 @@ async function open(policy: FullPolicy): Promise<Boundary> {
       assertOpen()
       // The sandbox sets these itself, so ours go inside it.
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
-      // On Linux the sandbox has a network of its own, so a local model is only reachable through the proxy.
-      if (process.platform === 'linux') inside.push('NO_PROXY=', 'no_proxy=')
+      // On Linux every job has a network of its own, without the ports of this computer.
+      if (process.platform === 'linux' && policy.localPorts.length > 0) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
       let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash')
-      // On Linux every job has a network of its own, where it can do this anyway.
+      // On Linux a job can do this anyway, in its own network.
       if (policy.ownServers && process.platform === 'darwin') line = allowOwnServers(line, await takenPorts())
       assertOpen()
       const child = spawn(line, {

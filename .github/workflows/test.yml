@@ -30,16 +30,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap socat ripgrep
-      - name: Look at Ubuntu's rules
+      - name: Studio says so when Ubuntu keeps the sandbox from starting
         run: |
-          cat /etc/apparmor.d/bwrap-userns-restrict
-          ls /etc/apparmor.d/local /etc/apparmor.d | grep -iE "bwrap|userns"
-          sysctl kernel.apparmor_restrict_unprivileged_userns
-          bwrap --ro-bind / / --unshare-user --unshare-net true; echo "plain bwrap: $?"
-          node packages/cli/src/main.ts doctor; echo "doctor: $?"
-      - name: Let the sandbox work
+          code=0; node packages/cli/src/main.ts doctor 2> problems.txt || code=$?
+          cat problems.txt
+          test $code -eq 2 && grep -q docs/linux.md problems.txt
+          rm problems.txt
+      - name: Allow the sandbox, as docs/linux.md says
         run: |
-          # Ubuntu keeps programs from making namespaces of their own, and takes the rights of those that bubblewrap starts.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
           sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          sudo cp packages/boundary/linux/studio-bwrap /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/studio-bwrap
+          node packages/cli/src/main.ts doctor
       - run: npm test
