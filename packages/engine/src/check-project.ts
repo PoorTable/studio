@@ -1,4 +1,4 @@
-import { Brief, parseAs, Plan, TaskEvidence, type Blueprint, type CheckResult, type Task } from '@studio/project'
+import { Brief, isNeverFailed, parseAs, Plan, TaskEvidence, type Blueprint, type CheckResult, type Task } from '@studio/project'
 import { randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
 import { cp, mkdir, readFile, realpath } from 'node:fs/promises'
@@ -13,6 +13,8 @@ export interface ProjectChecks {
   checks: CheckResult[]
   /** Criteria whose parts aren't built yet, so nothing was expected of them. */
   unbuilt: string[]
+  /** Criteria whose tests nobody has seen failing, because the user said that they work already. */
+  neverFailed: string[]
   /** Criteria that only a person can judge. */
   byHand: string[]
 }
@@ -52,8 +54,8 @@ export async function checkProject({ folder: given, home, blueprint, onResult, s
 
     const [brief, plan] = [await read(repository, commit, 'studio/brief.yaml', Brief), await read(repository, commit, 'studio/plan.yaml', Plan)]
     if (!brief) throw new Error('studio/brief.yaml is missing, so nothing says what this app should do.')
-    const built = new Set((await Promise.all((plan?.tasks ?? []).map(({ id }) => read(repository, commit, `studio/evidence/${id}/result.json`, TaskEvidence))))
-      .flatMap((result) => result?.criteria.map(({ id }) => id) ?? []))
+    const results = (await Promise.all((plan?.tasks ?? []).map(({ id }) => read(repository, commit, `studio/evidence/${id}/result.json`, TaskEvidence)))).flatMap((result) => result ?? [])
+    const built = new Set(results.flatMap(({ criteria }) => criteria.map(({ id }) => id)))
     const all = brief.requirements.flatMap(({ criteria }) => criteria)
     const task: Task = {
       id: 'T0', title: 'Everything that is built', module: 'everything', details: '', files: [], names: [], dependsOn: [], packages: [], components: [],
@@ -65,6 +67,7 @@ export async function checkProject({ folder: given, home, blueprint, onResult, s
     signal?.throwIfAborted()
     return {
       name: brief.name, checks: checks.filter((each) => !isAboutAChange(each)), unbuilt: all.map(({ id }) => id).filter((id) => !built.has(id)),
+      neverFailed: all.filter(({ id, test }) => test === 'browser' && isNeverFailed(id, results)).map(({ id }) => id),
       byHand: all.filter(({ id, test }) => test === 'by-hand' && built.has(id)).map(({ id }) => id),
     }
   } finally {

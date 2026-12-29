@@ -31,8 +31,9 @@ function printCheck({ check: name, outcome, failures, ms }: CheckResult): void {
   for (const line of failures) console.log(plainText(line).split('\n').map((each) => `    ${each}`).join('\n'))
 }
 
-function printEnd({ unbuilt, byHand }: ProjectChecks, passed: boolean): void {
+export function printEnd({ unbuilt, neverFailed, byHand }: ProjectChecks, passed: boolean): void {
   console.log(passed ? '\nEvery check passed.' : '\nThis app has a problem. Fix it, then run studio check again.')
   if (unbuilt.length > 0) console.log(`Not built yet, so not checked: ${plainText(unbuilt.join(', '))}`)
+  if (neverFailed.length > 0) console.log(`These tests pass, but nobody has seen them fail, because you said that it works already: ${plainText(neverFailed.join(', '))}`)
   if (byHand.length > 0) console.log(`Only a person can judge: ${plainText(byHand.join(', '))}`)
 }
