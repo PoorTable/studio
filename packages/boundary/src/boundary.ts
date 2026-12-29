@@ -81,6 +81,7 @@ export async function openBoundary(requested: Policy): Promise<Boundary> {
 
 async function open(policy: FullPolicy): Promise<Boundary> {
   const { workingCopy, agentHome, tempDir } = policy
+  const openedAt = Date.now()
   const refused = refusalList()
 
   const store = SandboxManager.getSandboxViolationStore()
@@ -147,7 +148,7 @@ async function open(policy: FullPolicy): Promise<Boundary> {
         exited,
         async stop() {
           if (child.pid) await stopGroup(child.pid)
-          await stopStragglers([workingCopy, agentHome, tempDir])
+          await stopStragglers([workingCopy, agentHome, tempDir], openedAt)
           SandboxManager.cleanupAfterCommand()
           running.delete(confined)
         },
@@ -233,11 +234,14 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
 /**
  * Ends processes that left their group, which agents do when they start a server.
  * They're found by the folder they run in. On Linux the sandbox ends them itself.
+ *
+ * People may work in the same folder, so this spares whatever is older than the job or runs in a
+ * terminal. A job can't get a terminal.
  */
-async function stopStragglers(folders: string[]): Promise<void> {
+async function stopStragglers(folders: string[], since: number): Promise<void> {
   if (process.platform !== 'darwin') return
   for (let round = 0; round < 5; round++) {
-    const found = await processesIn(folders)
+    const found = await withoutTerminal(await processesIn(folders), since)
     if (found.length === 0) return
     for (const pid of found) {
       try {
@@ -264,4 +268,17 @@ async function processesIn(folders: string[]): Promise<number[]> {
     if (folder && pid !== process.pid && isInside(folder, folders)) found.push(pid)
   }
   return found
+}
+
+/** Those of these processes that have no terminal and started since then. */
+async function withoutTerminal(pids: number[], since: number): Promise<number[]> {
+  if (pids.length === 0) return []
+  const { stdout: listing } = await promisify(execFile)('/bin/ps', ['-o', 'pid=,tty=,lstart=', '-p', pids.join()], { env: { LC_ALL: 'C', TZ: 'UTC' } })
+    // It exits with 1 when one of them has ended.
+    .catch((error: { stdout: string }) => error)
+  // 41502 ??  Tue Dec 29 10:43:02 2026
+  return listing.split('\n').flatMap((line) => {
+    const [, pid, terminal, started] = /^\s*(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line) ?? []
+    return terminal === '??' && Date.parse(`${started} UTC`) >= Math.floor(since / 1000) * 1000 ? [Number(pid)] : []
+  })
 }
