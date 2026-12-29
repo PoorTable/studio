@@ -19,11 +19,18 @@ export interface Policy {
   localPorts: number[]
   /** Lets the job run servers of its own on this computer and connect to them. Takes macOS about five seconds. */
   ownServers?: boolean
+  /** Lets the job run Playwright's own headless Chromium. Chromium's sandbox can't work inside this one, so it needs `--no-sandbox`. */
+  browser?: boolean
   /** Unreadable unless listed above. Defaults to `defaultPrivateRoots()`. */
   privateRoots?: string[]
 }
 
-export type FullPolicy = Policy & { privateRoots: string[] }
+export type FullPolicy = Policy & { privateRoots: string[]; serves?: Served }
+
+/** A server in the job that this computer's browser can open. `serveConfined` sets it up. */
+export interface Served {
+  port: number
+}
 
 /** Folders that hold people's own files: home folders, attached drives and what other programs keep in the temp folders. */
 export function defaultPrivateRoots(home: string, platform: NodeJS.Platform): string[] {

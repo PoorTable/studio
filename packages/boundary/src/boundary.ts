@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { allowBrowser, allowServer } from './mac-rules.ts'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
 import { isInside, nodePaths } from './paths.ts'
 import { defaultPrivateRoots, literal, RELAY, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
@@ -113,8 +114,12 @@ async function open(policy: FullPolicy): Promise<Boundary> {
       // On Linux every job has a network of its own, without the ports of this computer.
       if (process.platform === 'linux' && policy.localPorts.length > 0) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
       let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash', withSockets)
-      // On Linux a job can do this anyway, in its own network.
-      if (policy.ownServers && process.platform === 'darwin') line = allowOwnServers(line, await takenPorts())
+      // On Linux a job can do all this anyway, in its own network.
+      if (process.platform === 'darwin') {
+        if (policy.ownServers) line = allowOwnServers(line, await takenPorts())
+        if (policy.serves) line = allowServer(line, policy.serves.port)
+        if (policy.browser) line = allowBrowser(line)
+      }
       assertOpen()
       const child = spawn(line, {
         shell: '/bin/bash',
