@@ -47,3 +47,7 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 39. **When a connection breaks in the middle of an action, the page says it can't know whether Studio got it,** instead of claiming that nothing changed.
 40. **Edits to a brief are kept in the browser** until they're sent or thrown away. If the brief changed meanwhile, the user sees both and picks one.
 41. **"Change my answers" from the mockup is left out for now.** Changing the brief does the same, and the engine has no step for going back to the questions.
+42. **A lesson's file keeps its app's two switches.** While the app exists, its current switches count. Once it's gone, the last known ones do, and if none are known the lesson goes nowhere. So removing a "local only" app never frees its lessons.
+43. **Only titles of lessons that may go to a cloud model are written into results,** because results are committed and later jobs can read them.
+44. **The fence against harmful lessons prefers to let a doubtful one through.** It refuses sentences that tell the reader to weaken, skip or delete tests and checks. It got all 42 examples right that it was made with, but caught only 2 of 10 new bad ones. The real guard is that Studio runs its own checks, which no lesson can change.
+45. **On Linux, refused files aren't recorded,** only refused connections. The sandbox package reports them through the temporary folder, which is closed to jobs. Its watcher is switched off there, because all it did was add a line to what every job prints.
