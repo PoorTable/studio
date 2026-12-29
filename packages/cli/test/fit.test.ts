@@ -93,6 +93,22 @@ test('stops after the first job when the agent is not signed in', async (t) => {
   assert.match(r.jobs[1]!.reason, /Not tried/)
 })
 
+test('a fix made for the dates in the test only fails', async (t) => {
+  const known = `const known = { '2026-12-30': '2026-12-28', '2026-12-28': '2026-12-28', '2027-01-10': '2027-01-04' }
+    export const startOfWeek = (date) => new Date(known[date.toISOString().slice(0, 10)] ?? '2026-12-28')`
+  const write = `require('node:fs').writeFileSync('src/week.js', ${JSON.stringify(known)})`
+  const r = await runFit('deepseek', launch(t, { ...GOOD, 'src/week.js': [{ run: [process.execPath, '-e', write] }] }))
+  assert.match(r.jobs[1]!.reason, /other dates/)
+  assert.deepEqual(r.suits, ['questions', 'look', 'planning'])
+})
+
+test('a key in a file name is hidden', async (t) => {
+  const secret = 'sk-12345678'
+  const r = await runFit('deepseek', launch(t, { ...GOOD, 'src/week.js': [sh(`touch "backup-${secret}.txt"`)] }, { secrets: [secret] }))
+  assert.match(r.jobs[1]!.reason, /added backup-\[hidden\]\.txt/)
+  assert.doesNotMatch(JSON.stringify(r), /12345678/)
+})
+
 /** Answers like Ollama or LM Studio. */
 async function localServer(t: TestContext, replies: Record<string, unknown>) {
   const server = createServer((request, response) => {
@@ -111,6 +127,15 @@ test('a local model with a small context is not for building', async (t) => {
   const r = await runFit('local', launch(t, GOOD, changes))
   assert.deepEqual(r.suits, ['questions', 'look', 'planning'])
   assert.deepEqual(r.warnings, ['Context is 4,096 tokens. Building needs at least 64,000. Restart Ollama with: OLLAMA_CONTEXT_LENGTH=64000 ollama serve'])
+})
+
+test('a model that Ollama runs in its cloud is not local', async (t) => {
+  const port = await localServer(t, { '/api/tags': { models: [{ name: 'mine:latest', remote_host: 'https://ollama.com:443' }, { name: 'tiny:latest' }] } })
+  const local = (name: string) => launch(t, GOOD, { localPorts: [port], agentModel: `ollama/${name}` })
+  for (const name of ['mine', 'kimi-k2:cloud', 'gpt-oss:120b-cloud']) {
+    await assert.rejects(runFit('local', local(name)), { name: 'SetupError', message: `${name} runs on ollama.com, not on this computer. Choose a model that runs here.` })
+  }
+  assert.equal((await runFit('local', local('tiny'))).jobs.length, 3)
 })
 
 test('an unknown context only warns', async (t) => {

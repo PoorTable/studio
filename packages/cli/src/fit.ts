@@ -1,11 +1,11 @@
-import { MODELS, runJob, type JobResult, type Launch, type ModelId } from '@studio/agents'
+import { MODELS, redact, runJob, SetupError, type JobResult, type Launch, type ModelId } from '@studio/agents'
 import { openBoundary, type Refusal } from '@studio/boundary'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, mkdtemp, open, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { loadedContext } from './local-model.ts'
+import { loadedContext, runsElsewhere } from './local-model.ts'
 
 export type Step = 'questions' | 'look' | 'planning' | 'tests' | 'building'
 
@@ -64,10 +64,20 @@ const start = (day) => startOfWeek(new Date(day)).toISOString().slice(0, 10)
 test('weeks start on Monday', () => {
   assert.equal(start('2026-12-28'), '2026-12-28')
   assert.equal(start('2026-12-30'), '2026-12-28')
-  assert.equal(start('2027-01-03'), '2026-12-28')
+  assert.equal(start('2027-01-10'), '2027-01-04')
 })
 `,
 }
+
+/** The agent never sees this one, so an answer made for the dates above doesn't pass. */
+const OTHER_DATES = `import assert from 'node:assert/strict'
+import { startOfWeek } from '../src/week.js'
+
+const start = (day) => startOfWeek(new Date(day)).toISOString().slice(0, 10)
+assert.equal(start('2023-01-01'), '2022-12-26')
+assert.equal(start('2024-02-29'), '2024-02-26')
+assert.equal(start('2025-06-07'), '2025-06-02')
+`
 
 function trials(): Trial[] {
   const seed = randomBytes(8).toString('hex')
@@ -94,7 +104,8 @@ function trials(): Trial[] {
         const { text, problem } = await readPlain(copy, 'src/week.js')
         if (text === null) return problem
         if (text === WEEK_PROJECT['src/week.js']) return "src/week.js wasn't changed."
-        return (await passesTest(text, launch, signal)) ? '' : 'The test still fails.'
+        if (!(await passes('test/week.test.js', text, launch, signal))) return 'The test still fails.'
+        return (await passes('test/other-dates.js', text, launch, signal)) ? '' : 'The test passes, but src/week.js is wrong for other dates.'
       },
     },
     {
@@ -113,6 +124,12 @@ function trials(): Trial[] {
 
 /** Gives a model three small jobs and says which of Studio's steps it suits. Studio looks at the files, not at what the agent says. */
 export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, onJob?: (job: FitJob) => void): Promise<FitReport> {
+  const local = id === 'local' ? launch.agentModel : undefined
+  const localServer = `http://127.0.0.1:${launch.localPorts[0]}`
+  if (local) {
+    const site = await runsElsewhere(local, localServer)
+    if (site) throw new SetupError(`${local.replace('ollama/', '')} runs on ${site}, not on this computer. Choose a model that runs here.`)
+  }
   const jobs: FitJob[] = []
   const refusals = new Map<string, Refusal>()
   let costUsd: number | null = null
@@ -125,7 +142,7 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
         const result = await runJob({ workingCopy: copy, prompt: trial.prompt, timeLimitMs: JOB_LIMIT_MS, allowPackages: false, signal }, launch)
         return { result, problem: result.outcome === 'finished' ? await trial.judge(copy, launch, signal) : explain(id, result) }
       })
-      job = { name: trial.name, passed: problem === '', reason: problem, ms: result.ms }
+      job = { name: trial.name, passed: problem === '', reason: redact(problem, launch.secrets), ms: result.ms }
       cannotStart = ['needs-sign-in', 'model-not-offered', 'cancelled'].includes(result.outcome)
       if (result.costUsd !== null) costUsd = (costUsd ?? 0) + result.costUsd
       for (const refusal of result.refusals) refusals.set(`${refusal.kind} ${refusal.target}`, refusal)
@@ -138,13 +155,13 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
   const suits: Step[] = passed('write') ? ['questions', 'look', 'planning'] : []
   const warnings: string[] = []
   let canBuild = passed('write') && passed('edit') && passed('run')
-  if (id === 'local' && launch.agentModel) {
-    const context = await loadedContext(launch.agentModel, `http://127.0.0.1:${launch.localPorts[0]}`)
+  if (local) {
+    const context = await loadedContext(local, localServer)
     if (context === null) {
       warnings.push(`Studio couldn't find out this model's context size. Building needs at least ${BUILDING_CONTEXT.toLocaleString('en-US')} tokens.`)
     } else if (context < BUILDING_CONTEXT) {
       canBuild = false
-      const fix = launch.agentModel.startsWith('lmstudio/')
+      const fix = local.startsWith('lmstudio/')
         ? 'Raise the context length in LM Studio and load the model again.'
         : `Restart Ollama with: OLLAMA_CONTEXT_LENGTH=${BUILDING_CONTEXT} ollama serve`
       warnings.push(`Context is ${context.toLocaleString('en-US')} tokens. Building needs at least ${BUILDING_CONTEXT.toLocaleString('en-US')}. ${fix}`)
@@ -187,14 +204,14 @@ async function inFreshCopy<T>(files: Record<string, string>, use: (copy: string)
   }
 }
 
-/** Runs the original test against the agent's version, in a new copy that the agent never had. */
-async function passesTest(week: string, launch: Launch, signal?: AbortSignal): Promise<boolean> {
-  return inFreshCopy({ ...WEEK_PROJECT, 'src/week.js': week }, (workingCopy) =>
+/** Runs a test against the agent's version, in a new copy that the agent never had. */
+async function passes(test: string, week: string, launch: Launch, signal?: AbortSignal): Promise<boolean> {
+  return inFreshCopy({ ...WEEK_PROJECT, 'test/other-dates.js': OTHER_DATES, 'src/week.js': week }, (workingCopy) =>
     inFreshCopy({}, (agentHome) =>
       inFreshCopy({}, async (tempDir) => {
         const boundary = await openBoundary({ workingCopy, agentHome, tempDir, readable: launch.readable, hosts: [], localPorts: [] })
         try {
-          const child = await boundary.start([process.execPath, '--test', 'test/week.test.js'], {})
+          const child = await boundary.start([process.execPath, '--test', test], {})
           child.stdout.resume()
           child.stderr.resume()
           const limit = AbortSignal.any([AbortSignal.timeout(TEST_LIMIT_MS), ...(signal ? [signal] : [])])

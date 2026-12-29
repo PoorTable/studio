@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { closestSafe, redact, studioHome } from '../src/home.ts'
+import { closestSafe, createAgentHome, nodePaths, redact, studioHome } from '../src/home.ts'
 import { fakeJobs } from './fixture.ts'
 
 test('keeps its files in ~/.studio, or where STUDIO_HOME says', (t) => {
@@ -27,6 +27,30 @@ test('picks the widest folder that does not hold the home folder', () => {
   assert.equal(closestSafe(['/Users/a', '/Users/a/bin', '/Users/a/bin/node'], '/Users/a'), '/Users/a/bin')
   assert.equal(closestSafe(['/', '/Users', '/Users/a/node'], '/Users/a'), '/Users/a/node')
   assert.equal(closestSafe(['/opt/node', '/opt/node/bin'], '/Users/a'), '/opt/node')
+})
+
+test("opens Node's own folders, not the ones next to them", (t) => {
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'studio-node-')))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const node = join(home, '.local', 'bin', 'node') // Next to it is ~/.local/share, with other programs' sign-ins.
+  assert.deepEqual(nodePaths(node, home), [join(home, '.local', 'bin')])
+  mkdirSync(join(home, '.local', 'lib', 'node_modules'), { recursive: true })
+  assert.deepEqual(nodePaths(node, home), [join(home, '.local', 'bin'), join(home, '.local', 'lib', 'node_modules')])
+  assert.deepEqual(nodePaths(join(home, 'node'), home), [join(home, 'node')])
+})
+
+test("an agent's folder that leads somewhere else is refused", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-links-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'private'))
+  symlinkSync(join(root, 'private'), join(root, 'link'))
+  symlinkSync(join(root, 'nowhere'), join(root, 'broken'))
+  writeFileSync(join(root, 'file'), '')
+  for (const name of ['link', 'broken', 'file']) {
+    await assert.rejects(createAgentHome(join(root, name)), { name: 'SetupError', message: /isn't an ordinary folder/ })
+    await assert.rejects(fakeJobs(t).job([], { agentHome: join(root, name) }), { name: 'SetupError' })
+  }
+  await createAgentHome(join(root, 'link', 'agents', 'fake')) // Only the last part has to be real.
 })
 
 test('keys never reach a result', async (t) => {

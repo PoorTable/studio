@@ -61,6 +61,11 @@ test('a named variable that is missing or empty stops here', () => {
   }
 })
 
+test("something that isn't a variable's name is not repeated, because it may be the key", () => {
+  assert.throws(() => launchFor('deepseek', { passEnv: ['sk-12345678'], env: { PATH } }),
+    { name: 'SetupError', message: '--pass-env takes the name of a variable, such as DEEPSEEK_API_KEY, not the key itself.' })
+})
+
 test('a missing agent names the exact install command', () => {
   assert.throws(() => launchFor('claude', { passEnv: [], env: { PATH: '/nowhere' } }),
     /npm install -g @agentclientprotocol\/claude-agent-acp@0\.120\.1/)

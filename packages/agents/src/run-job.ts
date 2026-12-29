@@ -65,7 +65,10 @@ class Ending extends Error {
   }
 }
 
-/** Gives a confined agent one job in a fresh session. Never throws for anything an agent does. */
+/**
+ * Gives a confined agent one job in a fresh session. Never throws for anything an agent does.
+ * Throws a `SetupError` when the agent's folder can't be used.
+ */
 export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
   const startedAt = performance.now()
   const heard = { text: '', costUsd: null as number | null }
@@ -155,6 +158,7 @@ async function talk(child: ConfinedProcess, limitReached: Promise<never>, conver
     .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>))
 
   let session: ActiveSession | undefined
+  let answer: Promise<{ stopReason?: string } | null> | undefined
   try {
     const { protocolVersion } = await orStop(connection.agent.request(methods.agent.initialize, {
       protocolVersion: PROTOCOL_VERSION,
@@ -166,16 +170,27 @@ async function talk(child: ConfinedProcess, limitReached: Promise<never>, conver
     }
     session = await orStop(connection.agent.buildSession(conversation.workingCopy).start())
     if (conversation.agentModel) await orStop(chooseModel(connection.agent, session, conversation.agentModel))
-    session.prompt(conversation.prompt).catch(() => {}) // `nextUpdate` reports the same error.
+    // Not `session.prompt`, which throws where nobody can catch it when the answer is null.
+    answer = connection.agent.request(methods.agent.session.prompt, {
+      sessionId: session.sessionId, prompt: [{ type: 'text', text: conversation.prompt }],
+    })
+    answer.catch(() => {})
+    const stopped = answer.then((reply) => ({ kind: 'answer' as const, reason: reply?.stopReason }))
+    stopped.catch(() => {})
     for (;;) {
-      const message = await orStop(session.nextUpdate())
+      // Updates first, so none is lost when the answer is already there.
+      const message = await orStop(Promise.race([session.nextUpdate(), stopped]))
       if (message.kind === 'session_update') conversation.onUpdate(message.update)
-      else if (message.stopReason === 'end_turn') return new Ending('finished', '')
-      else return new Ending('stopped-early', `The agent stopped early: ${message.stopReason}.`)
+      if (message.kind !== 'answer') continue
+      if (message.reason === 'end_turn') return new Ending('finished', '')
+      if (typeof message.reason !== 'string') return new Ending('agent-error', 'The agent stopped without saying why.')
+      return new Ending('stopped-early', `The agent stopped early: ${message.reason}.`)
     }
   } catch (error) {
     if (error instanceof Ending) {
-      if (session && (error.outcome === 'timed-out' || error.outcome === 'cancelled')) await cancel(connection.agent, session, crashed)
+      if (session && answer && (error.outcome === 'timed-out' || error.outcome === 'cancelled')) {
+        await cancel(connection.agent, session.sessionId, answer, crashed)
+      }
       return error
     }
     if (error instanceof RequestError) return endingFor(error)
@@ -206,10 +221,10 @@ function stopAfter({ timeLimitMs, signal }: Job): { reached: Promise<never>; cle
 }
 
 /** Asks the agent to stop by itself, and gives it a moment to. */
-async function cancel(agent: ClientContext, session: ActiveSession, crashed: Promise<never>): Promise<void> {
+async function cancel(agent: ClientContext, sessionId: string, answer: Promise<unknown>, crashed: Promise<never>): Promise<void> {
   const stopped = async () => {
-    await agent.notify(methods.agent.session.cancel, { sessionId: session.sessionId })
-    while ((await session.nextUpdate()).kind !== 'stop');
+    await agent.notify(methods.agent.session.cancel, { sessionId })
+    await answer
   }
   await Promise.race([stopped(), crashed, wait(CANCEL_GRACE_MS)]).catch(() => {})
 }

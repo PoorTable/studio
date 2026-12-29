@@ -16,6 +16,7 @@ export type Step =
   | { waitForCancel: true }
   | { stop: 'max_tokens' | 'refusal' }
   | { noise: string }
+  | { answerNull: true }
 
 const scripts: Step[] | Record<string, Step[]> = JSON.parse(process.env.FAKE_SCRIPT ?? '[]')
 const offered = process.env.FAKE_MODELS?.split(',') ?? ['fake/small', 'fake/large']
@@ -73,6 +74,7 @@ agent({ name: 'fake' })
         return { stopReason: 'cancelled' }
       }
       if ('noise' in step) process.stdout.write(`${step.noise}\n`)
+      if ('answerNull' in step) return null as never
       if ('stop' in step) return { stopReason: step.stop }
     }
     return { stopReason: 'end_turn' }

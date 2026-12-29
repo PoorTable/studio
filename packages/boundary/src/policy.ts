@@ -2,6 +2,7 @@ import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 /** What one job may touch. Paths are absolute. */
 export interface Policy {
@@ -21,15 +22,31 @@ export interface Policy {
   privateRoots?: string[]
 }
 
-/** Folders that hold people's own files: home folders and attached drives. */
+/**
+ * Folders that hold people's own files: home folders, attached drives and what other programs keep
+ * in the temp folders. On Linux `/tmp` stays readable for now, because the sandbox package keeps
+ * its own connections there and hiding it would cut them.
+ */
 export function defaultPrivateRoots(home: string, platform: NodeJS.Platform): string[] {
   const parent = dirname(home)
   const homes = parent === '/' ? home : parent
-  return [homes, ...(platform === 'darwin' ? ['/Volumes'] : ['/mnt', '/media'])]
+  return [homes, ...(platform === 'darwin'
+    ? ['/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders']
+    : ['/mnt', '/media'])]
 }
 
 /** The sandbox package lets every job write here, so jobs could leave files for each other. */
 const SHARED_TEMP = '/tmp/claude'
+
+/**
+ * macOS lets a job delete its own folder and put a link there, which would open the link's target
+ * to the next job. A folder that holds a write-protected name can't be deleted or moved. The name
+ * doesn't have to exist. `.git` does this for the working copy, and Linux doesn't need it.
+ */
+const PIN = '.studio-boundary'
+
+/** On Linux every command starts through this program, also when Studio itself is in a private folder. */
+const LINUX_HELPER = join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/sandbox-runtime'))), '../vendor/seccomp')
 
 export function toSandboxConfig(policy: Policy, platform: NodeJS.Platform = process.platform): SandboxRuntimeConfig {
   const { workingCopy, agentHome, tempDir, readable, hosts, localPorts } = policy
@@ -37,6 +54,9 @@ export function toSandboxConfig(policy: Policy, platform: NodeJS.Platform = proc
   // Linux hides a folder by mounting over it, which needs the folder to be there.
   if (platform === 'linux') privateRoots = privateRoots.filter((path) => existsSync(path))
   const own = [workingCopy, agentHome, tempDir]
+  const onlyHere = platform === 'darwin'
+    ? { readable: [], protected: [`/private${SHARED_TEMP}`, join(agentHome, PIN), join(tempDir, PIN)] }
+    : { readable: [LINUX_HELPER], protected: [] }
   return {
     network: {
       allowedDomains: [...hosts, ...localPorts.map((port) => `127.0.0.1:${port}`)],
@@ -45,9 +65,9 @@ export function toSandboxConfig(policy: Policy, platform: NodeJS.Platform = proc
     },
     filesystem: {
       denyRead: literal(privateRoots),
-      allowRead: literal([...own, ...readable]),
+      allowRead: literal([...own, ...readable, ...onlyHere.readable]),
       allowWrite: literal(own),
-      denyWrite: literal([join(workingCopy, '.git'), SHARED_TEMP, ...(platform === 'darwin' ? [`/private${SHARED_TEMP}`] : [])]),
+      denyWrite: literal([join(workingCopy, '.git'), SHARED_TEMP, ...onlyHere.protected]),
     },
   }
 }

@@ -1,8 +1,8 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { isAbsolute, sep } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { defaultPrivateRoots, toSandboxConfig, type Policy } from './policy.ts'
@@ -104,7 +104,7 @@ async function open(policy: Policy & { privateRoots: string[] }): Promise<Bounda
         detached: true,
         cwd: workingCopy,
         env: {
-          PATH: readablePath(process.env.PATH ?? '/usr/bin:/bin', policy),
+          PATH: jobPath(process.env.PATH ?? '/usr/bin:/bin', policy),
           LANG: process.env.LANG ?? 'C.UTF-8',
           HOME: agentHome,
           NODE_USE_ENV_PROXY: '1',
@@ -125,7 +125,7 @@ async function open(policy: Policy & { privateRoots: string[] }): Promise<Bounda
         exited,
         async stop() {
           if (child.pid) await stopGroup(child.pid)
-          await stopStragglers([workingCopy, tempDir])
+          await stopStragglers([workingCopy, agentHome, tempDir])
           SandboxManager.cleanupAfterCommand()
           running.delete(confined)
         },
@@ -156,9 +156,15 @@ function withRealPaths(policy: Policy): Policy & { privateRoots: string[] } {
     workingCopy: real(policy.workingCopy),
     agentHome: real(policy.agentHome),
     tempDir: real(policy.tempDir),
-    readable: policy.readable.map(real),
+    readable: [...policy.readable, ...appleToolList()].map(real),
     privateRoots: policy.privateRoots?.map(real) ?? defaultPrivateRoots(homedir(), process.platform),
   }
+}
+
+/** Apple's `git` and `python3` find the real program in this file. Without it, every call takes a second longer. */
+function appleToolList(): string[] {
+  const file = join(tmpdir(), 'xcrun_db')
+  return process.platform === 'darwin' && existsSync(file) ? [file] : []
 }
 
 const real = (path: string) => realpathSync.native(path)
@@ -166,16 +172,22 @@ const real = (path: string) => realpathSync.native(path)
 const isInside = (path: string, folders: string[]) => folders.some((f) => path === f || path.startsWith(f + sep))
 
 /**
- * Drops folders the job can't read from PATH, and replaces links with what they lead to.
- * macOS answers "not permitted" for a link in a private folder instead of "not found",
- * and then the search for a program stops there.
+ * The PATH for a job. Starts with the Node that runs Studio, because agents are Node programs and a
+ * version manager's own `node` may not work inside.
+ *
+ * Drops folders the job can't read, and replaces links with what they lead to. macOS answers "not
+ * permitted" for a link in a private folder instead of "not found", and then the search stops there.
+ *
+ * Drops folders the job can write to as well. The sandbox package finds `env` through this PATH
+ * before the limits apply, so a program planted there would run without them.
  */
-function readablePath(path: string, { workingCopy, agentHome, tempDir, readable, privateRoots }: Policy & { privateRoots: string[] }): string {
-  return path.split(':')
+function jobPath(path: string, { workingCopy, agentHome, tempDir, readable, privateRoots }: Policy & { privateRoots: string[] }): string {
+  const folders = [dirname(process.execPath), ...path.split(':')]
     .filter((folder) => isAbsolute(folder) && existsSync(folder))
     .map(real)
-    .filter((folder) => !isInside(folder, privateRoots) || isInside(folder, [workingCopy, agentHome, tempDir, ...readable]))
-    .join(':')
+    .filter((folder) => !isInside(folder, [workingCopy, agentHome, tempDir]))
+    .filter((folder) => !isInside(folder, privateRoots) || isInside(folder, readable))
+  return [...new Set(folders)].join(':')
 }
 
 /** Asks a process group to end, then ends it. */

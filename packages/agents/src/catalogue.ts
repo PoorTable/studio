@@ -1,8 +1,9 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, sep } from 'node:path'
-import { closestSafe, studioHome } from './home.ts'
+import { closestSafe, nodePaths, studioHome } from './home.ts'
 import type { Launch } from './run-job.ts'
+import { SetupError } from './setup-error.ts'
 
 export type ModelId = 'claude' | 'chatgpt' | 'deepseek' | 'local'
 
@@ -16,6 +17,8 @@ export interface ModelEntry {
   install: string
   /** The vendor's own sign-in command, where a plan can be used instead of a key. */
   signIn: string[] | null
+  /** Where that command saves the sign-in, inside HOME. */
+  signInFile?: string
   suggestedEnv: string | null
 }
 
@@ -32,15 +35,10 @@ export const MODELS: Record<ModelId, ModelEntry> = {
     id: 'chatgpt', label: 'ChatGPT', company: 'OpenAI',
     command: ['codex-acp'],
     install: 'npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0',
-    signIn: ['codex', 'login'], suggestedEnv: 'OPENAI_API_KEY',
+    signIn: ['codex', 'login'], signInFile: '.codex/auth.json', suggestedEnv: 'OPENAI_API_KEY',
   },
   deepseek: { id: 'deepseek', label: 'DeepSeek', company: 'DeepSeek', ...OPENCODE, signIn: null, suggestedEnv: 'DEEPSEEK_API_KEY' },
   local: { id: 'local', label: 'Local model', company: null, ...OPENCODE, signIn: null, suggestedEnv: null },
-}
-
-/** A problem the user can fix. The message is written for them. */
-export class SetupError extends Error {
-  override name = 'SetupError'
 }
 
 export interface LaunchOptions {
@@ -57,6 +55,10 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
   const { command: [name, ...args], install, label } = MODELS[id]
   const passed = Object.fromEntries(options.passEnv.map((variable) => {
     const value = env[variable]
+    // Someone may have typed the key itself, so repeat only what looks like a name.
+    if (!value && !/^[A-Z][A-Z0-9_]*$/.test(variable)) {
+      throw new SetupError(`--pass-env takes the name of a variable, such as ${MODELS[id].suggestedEnv ?? 'DEEPSEEK_API_KEY'}, not the key itself.`)
+    }
     if (!value) throw new SetupError(`${variable} isn't set in this terminal.`)
     return [variable, value]
   }))
@@ -68,7 +70,7 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
     command: [program, ...args],
     env: { ...access.env, ...passed },
     secrets: Object.values(passed),
-    readable: [programFolder(program), nodeFolder()],
+    readable: [programFolder(program), ...nodePaths(realpathSync.native(process.execPath), homedir())],
     hosts: access.hosts.map((host) => `${host}:443`),
     localPorts: access.localPorts,
     agentHome: join(options.studioHome ?? studioHome(), 'agents', id),
@@ -139,9 +141,4 @@ function programFolder(program: string): string {
   const packages = parts.indexOf('node_modules')
   const folder = packages === -1 ? dirname(program) : parts.slice(0, packages + 1).join(sep)
   return closestSafe([folder, program], homedir())
-}
-
-function nodeFolder(): string {
-  const node = realpathSync.native(process.execPath)
-  return closestSafe([dirname(dirname(node)), dirname(node), node], homedir())
 }

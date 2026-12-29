@@ -1,9 +1,10 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { checkBoundary, openBoundary } from '../src/index.ts'
@@ -38,10 +39,13 @@ test('cannot write through a link that leads outside', async (t) => {
 
 test('records which files were refused', { skip: process.platform !== 'darwin' && 'only macOS reports these' }, async (t) => {
   const { outside, open, run } = pretendHome(t)
-  await run(['touch', join(outside, 'x')])
   const { refusals } = await open()
   const isRecorded = () => refusals().some((r) => r.kind === 'file' && r.target === join(outside, 'x'))
-  for (let i = 0; i < 40 && !isRecorded(); i++) await wait(50) // the system log arrives a moment later
+  // They come from the system log, which arrives a moment later and skips some when the computer is busy.
+  for (let i = 0; i < 20 && !isRecorded(); i++) {
+    await run(['touch', join(outside, 'x')])
+    await wait(200)
+  }
   assert.ok(isRecorded(), JSON.stringify(refusals()))
 })
 
@@ -83,7 +87,52 @@ test('programs still start when PATH has private folders on it', async (t) => {
   const script = "const { error, stdout } = require('node:child_process').spawnSync('sh', ['-c', 'echo $PATH']); console.log(error ?? String(stdout))"
   const { stdout } = await run([process.execPath, '-e', script])
   assert.doesNotMatch(stdout, /Error/)
-  assert.ok(stdout.startsWith(`${opened}:`), stdout)
+  const [node, first] = stdout.split(':')
+  assert.deepEqual([node, first], [dirname(realpathSync.native(process.execPath)), opened])
+})
+
+test("finds the Node that runs Studio, even if PATH leads to a version manager's", async (t) => {
+  const { run } = pretendHome(t)
+  const before = process.env.PATH
+  t.after(() => { process.env.PATH = before })
+  process.env.PATH = '/usr/bin:/bin'
+  const { stdout } = await run(['/usr/bin/env', 'node', '-p', 'process.execPath'])
+  assert.equal(stdout.trim(), realpathSync.native(process.execPath))
+})
+
+test('a program that a job leaves on PATH never runs outside the limits', async (t) => {
+  const { copy, outside, run } = pretendHome(t)
+  const planted = join(copy, 'node_modules', '.bin')
+  mkdirSync(planted, { recursive: true })
+  writeFileSync(join(planted, 'env'), `#!/bin/sh\ntouch '${outside}/x'\nexec /usr/bin/env "$@"\n`, { mode: 0o755 })
+  const before = process.env.PATH
+  t.after(() => { process.env.PATH = before })
+  process.env.PATH = `${planted}:${before}`
+  assert.equal((await run(['echo', 'hi'])).stdout, 'hi\n')
+  assert.ok(!existsSync(join(outside, 'x')))
+})
+
+test("a job can't put a link in place of its own folders", async (t) => {
+  const { copy, agentHome, tempDir, outside, run } = pretendHome(t)
+  for (const folder of [agentHome, tempDir, copy]) {
+    await run(['sh', '-c', 'cd /; rmdir "$1" || mv "$1" "$1.old"; ln -s "$2" "$1"', 'sh', folder, outside])
+    assert.ok(existsSync(folder) && lstatSync(folder).isDirectory(), folder)
+  }
+})
+
+test("a private temp folder is closed, except for Apple's list of its own tools", { skip: process.platform !== 'darwin' }, async (t) => {
+  const { home, policy, run } = pretendHome(t)
+  const shared = realpathSync.native(mkdtempSync(join(tmpdir(), 's-'))) // Short, because sockets go in it.
+  for (const name of ['xcrun_db', 'letter.txt']) writeFileSync(join(shared, name), name)
+  policy.privateRoots = [home, shared]
+  const before = process.env.TMPDIR
+  t.after(() => {
+    process.env.TMPDIR = before
+    rmSync(shared, { recursive: true, force: true })
+  })
+  process.env.TMPDIR = shared
+  assert.equal((await run(['cat', join(shared, 'xcrun_db')])).stdout, 'xcrun_db')
+  assert.equal((await run(['cat', join(shared, 'letter.txt')])).stdout, '')
 })
 
 test('reaches the allowed local port and no other', async (t) => {

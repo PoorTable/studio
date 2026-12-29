@@ -27,6 +27,7 @@ const endings: [Step[], Outcome, RegExp][] = [
   [[{ fail: 'insufficient balance' }], 'agent-error', /insufficient balance/],
   [[{ exit: 3 }], 'crashed', /code 3[^]*something broke/],
   [[{ stop: 'max_tokens' }], 'stopped-early', /max_tokens/],
+  [[{ answerNull: true }], 'agent-error', /without saying why/],
 ]
 for (const [script, outcome, detail] of endings) {
   test(`reports ${outcome}`, async (t) => {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { defaultPrivateRoots, shellQuote, toSandboxConfig, type Policy } from '../src/index.ts'
 
@@ -16,7 +18,7 @@ test('only the three job folders are writable', () => {
 
 test('git history and the shared temp folder are never writable', () => {
   const denied = (platform: NodeJS.Platform) => paths(toSandboxConfig(policy, platform).filesystem.denyWrite)
-  assert.deepEqual(denied('darwin'), ['/Users/a/work/.git', '/tmp/claude', '/private/tmp/claude'])
+  assert.deepEqual(denied('darwin'), ['/Users/a/work/.git', '/tmp/claude', '/private/tmp/claude', '/Users/a/.studio/agents/claude/.studio-boundary', '/tmp/j1/.studio-boundary'])
   assert.deepEqual(denied('linux'), ['/Users/a/work/.git', '/tmp/claude'])
 })
 
@@ -26,10 +28,15 @@ test('private folders are closed except what the job needs', () => {
   assert.deepEqual(paths(allowRead), [policy.workingCopy, policy.agentHome, policy.tempDir, '/Users/a/.nvm'])
 })
 
+test("Linux jobs can run the sandbox package's own helper, wherever Studio is installed", () => {
+  const extra = paths(toSandboxConfig(policy, 'linux').filesystem.allowRead).at(-1)!
+  assert.ok(existsSync(join(extra, 'x64', 'apply-seccomp')), extra)
+})
+
 test('every path is literal, so brackets and stars are not patterns', () => {
   const { denyRead, allowRead, allowWrite, denyWrite } = toSandboxConfig(policy, 'darwin').filesystem
   const entries: Entry[] = [...denyRead, ...(allowRead ?? []), ...allowWrite, ...denyWrite]
-  assert.equal(entries.length, 11)
+  assert.equal(entries.length, 13)
   for (const entry of entries) assert.equal(typeof entry === 'string' ? false : entry.literal, true)
 })
 
@@ -41,7 +48,7 @@ test('network is the named hosts and local ports only', () => {
 })
 
 test('private roots', () => {
-  assert.deepEqual(defaultPrivateRoots('/Users/a', 'darwin'), ['/Users', '/Volumes'])
+  assert.deepEqual(defaultPrivateRoots('/Users/a', 'darwin'), ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders'])
   assert.deepEqual(defaultPrivateRoots('/home/a', 'linux'), ['/home', '/mnt', '/media'])
   assert.deepEqual(defaultPrivateRoots('/root', 'linux'), ['/root', '/mnt', '/media'])
 })

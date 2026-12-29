@@ -426,6 +426,10 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 
 **Files:** Create `.github/workflows/test.yml`
 
+**Check first on Linux** (found in the review of tasks 1–5, not run there yet):
+- Jobs start when Studio itself is installed under `/home`. `policy.ts` opens the sandbox package's helper folder for this.
+- `/tmp` is still readable for jobs. Hiding it also hides the sandbox package's sockets, so open those before adding `/tmp` to the private folders.
+
 - [ ] **Step 1: Write the workflow.** Matrix of `macos-latest` and `ubuntu-latest`, Node 24. On Ubuntu first run `sudo apt-get install -y bubblewrap socat ripgrep` and `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Then `npm ci`, `npm run typecheck`, `npm test`. No secrets.
 - [ ] **Step 2: Commit** `test on macOS and Linux`
 - [ ] **Step 3: Ask the user** whether to put the repository on GitHub, and whether public or private. Linux is unproven until this runs, because this Mac has no Linux to test on. If they say no, write "Linux: not tested" in `docs/proofs/confined-agents.md`.
@@ -435,6 +439,8 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 ### Task 7: Prove it with real agents
 
 This is the go or no-go point for the whole design. Nothing in plan 2 starts before it's decided.
+
+**Check as well** (from the review of tasks 1–5): `codex login` saves its sign-in in `.codex/auth.json`, and nothing an agent started from its own folder is still running after a job.
 
 **Files:** Create `docs/proofs/confined-agents.md`
 
@@ -451,6 +457,8 @@ This is the go or no-go point for the whole design. Nothing in plan 2 starts bef
 ### Task 8: How far a small local model gets
 
 The answer sets how small the engine's tasks must be (plan 2) and what the documentation promises.
+
+**Check as well** (from the review of tasks 1–5): a local job can reach all of Ollama, not only chat. Find out whether it can make Ollama download or upload a model.
 
 **Files:** Modify `docs/proofs/confined-agents.md`
 

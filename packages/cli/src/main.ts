@@ -2,11 +2,12 @@
 import { createAgentHome, launchFor, MODELS, plainText, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
 import { checkBoundary } from '@studio/boundary'
 import { spawn } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { runFit, type FitJob, type FitReport } from './fit.ts'
+import { untilInterrupted } from './interrupt.ts'
 
 const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, interrupted: 130 }
 const ALL_STEPS = 5
@@ -63,7 +64,8 @@ function parse(args: string[]): { command?: string; id?: string; options: Option
         help: { type: 'boolean', short: 'h', default: false },
       },
     })
-    if (rest.length > 0) throw new Error(`Unexpected "${rest[0]}".`)
+    // Not repeated, because it may be a key.
+    if (rest.length > 0) throw new Error('There is something after the model that Studio doesn\'t expect. Options start with --.')
     const options = { passEnv: values['pass-env'], model: values.model, yes: values.yes, json: values.json }
     return values.help ? { options } : { command, id, options }
   } catch (error) {
@@ -136,23 +138,6 @@ async function agrees(company: string, json: boolean): Promise<boolean> {
   }
 }
 
-/** Runs `work`, or returns null once Ctrl+C or a closed terminal has ended it and it has cleaned up. */
-async function untilInterrupted<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T | null> {
-  const interrupted = new AbortController()
-  const onSignal = () => {
-    if (!interrupted.signal.aborted) console.error('\nStopping the agent…')
-    interrupted.abort()
-  }
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-  for (const signal of signals) process.on(signal, onSignal)
-  try {
-    const result = await work(interrupted.signal)
-    return interrupted.signal.aborted ? null : result
-  } finally {
-    for (const signal of signals) process.off(signal, onSignal)
-  }
-}
-
 function printJob({ name, passed, reason, ms }: FitJob): void {
   console.log(`${passed ? '✓' : '✗'} ${JOB_NAMES[name]} (${(ms / 1000).toFixed(1)} s)`)
   if (reason) console.log(indent(reason))
@@ -177,27 +162,47 @@ async function save(report: FitReport): Promise<void> {
   await writeFile(join(folder, `${report.model}.json`), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 })
 }
 
-/** Runs the vendor's own sign-in. It isn't confined, because it has to open the browser. */
+/**
+ * Runs the vendor's own sign-in. It isn't confined, because it has to open the browser. So it gets
+ * an empty home, not the agent's, where a job could have left settings that send the sign-in elsewhere.
+ */
 async function signIn(id: ModelId): Promise<number> {
-  const { label, company, signIn: command, suggestedEnv } = MODELS[id]
+  const { label, company, signIn: command, signInFile, suggestedEnv } = MODELS[id]
   if (!company) throw new SetupError("Local models don't need a sign-in.")
-  if (!command) throw new SetupError(`${label} uses a key. Name the variable that holds it: studio doctor ${id} --pass-env ${suggestedEnv}`)
+  if (!command || !signInFile) throw new SetupError(`${label} uses a key. Name the variable that holds it: studio doctor ${id} --pass-env ${suggestedEnv}`)
   const { agentHome } = launchFor(id, { passEnv: [] })
   await createAgentHome(agentHome)
   // These would lead it to the user's own settings and sign-in.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CODEX|OPENAI|XDG_(CONFIG|DATA|STATE|CACHE))_/.test(name)))
   const ignore = () => {} // The sign-in gets Ctrl+C too, and Studio waits for it.
   process.on('SIGINT', ignore)
+  const home = await mkdtemp(join(studioHome(), 'signin-'))
   try {
-    return await new Promise((resolve, reject) => {
-      const child = spawn(command[0]!, command.slice(1), { stdio: 'inherit', env: { ...env, HOME: agentHome } })
+    const code = await new Promise<number>((resolve, reject) => {
+      const child = spawn(command[0]!, command.slice(1), { stdio: 'inherit', env: { ...env, HOME: home } })
       child.once('error', () => reject(new SetupError(`${label} needs a program that isn't installed. Install it with: ${MODELS[id].install}`)))
       child.once('exit', (code) => resolve(code ?? EXIT.interrupted))
     })
+    if (code !== 0) return code
+    const saved = join(home, signInFile)
+    if (!(await lstat(saved).catch(() => null))?.isFile()) {
+      throw new SetupError(`${label}'s sign-in finished, but it saved nothing that Studio can use. Use a key instead: studio doctor ${id} --pass-env ${suggestedEnv}`)
+    }
+    // Start the settings folder afresh. A job could have left a link there.
+    const folder = dirname(join(agentHome, signInFile))
+    await rm(folder, { recursive: true, force: true })
+    await mkdir(folder, { mode: 0o700 })
+    await chmod(saved, 0o600)
+    await rename(saved, join(agentHome, signInFile))
+    return 0
   } finally {
     process.off('SIGINT', ignore)
+    await rm(home, { recursive: true, force: true })
   }
 }
+
+// Without this, a reader that leaves, such as `| head`, would end Studio before it has cleaned up.
+for (const output of [process.stdout, process.stderr]) output.on('error', () => {})
 
 try {
   process.exitCode = await main(process.argv.slice(2))
