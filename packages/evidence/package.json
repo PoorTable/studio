@@ -1,0 +1,11 @@
+{
+  "name": "@studio/evidence",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@studio/project": "0.0.0"
+  }
+}
