@@ -13,3 +13,5 @@
 - `failures` are for the agent: exact, short, at most 30, with file and line.
 
 **Tests:** a good small feature passes everything; one bad example for each check; the tricks above. Slow ones only with `STUDIO_SLOW=1`; run them before you report.
+
+**Already found out** (29 December): Playwright 1.66.1's headless shell runs inside the limits on macOS with `ownServers`, the new `browser` option of `Policy` and `chromiumSandbox: false`. The browsers' folder (`~/Library/Caches/ms-playwright`) has to be in `readable` and in `PLAYWRIGHT_BROWSERS_PATH`. Six tests took one second, and starting took five, because of `ownServers`. A fixed port that the check knows beforehand would avoid that.

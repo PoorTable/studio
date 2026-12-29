@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { Brief, FormatError, parseAs, Plan, Question } from '../src/index.ts'
+import { tempFolder } from '../../boundary/test/helpers.ts'
+import { Architecture, Brief, FormatError, parseAs, Plan, Question, readAs, writeYaml } from '../src/index.ts'
 
 const brief = (requirements: string) => `
 name: null
@@ -37,4 +39,12 @@ test('text that is no YAML is a format error, not a crash', () => {
   assert.throws(() => parseAs(Question, 'done: ['), FormatError)
   assert.throws(() => parseAs(Question, '&a [*a, *a]'), FormatError)
   assert.deepEqual(parseAs(Question, 'done: true'), { done: true })
+})
+
+test('what Studio writes it can read again, also when a value is used twice', async (t) => {
+  const file = join(tempFolder(t), 'architecture.yaml')
+  const uses = ['habits']
+  const written = { modules: [{ name: 'habits', purpose: 'a', uses: [] }, { name: 'today', purpose: 'b', uses }, { name: 'week', purpose: 'c', uses }] }
+  await writeYaml(file, written)
+  assert.deepEqual(await readAs(Architecture, file), written)
 })

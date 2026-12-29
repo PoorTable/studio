@@ -18,7 +18,7 @@ Design: [`docs/superpowers/specs/2026-12-28-studio-design.md`](../superpowers/sp
 
 ## Rules for every ticket
 
-- Node `>=24.5` runs the TypeScript directly: no enums, no parameter properties, no build step. Relative imports end in `.ts`. Type check with `npx tsc`.
+- Node `>=24.5` runs the TypeScript directly: no enums, no parameter properties, no build step. Relative imports end in `.ts`. Type check with `npm run typecheck`.
 - Tests use `node:test` in `packages/<name>/test/*.test.ts`. Write a test, watch it fail, then make it pass. No test needs an AI account, a key or, unless the ticket says so, the internet.
 - Helpers exist: `packages/boundary/test/helpers.ts` (`tempFolder`, `listen`, `setEnv`, `assertStopped`) and `packages/agents/test/fixture.ts` with a scripted fake agent. Use them.
 - Only add a dependency that the ticket names, with an exact version. Only `packages/boundary` imports the sandbox package.

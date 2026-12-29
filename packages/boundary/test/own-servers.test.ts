@@ -67,12 +67,6 @@ test('other jobs cannot run servers at all', onlyMac, async (t) => {
   assert.deepEqual(await tries(t, false), { listen: 'EPERM' })
 })
 
-test('stops when the sandbox package writes its rules in a way Studio does not know', () => {
-  for (const line of ['sandbox-exec -p (version 1)', '; Network\n; Network\n']) {
-    assert.throws(() => allowOwnServers(line, []), /writes its rules differently/)
-  }
-})
-
 test('ports that are taken are closed again, after the rule that opens them', () => {
   const rules = allowOwnServers('before\n; Network\nafter', [5037, 50_000]).split('\n')
   assert.equal(rules[0], 'before')

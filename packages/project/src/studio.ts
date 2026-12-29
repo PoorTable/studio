@@ -65,6 +65,7 @@ export interface AppState extends AppSummary {
   doing: string | null
   conversation: Message[]
   brief: Brief | null
+  /** `pages` has a full address for each direction, such as `http://127.0.0.1:51234/look/1`. */
   look: { proposal: Look; pages: string[]; approved: number | null } | null
   tasks: TaskState[]
   /** Null while nothing can be shown. */
@@ -107,8 +108,8 @@ export interface Studio {
   models(): Promise<ModelInfo[]>
   defaults(): Settings
   setDefaults(settings: Settings): Promise<void>
-  /** Starts a new app and returns its id. */
-  create(idea: string): Promise<string>
+  /** Starts a new app and returns its id. Its settings count from the first job on; without any, it gets the defaults. */
+  create(idea: string, settings?: Settings): Promise<string>
   act(id: string, action: Action): Promise<void>
   lessons(): { lessons: Lesson[]; problem: string | null }
   editLesson(id: string, changes: Pick<Lesson, 'title' | 'text'>): void
