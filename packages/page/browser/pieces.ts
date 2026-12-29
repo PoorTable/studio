@@ -12,7 +12,7 @@ const PATHS = {
   open: 'M8 4H4v12h12v-4M11 4h5v5M16 4l-7 7',
   tick: 'M4.5 10.5 8.5 14.5 15.5 6',
   cross: 'M5.500 5.500l9 9M14.500 5.500l-9 9',
-  dot: 'M10 9.900v.2',
+  dot: 'M10 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 1 0 0-7z',
 }
 
 export function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) {

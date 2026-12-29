@@ -21,13 +21,13 @@ export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp;
   const [ownFor, setOwnFor] = useState<string | null>(null)
   const own = waiting?.for === 'help' && (waiting.choices.length === 0 || ownFor === waiting.question)
   return html`
-    <section class="talk" aria-label="Conversation">
+    <section id="talk" class="talk" tabindex="-1" aria-label="Conversation">
       <div class="said-so-far">
         <${Messages} app=${app} />
         ${step === 'look' && app.look && app.look.approved === null && html`<${Directions} look=${app.look} direction=${direction} choose=${choose} />`}
         ${inParts && html`<${Parts} app=${app} paused=${paused} act=${act} busy=${busy} />`}
         ${step === 'done' && html`<${Outcome} app=${app} />`}
-        ${waiting?.for === 'answer' && html`<${QuestionCard} key=${waiting.number} waiting=${waiting} act=${act} />`}
+        ${waiting?.for === 'answer' && html`<${QuestionCard} key=${waiting.number} waiting=${waiting} act=${act} busy=${busy} />`}
         ${paused && !inParts && html`<${PausedCard} act=${act} busy=${busy} />`}
         ${app.running && app.doing && !(inParts && waiting === null) && html`
           <div class="now"><${Doing}>${app.doing}<//>${!inParts && html`<button type="button" class="quiet" aria-disabled=${busy} onClick=${() => act({ do: 'pause' })}>Pause</button>`}</div>`}
@@ -67,21 +67,21 @@ function Messages({ app }: { app: PageApp }) {
     <div class="messages" role="log">${show(all.slice(start))}</div>`
 }
 
-function QuestionCard({ waiting: { question, number, atMost }, act }: { waiting: Question; act: Act }) {
+function QuestionCard({ waiting: { question, number, atMost }, act, busy }: { waiting: Question; act: Act; busy: boolean }) {
   const [sent, setSent] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.closest('.card')?.scrollIntoView({ block: 'nearest' })
     // The button that answered the last question is gone, and the focus with it.
-    if (number > 1 && document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+    if (number > 1 && [document.body, document.getElementById('talk')].includes(document.activeElement as HTMLElement)) heading.current?.focus({ preventScroll: true })
   }, [])
   const answer = async (text: string | null) => {
-    if (sent) return
+    if (sent || busy) return
     setSent(true)
     if (!await act({ do: 'answer', answer: text })) setSent(false)
   }
   return html`
-    <div class="card question" aria-busy=${sent}>
+    <div class="card question" aria-busy=${sent || busy}>
       <div><h2 ref=${heading} tabindex="-1"><${Said}>${question.question}<//></h2><span class="muted">About ${TOPICS[question.topic]}. Question ${number} of at most ${atMost}.</span></div>
       <div class="choices">
         ${question.choices.map((choice) => html`<button type="button" onClick=${() => answer(choice)}><${Said}>${choice}<//></button>`)}

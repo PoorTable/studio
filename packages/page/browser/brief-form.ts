@@ -1,5 +1,5 @@
 import type { TargetedEvent } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { html } from './html.ts'
 import { Icon } from './pieces.ts'
 import type { Brief, Requirement } from './types.ts'
@@ -12,6 +12,8 @@ export function BriefForm({ brief, save, cancel }: { brief: Brief; save(brief: B
   const [draft, setDraft] = useState(brief)
   const [assumptions, setAssumptions] = useState(brief.assumptions.join('\n'))
   const [outOfScope, setOutOfScope] = useState(brief.outOfScope.join('\n'))
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => heading.current?.focus(), [])
   const change = (changes: Partial<Brief>) => setDraft((now) => ({ ...now, ...changes }))
   const { requirements, pages, data } = draft
 
@@ -32,7 +34,7 @@ export function BriefForm({ brief, save, cancel }: { brief: Brief; save(brief: B
 
   return html`
     <form class="paper brief-form" onSubmit=${submit}>
-      <h2 class="display">Change the brief</h2>
+      <h2 ref=${heading} tabindex="-1" class="display">Change the brief</h2>
       <${Field} label="What it is" value=${draft.summary} rows="3" change=${(summary: string) => change({ summary })} />
       <${Field} label="Who it's for" value=${draft.audience} change=${(audience: string) => change({ audience })} />
       <${Field} label="Name, if you have one" value=${draft.name ?? ''} optional change=${(name: string) => change({ name })} />

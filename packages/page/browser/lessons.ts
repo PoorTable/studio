@@ -1,5 +1,5 @@
 import type { TargetedEvent } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { tell, type Overview, useLessons } from './connection.ts'
 import { html } from './html.ts'
 import { Heading, Said } from './pieces.ts'
@@ -35,6 +35,8 @@ function Entry({ lesson, app, reload }: { lesson: Lesson; app: string; reload():
   const [draft, setDraft] = useState({ title: lesson.title, text: lesson.text })
   const [problem, setProblem] = useState<string | null>(null)
   const buttons = useRef<HTMLDivElement>(null)
+  const title = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (mode === 'edit') title.current?.focus() }, [mode])
   const address = `/api/lessons/${encodeURIComponent(lesson.id)}`
 
   const close = () => {
@@ -51,6 +53,10 @@ function Entry({ lesson, app, reload }: { lesson: Lesson; app: string; reload():
       setProblem((error as Error).message)
     }
   }
+  const remove = () => run(async () => {
+    await tell('DELETE', address)
+    document.querySelector('h1')?.focus()
+  })
   const save = (event: Event) => {
     event.preventDefault()
     void run(() => tell('PUT', address, { title: draft.title.trim(), text: draft.text.trim() }))
@@ -63,7 +69,7 @@ function Entry({ lesson, app, reload }: { lesson: Lesson; app: string; reload():
   if (mode === 'edit') {
     return html`
       <form class="box lesson" onSubmit=${save}>
-        <label class="field"><span>Title</span><input type="text" required maxlength="200" value=${draft.title} onInput=${(event: TargetedEvent<HTMLInputElement>) => setDraft({ ...draft, title: event.currentTarget.value })} /></label>
+        <label class="field"><span>Title</span><input ref=${title} type="text" required maxlength="200" value=${draft.title} onInput=${(event: TargetedEvent<HTMLInputElement>) => setDraft({ ...draft, title: event.currentTarget.value })} /></label>
         <label class="field"><span>What helps, and when</span><textarea rows="5" required maxlength="4000" value=${draft.text} onInput=${(event: TargetedEvent<HTMLTextAreaElement>) => setDraft({ ...draft, text: event.currentTarget.value })} /></label>
         ${problem && html`<${Said} as="p" class="warn"><span role="alert">${problem}</span><//>`}
         <div class="buttons"><button type="submit" class="dark">Save</button><button type="button" class="outline" onClick=${close}>Cancel</button><span class="muted">At most 200 words.</span></div>
@@ -80,7 +86,7 @@ function Entry({ lesson, app, reload }: { lesson: Lesson; app: string; reload():
         <div class="buttons" ref=${buttons}>
           ${mode === 'delete' ? html`
             <span role="alert">Delete it for good?</span>
-            <button type="button" class="danger" onClick=${() => run(() => tell('DELETE', address))}>Delete</button>
+            <button type="button" class="danger" onClick=${remove}>Delete</button>
             <button type="button" class="outline" onClick=${close}>Keep it</button>` : html`
             <button type="button" class="outline" aria-label=${`Edit "${lesson.title}"`} onClick=${start}>Edit</button>
             <button type="button" class="outline" aria-label=${`Delete "${lesson.title}"`} onClick=${() => setMode('delete')}>Delete</button>`}

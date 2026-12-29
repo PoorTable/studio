@@ -27,7 +27,7 @@ button, select, summary { cursor: pointer; }
 textarea { field-sizing: content; }
 textarea::placeholder, input::placeholder { color: #6d6d67; opacity: 1; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-h1:focus, h2:focus, main:focus { outline: none; }
+h1:focus, h2:focus, main:focus, .talk:focus { outline: none; }
 code { background: var(--wash); border-radius: 6px; padding: 1px 6px; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 img, video { display: block; max-width: 100%; }
 [aria-disabled="true"] { cursor: default; }
@@ -236,7 +236,7 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 /* Tests */
 .picks { display: flex; flex-wrap: wrap; gap: 8px; }
 .picks button { min-height: 46px; max-width: 100%; padding: 6px 16px 6px 10px; border: 0; border-radius: 13px; background: #fff; font-weight: 600; display: flex; align-items: center; gap: 7px; }
-.picks .said { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picks .said { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picks svg { flex: none; }
 .picks .failed { color: var(--warn); }
 .picks .open { color: var(--soft); }

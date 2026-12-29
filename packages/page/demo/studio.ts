@@ -75,6 +75,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
       const given = await ask(id, { for: 'look' })
       if (given?.do === 'approve-look') {
         change(id, { name: 'Twosome', step: 'building', look: { ...app(id).look!, approved: given.direction } })
+        say(id, 'studio', 'I’m building it part by part now. In this demo, the website always has the first look.')
         break
       }
       if (given?.do === 'comment-look') say(id, 'user', given.text)

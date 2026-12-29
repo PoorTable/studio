@@ -1,5 +1,5 @@
 import type { FunctionComponent } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { BriefTab } from './brief.ts'
 import { tintOf } from './colors.ts'
 import { tell, useModels } from './connection.ts'
@@ -27,11 +27,18 @@ export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null 
   const [problem, setProblem] = useState<string | null>(null)
   const tab = chosen ?? STEP_TAB[app.step]
 
+  useFocusKept(app.step === 'questions' ? 'talk' : 'work')
+  const arrived = useRef(() => {})
+  useEffect(() => arrived.current(), [app])
+
   const act: Act = async (action) => {
     setBusy(true)
     setProblem(null)
+    // What it changes arrives by itself a moment later. Until then, the old buttons are still there.
+    const next = new Promise<void>((resolve) => { arrived.current = resolve })
     try {
       await tell('POST', `/api/apps/${encodeURIComponent(app.id)}/act`, action)
+      await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 500))])
       return true
     } catch (error) {
       setProblem((error as Error).message)
@@ -59,6 +66,19 @@ export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null 
         </main>
       </div>
     </div>`
+}
+
+/** When a button is gone after its use, the focus goes to where things go on, rather than back to the start of the page. */
+function useFocusKept(place: 'talk' | 'work') {
+  const last = useRef<EventTarget | null>(null)
+  useEffect(() => {
+    const note = ({ target }: FocusEvent) => { last.current = target }
+    addEventListener('focusin', note)
+    return () => removeEventListener('focusin', note)
+  }, [])
+  useEffect(() => {
+    if (document.activeElement === document.body && last.current instanceof Node && !last.current.isConnected) document.getElementById(place)?.focus({ preventScroll: true })
+  })
 }
 
 function Top({ app, tab }: { app: PageApp; tab: Tab }) {

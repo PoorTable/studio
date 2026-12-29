@@ -87,8 +87,10 @@ function Work({ settings, models, name, save }: Part & { name: string }) {
   const local = localId(models)
   const set = (stage: Stage, place: number, id: string) => {
     const now = settings.models[stage]
+    const elsewhere = now.findIndex(({ model }) => model === id)
     const next = id === NOBODY ? now.slice(0, place) : now.with(place, choiceOf(id, settings, models))
-    save({ ...settings, models: { ...settings.models, [stage]: next.filter((each, n) => next.findIndex(({ model }) => model === each.model) === n) } })
+    // One that has another place already changes places.
+    save({ ...settings, models: { ...settings.models, [stage]: elsewhere < 0 ? next : next.with(elsewhere, now[place]!) } })
   }
   const add = (stage: Stage, id: string) => save({ ...settings, models: { ...settings.models, [stage]: [...settings.models[stage], choiceOf(id, settings, models)] } })
   return html`
@@ -104,7 +106,7 @@ function Work({ settings, models, name, save }: Part & { name: string }) {
               ${choices.map(({ model }, place) => html`
                 ${place > 0 && html`<span class="muted">then</span>`}
                 <select key=${place} aria-label=${`${STAGES[stage]}, choice ${place + 1}`} value=${model} disabled=${settings.localOnly} onChange=${(event: TargetedEvent<HTMLSelectElement>) => set(stage, place, event.currentTarget.value)}>
-                  ${models.filter(({ id }) => id === model || left.some((each) => each.id === id)).map(({ id, label }) => html`<option value=${id}>${label}</option>`)}
+                  ${models.map(({ id, label }) => html`<option value=${id}>${label}</option>`)}
                   ${!models.some(({ id }) => id === model) && html`<option value=${model}>${model}</option>`}
                   ${place > 0 && html`<option value=${NOBODY}>Ask me</option>`}
                 </select>

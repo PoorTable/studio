@@ -20,7 +20,7 @@ function Checks({ task, app, models }: { task: TaskState; app: PageApp; models: 
   const { status, title, checks, attempt, model } = task
   const { attempts } = app.settings.limits
   const paused = !app.running
-  const verb = { testing: 'Writing tests for', building: 'Now building', checking: 'Now checking', stuck: 'Stuck on', waiting: '', done: '' }[status]
+  const verb = paused && status !== 'stuck' ? 'Paused at' : { testing: 'Writing tests for', building: 'Now building', checking: 'Now checking', stuck: 'Stuck on', waiting: '', done: '' }[status]
   const failed = checks.filter(({ outcome }) => outcome === 'failed')
   // While it's being checked, the first one without a result is the one that runs. During a new try, results are from the last one.
   const running = status === 'checking' && failed.length === 0 ? (Object.keys(CHECKS) as CheckName[]).find((name) => !checks.some(({ check }) => check === name)) : null

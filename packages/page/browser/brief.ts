@@ -20,14 +20,19 @@ export function BriefTab({ app, act, busy }: { app: PageApp; act: Act; busy: boo
   if (own && (own.from !== from || !open)) changed.delete(app.id)
   const mine = changed.get(app.id)?.brief
   const brief = mine ?? app.brief
+  const close = () => {
+    setEditing(false)
+    // The form takes its buttons with it, and the focus shouldn't go too.
+    document.getElementById('work')?.focus({ preventScroll: true })
+  }
   const keep = (next: Brief | null) => {
     if (next) changed.set(app.id, { from, brief: next })
     else changed.delete(app.id)
-    setEditing(false)
+    close()
     redraw((n) => n + 1)
   }
 
-  if (editing && open) return html`<${BriefForm} brief=${brief} save=${keep} cancel=${() => setEditing(false)} />`
+  if (editing && open) return html`<${BriefForm} brief=${brief} save=${keep} cancel=${close} />`
   return html`
     <article class="paper">
       <${ReadBrief} brief=${brief} />
