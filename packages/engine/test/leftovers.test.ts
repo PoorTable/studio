@@ -17,7 +17,7 @@ async function after(t: TestContext, leave: (copy: string, write: (path: string,
   const repository = openRepository(folder)
   await repository.create()
   const base = await repository.write({ parent: null, files: new Map(Object.entries(START).map(([path, text]) => [path, Buffer.from(text)])), message: 'Start', name: 'start' })
-  await repository.moveTo(base)
+  await repository.moveTo(base, null)
   await repository.copyTo(copy, base, { history: 1 })
   leave(copy, (path, content) => {
     mkdirSync(dirname(join(copy, path)), { recursive: true })

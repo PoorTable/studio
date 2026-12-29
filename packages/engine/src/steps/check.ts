@@ -48,7 +48,7 @@ export async function checkWork(app: App, id: string): Promise<void> {
 
     await keepRecordings(app, id, request.evidence, proven)
     const work = await repository.write({ parent: commit, files: proven.files, message: 'Evidence', name: `${id}/evidence` })
-    const accepted = await repository.squash(work, request.base, `${id}: ${task.title}\n\nMakes these true: ${task.criteria.join(', ')}`)
+    const accepted = await repository.squash(work, request.base, `${id}: ${task.title}\n\nMakes these true: ${task.criteria.join(', ')}`, `${id}/accepted`)
     app.append({ is: 'task-done', task: id, evidence: proven.evidence, commit: accepted, fixed: await whatFixedIt(app, own, commit, last), ms })
   })
 }

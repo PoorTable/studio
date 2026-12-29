@@ -45,7 +45,7 @@ export async function checkProject({ folder: given, home, blueprint, onResult, s
     await openRepository(folder).copyTo(copy, head, { history: 1 })
     const { files, problems } = await readResult(repository, head, folder, join(place, 'rules'))
     if (problems.length > 0) throw new Error(`Some files here can't be checked:\n${problems.join('\n')}`)
-    if (files.size > 0) await repository.moveTo(await repository.write({ parent: head, files, message: 'As it is now', name: 'now' }))
+    if (files.size > 0) await repository.moveTo(await repository.write({ parent: head, files, message: 'As it is now', name: 'now' }), head)
     const commit = (await repository.head())!
     await equip(repository, commit, folder, blueprint, signal)
     signal?.throwIfAborted()

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setEnv, tempFolder } from '../../boundary/test/helpers.ts'
 import { openRepository, type Files } from '../src/repository.ts'
+import { beforeGit } from './slow-git.ts'
 
 const text = (files: Record<string, string | null>): Files => new Map(Object.entries(files).map(([path, content]) => [path, content === null ? null : Buffer.from(content)]))
 
@@ -14,7 +15,7 @@ async function project(t: TestContext, files: Record<string, string> = { 'a.txt'
   const repository = openRepository(folder)
   await repository.create()
   const first = await repository.write({ parent: null, files: text(files), message: 'Start', name: 'start' })
-  await repository.moveTo(first)
+  await repository.moveTo(first, null)
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=me', '-c', 'user.email=me@x', ...args], { cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   return { folder, repository, first, git, read: (path: string) => readFileSync(join(folder, path), 'utf8') }
 }
@@ -24,7 +25,7 @@ test('writes a commit without touching the folder, then moves the folder to it',
   assert.deepEqual([read('a.txt'), git('status', '--porcelain'), git('log', '--format=%s')], ['one\n', '', 'Start'])
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n', 'src/b.txt': null, 'x y/ü"\\.txt': 'odd\n' }), message: 'Say “more”\n\nR1.1', name: 'work' })
   assert.deepEqual([read('a.txt'), git('status', '--porcelain')], ['one\n', ''])
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   assert.deepEqual([read('a.txt'), read('x y/ü"\\.txt'), existsSync(join(folder, 'src')), git('status', '--porcelain')], ['new\n', 'odd\n', false, ''])
   assert.equal(git('log', '-1', '--format=%an|%s|%b'), 'Studio|Say “more”|R1.1')
   assert.equal((await repository.read(next, 'a.txt'))?.toString(), 'new\n')
@@ -35,9 +36,9 @@ test('moving again after it was cut off in the middle ends in the same state', a
   const { folder, repository, first, git, read } = await project(t)
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n', 'c.txt': 'three\n', 'src/b.txt': null }), message: 'Next', name: 'work' })
   writeFileSync(join(folder, 'a.txt'), 'new\n') // Some files are there, the branch isn't.
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   assert.deepEqual([read('a.txt'), read('c.txt'), git('status', '--porcelain'), git('rev-parse', 'HEAD')], ['new\n', 'three\n', '', next])
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   assert.equal(git('status', '--porcelain'), '')
 })
 
@@ -45,12 +46,65 @@ test('never overwrites what the user has just changed, and leaves the rest of th
   const { folder, repository, first, read, git } = await project(t)
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
   writeFileSync(join(folder, 'a.txt'), 'mine\n')
-  await assert.rejects(repository.moveTo(next), /a\.txt/)
+  await assert.rejects(repository.moveTo(next, first), /a\.txt/)
   assert.deepEqual([read('a.txt'), git('rev-parse', 'HEAD')], ['mine\n', first])
   writeFileSync(join(folder, 'a.txt'), 'one\n')
   writeFileSync(join(folder, 'src/b.txt'), 'mine\n')
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   assert.deepEqual([read('a.txt'), read('src/b.txt'), git('status', '--porcelain')], ['new\n', 'mine\n', 'M src/b.txt'])
+})
+
+test('a commit from the very last moment stays, and the work goes on top', async (t) => {
+  const { folder, repository, first, read, git } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n', 'src/b.txt': null }), message: 'Next', name: 'work' })
+  // The files are in the folder already, and only the branch has to move.
+  beforeGit(t, 'update-ref', `(cd '${folder.replaceAll("'", "'\\''")}' && echo mine > mine.txt && "$real" add mine.txt && "$real" -c user.name=me -c user.email=me@x commit -qm Mine)`)
+  const now = await repository.moveTo(next, first)
+  assert.notEqual(now, next)
+  assert.equal(git('rev-parse', 'HEAD'), now)
+  assert.deepEqual([read('a.txt'), read('mine.txt'), existsSync(join(folder, 'src')), git('status', '--porcelain')], ['new\n', 'mine\n', false, ''])
+  assert.ok(git('log', '--format=%s').split('\n').includes('Mine'))
+})
+
+test('an edit from the very last moment stays', async (t) => {
+  const { folder, repository, first, read, git } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  beforeGit(t, '--index-info', `echo mine > '${folder.replaceAll("'", "'\\''")}/a.txt'`)
+  await assert.rejects(repository.moveTo(next, first), /a\.txt/)
+  assert.deepEqual([read('a.txt'), git('rev-parse', 'HEAD')], ['mine\n', first])
+})
+
+test('what the user has prepared for a commit stays prepared', async (t) => {
+  const { folder, repository, first, git } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  writeFileSync(join(folder, 'src/b.txt'), 'prepared\n')
+  git('add', 'src/b.txt')
+  writeFileSync(join(folder, 'src/b.txt'), 'and changed again\n')
+  await repository.moveTo(next, first)
+  assert.equal(git('show', ':src/b.txt'), 'prepared')
+  writeFileSync(join(folder, 'a.txt'), 'prepared\n')
+  git('add', 'a.txt')
+  writeFileSync(join(folder, 'a.txt'), 'new\n')
+  const later = await repository.write({ parent: next, files: text({ 'a.txt': 'later\n' }), message: 'Later', name: 'work' })
+  await assert.rejects(repository.moveTo(later, next), /a\.txt/)
+  assert.equal(git('show', ':a.txt'), 'prepared')
+})
+
+test('waits for the user when another Git is at work', async (t) => {
+  const { folder, repository, first, read } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  writeFileSync(join(folder, '.git/index.lock'), '')
+  await assert.rejects(repository.moveTo(next, first), /Another Git command is at work/)
+  assert.equal(read('a.txt'), 'one\n')
+  rmSync(join(folder, '.git/index.lock'))
+  assert.equal(await repository.moveTo(next, first), next)
+})
+
+test('a file whose name changes only in capital letters is there afterwards on every computer', async (t) => {
+  const { repository, first, read, git } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': null, 'A.txt': 'new\n' }), message: 'Next', name: 'work' })
+  await repository.moveTo(next, first)
+  assert.deepEqual([read('A.txt'), git('status', '--porcelain')], ['new\n', ''])
 })
 
 test('never writes through a link that the user has put in the way', async (t) => {
@@ -59,7 +113,7 @@ test('never writes through a link that the user has put in the way', async (t) =
   const next = await repository.write({ parent: first, files: text({ 'src/new.txt': 'x' }), message: 'Next', name: 'work' })
   rmSync(join(folder, 'src'), { recursive: true })
   symlinkSync(outside, join(folder, 'src'))
-  await assert.rejects(repository.moveTo(next))
+  await assert.rejects(repository.moveTo(next, first))
   assert.equal(existsSync(join(outside, 'new.txt')), false)
 })
 
@@ -84,7 +138,7 @@ test('takes over what the user changed, committed or not', async (t) => {
 test('says what to do when saved work is gone from the history, or a merge is open', async (t) => {
   const { folder, repository, first, git } = await project(t)
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   git('reset', '-q', '--hard', first)
   await assert.rejects(repository.changedByUser(next), new RegExp(`${next.slice(0, 10)}`))
   git('reset', '-q', '--hard', next)
@@ -136,7 +190,7 @@ test("no hook and no monitor of the project's own runs", async (t) => {
   }
   git('config', 'core.fsmonitor', `sh -c 'echo fsmonitor >> "${trace}"'`)
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   writeFileSync(join(folder, 'a.txt'), 'mine\n')
   await repository.changedByUser(next)
   await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
@@ -151,7 +205,7 @@ test("never runs a program from the project, although `npm run` puts those first
   for (const name of ['git', 'git-upload-pack', 'sh']) writeFileSync(join(own, name), `#!/bin/sh\necho ${name} >> '${trace}'\nexit 1\n`, { mode: 0o755 })
   setEnv(t, { PATH: `${own}:node_modules/.bin:${process.env.PATH}` })
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Change it', name: 'work' })
-  await repository.moveTo(next)
+  await repository.moveTo(next, first)
   await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
   assert.ok(!existsSync(trace))
 })

@@ -18,7 +18,7 @@ export async function perform(app: App, step: Step): Promise<void> {
   if (step.do === 'save') return save(app)
   if (app.record.commit) {
     // The user may have worked on the project in the meantime. Everything goes on from their version.
-    const theirs = await app.repository.changedByUser(app.record.commit)
+    const theirs = await app.repository.until(app.signal).changedByUser(app.record.commit)
     if (theirs) return app.append({ is: 'adopted', commit: theirs })
   }
   switch (step.do) {

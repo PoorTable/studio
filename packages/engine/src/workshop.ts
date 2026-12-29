@@ -16,6 +16,7 @@ const PACKAGES = 'node_modules'
  */
 export function openWorkshop(folder: string, repository: Repository, blueprint: Blueprint) {
   const store = join(folder, 'packages')
+  const until = (signal: AbortSignal | undefined) => (signal ? repository.until(signal) : repository)
   let count = 0
 
   /** An empty folder that nothing has used before. */
@@ -29,7 +30,7 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
   /** Files of a commit, with their own Git. `head` and `history` as in `copyTo`. `packages` names the commit whose packages it gets. */
   async function copy(name: string, commit: string, options: { history?: number | null; head?: string; packages?: string; signal?: AbortSignal } = {}): Promise<string> {
     return filled(name, async (path) => {
-      await repository.copyTo(path, commit, { history: options.history === undefined ? 1 : options.history, head: options.head })
+      await until(options.signal).copyTo(path, commit, { history: options.history === undefined ? 1 : options.history, head: options.head })
       if (options.packages) await clone(await packagesFor(options.packages, options.signal), join(path, PACKAGES))
       options.signal?.throwIfAborted()
       return path
@@ -52,7 +53,7 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
     const installed = join(store, await keyOf(commit))
     if (existsSync(installed)) return installed
     return filled('install', async (place) => {
-      await repository.copyTo(place, commit, { history: 1 })
+      await until(signal).copyTo(place, commit, { history: 1 })
       await blueprint.install(place, signal)
       signal?.throwIfAborted()
       await mkdir(join(place, PACKAGES), { recursive: true })
