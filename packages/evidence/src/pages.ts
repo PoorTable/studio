@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import { CHECKS, type CheckName } from '@studio/project'
-import { WIDTHS, worst, type Criterion, type Gap, type Proof, type Report, type Requirement, type Status, type Task } from './gather.ts'
+import { CHECKS, WIDTHS, type CheckName } from '@studio/project'
+import { worst, type Criterion, type Gap, type Proof, type Report, type Requirement, type Status, type Task } from './gather.ts'
 import { address, html, Markup, type Part } from './html.ts'
 import { STYLE } from './style.ts'
 
-const LABELS: Record<Status, string> = { passed: 'Passed', failed: 'Failed', 'not-tested': 'Not tested', missing: 'Proof missing' }
+const LABELS: Record<Status, string> = { passed: 'Passed', 'by-hand': 'By hand', failed: 'Failed', 'not-tested': 'Not tested', missing: 'Proof missing' }
 const chip = (status: Status) => html`<span class="status ${status}">${LABELS[status]}</span>`
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const commitOf = (task: Task) => (task.saved?.commit ? html`<code>${task.saved.commit.slice(0, 12)}</code>` : 'none')
@@ -31,6 +31,12 @@ function page(title: string, header: Part, main: Part): string {
 `.source
 }
 
+/** Which state of the project the pages speak of. Said on every one of them. */
+function proofFor({ commit, changed }: Report): Part {
+  if (!commit) return html`<p class="quiet">No commit holds a proof yet.</p>`
+  return html`<p class="quiet">The proof is for commit <code>${commit.slice(0, 12)}</code>.${changed?.length ? html` <strong>The project's files have changed since then, so this is for an earlier state.</strong>` : ''}</p>`
+}
+
 function verdict(report: Report): Part {
   const all = report.requirements
   const of = (status: Status) => all.filter((each) => each.status === status).length
@@ -38,17 +44,20 @@ function verdict(report: Report): Part {
     of('failed') && `${count(of('failed'), 'requirement')} failed`,
     of('not-tested') && `${count(of('not-tested'), 'requirement')} not tested`,
     of('missing') && `${count(of('missing'), 'requirement')} with proof missing`,
+    of('by-hand') && `${count(of('by-hand'), 'requirement')} to judge by hand`,
     of('passed') && `${count(of('passed'), 'requirement')} passed`,
   ].filter(Boolean)
-  const headline = report.status !== 'passed' ? 'Not everything is proven'
+  const headline = report.status === 'by-hand' ? 'Everything a machine can test passed. The rest is for you to judge'
+    : report.status !== 'passed' ? 'Not everything is proven'
     : all.length === 1 ? 'The one requirement was tested and passed' : `All ${all.length} requirements were tested and passed`
   return html`<section class="verdict ${report.status}">
 <h2>${headline}</h2>
+${proofFor(report)}
 <p>${report.status === 'passed' ? 'Each was tried in a real browser, at phone and desktop width.' : `${counts.join(', ') || 'No requirement could be read'}.`}</p>
 </section>`
 }
 
-const SECTIONS = [['failed', 'Failed'], ['not-tested', 'Not tested'], ['missing', 'Proof missing']] as const
+const SECTIONS = [['failed', 'Failed'], ['not-tested', 'Not tested'], ['missing', 'Proof missing'], ['by-hand', 'By hand']] as const
 
 function gapList(gaps: Gap[], tasks: Task[]): Part {
   const link = (id: string | null) => tasks.some((task) => task.id === id && task.page) && html` <a href="./${id}/index.html">See ${id}</a>`
@@ -67,14 +76,13 @@ const builtBy = (task: Task) => task.evidence
 
 function requirementCard(requirement: Requirement, { tasks, gaps }: Report): Part {
   // What a criterion doesn't say itself, such as a failed check or a lost screenshot.
-  // A task without a result says so in its own line below.
-  const covered = new Set([...requirement.criteria.map((each) => each.id), ...tasks.filter((task) => !task.evidence).map((task) => task.id)])
-  const more = gaps.filter((each) => each.requirements.includes(requirement.id) && !covered.has(each.subject))
+  // What no criterion says itself, such as a missing screenshot.
+  const more = gaps.filter((each) => each.subject === requirement.id)
   const own = tasks.filter((task) => requirement.criteria.some((each) => each.tasks.includes(task.id)))
   return html`<article id="${requirement.id}">
 <div class="title"><h3>${requirement.id} ${requirement.title}</h3>${chip(requirement.status)}</div>
 <p class="words">${requirement.text || "The brief can't be read, so the words are missing."}</p>
-<ul>${requirement.criteria.map((each) => html`<li>${each.id} ${each.text} ${chip(each.status)}</li>`)}</ul>
+<ul>${requirement.criteria.map((each) => html`<li>${each.id} ${each.text} ${chip(each.status)}${each.why.map((why) => html` <span class="quiet">${why}</span>`)}</li>`)}</ul>
 ${more.map((each) => html`<p><strong>${each.subject}</strong> ${each.why}</p>`)}
 ${own.map((task) => html`<p class="quiet">${task.page ? html`<a href="./${task.id}/index.html">${task.id} ${task.title}</a>` : html`${task.id} ${task.title}`}: ${builtBy(task)}</p>`)}
 </article>`
@@ -178,16 +186,26 @@ function howBuilt(task: Task): Part {
 </section>`
 }
 
+const HEADLINES: Partial<Record<Status, string>> = {
+  passed: 'Everything this task had to do was tested and passed',
+  'by-hand': 'Everything a machine can test here passed. The rest is for you to judge',
+}
+
 export function taskPage(report: Report, task: Task): string {
   const own = report.requirements.filter((requirement) => requirement.criteria.some((each) => task.criteria.includes(each.id)))
-  const gaps = report.gaps.filter((each) => each.task === task.id)
+  const subjects = new Set(['Project', ...task.criteria, ...own.map((each) => each.id)])
+  const gaps = report.gaps.filter((each) => each.task === task.id || subjects.has(each.subject))
+  const status = worst(gaps.map((each) => each.status))
+  // Results for something that was taken out of the brief since.
+  const dropped = task.proofs.filter((proof) => !report.requirements.some((each) => each.criteria.some((criterion) => criterion.id === proof.id)))
   return page(
     `${task.id} ${task.title}: test evidence`,
     html`<p><a href="../index.html">All of ${report.name}</a></p>
 <h1>${task.title}</h1>
 <p class="quiet">Task ${task.id}${task.module && `, module ${task.module}`}</p>`,
-    html`<section class="verdict ${worst(gaps.map((each) => each.status))}">
-<h2>${gaps.length === 0 ? 'Everything this task had to do was tested and passed' : 'This task is not fully proven'}</h2>
+    html`<section class="verdict ${status}">
+<h2>${HEADLINES[status] ?? 'This task is not fully proven'}</h2>
+${proofFor(report)}
 ${gaps.length > 0 && html`<ul>${gaps.map((each) => html`<li><strong>${each.subject}</strong> ${each.why}</li>`)}</ul>`}
 </section>
 ${own.map((requirement) => html`<article id="${requirement.id}">
@@ -196,6 +214,13 @@ ${own.map((requirement) => html`<article id="${requirement.id}">
 <p class="words">${requirement.text || "The brief can't be read, so the words are missing."}</p>
 ${requirement.criteria.map((each) => criterionBlock(each, task))}
 </article>`)}
+${dropped.length > 0 && html`<article><h2>No longer in your brief</h2>
+${dropped.map((proof) => html`<section class="criterion"><h3>${proof.id}</h3>
+<ul>${proof.tests.map((name) => html`<li>${name}</li>`)}</ul>
+${shots([proof])}
+${recordings([proof])}
+</section>`)}
+</article>`}
 ${task.evidence && howBuilt(task)}`,
   )
 }
