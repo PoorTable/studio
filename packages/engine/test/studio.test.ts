@@ -164,6 +164,22 @@ describe('Studio', { concurrency: 2 }, () => {
     assert.deepEqual(studio.apps().map(({ id, step }) => [id, step]), [['habits', 'done'], ['habits-2', 'done']])
   })
 
+  test('a stop is shown at once, although another app has its turn next', async (t) => {
+    const proceed = Promise.withResolvers<void>()
+    const useless: Script = () => {}
+    const w = world(t, { scripts: { questions: [useless, useless, useless, async ({ usual }) => { await proceed.promise; usual() }] } })
+    const studio = await opened(w)
+    const first = await studio.create('habits')
+    // Created while the last try still runs, so that it's the one who waits longest.
+    await until(studio, first, ({ doing }) => doing?.endsWith('try 3'))
+    const second = await studio.create('rota')
+    await until(studio, second, ({ doing }) => doing?.includes('with red'))
+    const { waiting } = studio.app(first)!
+    proceed.resolve()
+    assert.equal(waiting?.for, 'problem')
+    await until(studio, second, isWaitingFor('answer'))
+  })
+
   test('a second Studio in the same folder is refused until the first has closed', async (t) => {
     const w = world(t)
     const studio = await opened(w)
