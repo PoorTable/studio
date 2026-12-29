@@ -135,6 +135,42 @@ test('takes over what the user changed, committed or not', async (t) => {
   assert.equal(await repository.changedByUser(mine), git('rev-parse', 'HEAD'))
 })
 
+test("names files that look as if they hold keys, and doesn't save them", async (t) => {
+  const { folder, repository, first, git } = await project(t)
+  const status = () => git('status', '--porcelain', '--untracked-files=all')
+  mkdirSync(join(folder, 'deep/er'), { recursive: true })
+  for (const path of ['.env', '.env.local', '.envrc', 'deep/er/.ENV.production', 'server.pem', 'deep/tls.key', 'id_rsa', 'deep/id_ed25519', 'credentials.json', '.npmrc', 'cert.p12', 'secrets.yaml']) {
+    writeFileSync(join(folder, path), 'key')
+    writeFileSync(join(folder, 'a.txt'), `with ${path}\n`)
+    const before = status()
+    await assert.rejects(repository.changedByUser(first), (error: Error) => error.message.includes(`passwords: ${path}. `) && error.message.includes('.gitignore'), path)
+    assert.deepEqual([status(), git('rev-parse', 'HEAD')], [before, first], path)
+    rmSync(join(folder, path))
+  }
+  for (const path of ['.env.example', 'id_rsa.pub', 'keyboard.ts', 'credentials.ts', 'env.d.ts', 'monkey.png']) writeFileSync(join(folder, path), 'fine')
+  assert.ok(await repository.changedByUser(first))
+})
+
+test('a file that looks secret and appears while Studio saves is left out as well', async (t) => {
+  const { folder, repository, first, git } = await project(t)
+  writeFileSync(join(folder, 'a.txt'), 'mine\n')
+  beforeGit(t, 'add', `echo key > '${folder.replaceAll("'", "'\\''")}/.env'`)
+  await assert.rejects(repository.changedByUser(first), /passwords: \.env\. /)
+  assert.deepEqual([git('ls-files', '.env'), git('rev-parse', 'HEAD')], ['', first])
+})
+
+test('what the user ignores or has committed knowingly stops nothing', async (t) => {
+  const { folder, repository, first, git } = await project(t)
+  writeFileSync(join(folder, '.env'), 'key')
+  writeFileSync(join(folder, 'talk.key'), 'slides')
+  writeFileSync(join(folder, '.gitignore'), '.env\n')
+  git('add', 'talk.key')
+  git('commit', '-qm', 'My slides')
+  writeFileSync(join(folder, 'talk.key'), 'more slides')
+  const mine = (await repository.changedByUser(first))!
+  assert.deepEqual([...(await repository.tree(mine)).keys()].sort(), ['.gitignore', 'a.txt', 'src/b.txt', 'talk.key'])
+})
+
 test('says what to do when saved work is gone from the history, or a merge is open', async (t) => {
   const { folder, repository, first, git } = await project(t)
   const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })

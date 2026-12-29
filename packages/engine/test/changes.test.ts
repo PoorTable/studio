@@ -281,6 +281,19 @@ describe("the user's own changes", { concurrency: 2 }, () => {
     assert.equal(state.tasks[1]!.evidence!.words!['R1.1'], words)
   })
 
+  test('are never saved together with a file that holds keys, and no model gets it', async (t) => {
+    const w = world(t, { scripts: { plan: [(turn) => { writeFileSync(join(projectOf(w), '.env'), 'KEY=sk-pretend'); turn.usual() }] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const { waiting } = await agreeUntil(studio, id, (state) => isDone(state) || isWaitingFor('problem')(state))
+    assert.match(waiting?.for === 'problem' ? waiting.detail : '', /passwords: \.env\./)
+    writeFileSync(join(projectOf(w), '.gitignore'), `${readFileSync(join(projectOf(w), '.gitignore'), 'utf8')}.env\n`)
+    await studio.act(id, { do: 'continue' })
+    await until(studio, id, isDone)
+    assert.equal(gitIn(projectOf(w), 'log', '--all', '--format=%h', '--', '.env'), '')
+    assert.equal(readFileSync(join(projectOf(w), '.env'), 'utf8'), 'KEY=sk-pretend')
+  })
+
   test("win when Studio's unfinished work touches the same file", async (t) => {
     const file = () => join(projectOf(w), 'src/features/part-1/index.ts')
     let found: string | null = ''

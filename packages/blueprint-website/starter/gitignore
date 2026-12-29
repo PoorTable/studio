@@ -10,5 +10,8 @@ data/
 test-results/
 .studio/
 
-.env*.local
+# Keys and passwords
+.env*
+!.env.example
+
 .DS_Store
