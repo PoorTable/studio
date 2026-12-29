@@ -1,5 +1,6 @@
 // A stand-in for real agents, so tests need no AI account. It follows the steps in FAKE_SCRIPT:
 // a list, or an object that picks the list by words in the prompt. FAKE_MODELS names the models it offers.
+// What it runs finds the prompt in FAKE_PROMPT.
 import { agent, methods, ndJsonStream, PROTOCOL_VERSION, RequestError, type SessionConfigOption } from '@agentclientprotocol/sdk'
 import { spawnSync } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
@@ -45,7 +46,7 @@ agent({ name: 'fake' })
     for (const step of script) {
       if ('say' in step) await say(step.say.repeat(step.times ?? 1))
       if ('run' in step) {
-        const { error } = spawnSync(step.run[0]!, step.run.slice(1), { stdio: 'ignore' })
+        const { error } = spawnSync(step.run[0]!, step.run.slice(1), { stdio: 'ignore', env: { ...process.env, FAKE_PROMPT: asked } })
         if (error) throw new RequestError(-32603, `could not start ${step.run[0]}: ${error.message}`)
       }
       if ('ask' in step) {

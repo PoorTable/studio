@@ -1,47 +1,19 @@
 import assert from 'node:assert/strict'
-import type { ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import { ownTempFolder } from '../../agents/test/own-temp.ts'
 import { assertStopped, freePort, listen } from '../../boundary/test/helpers.ts'
-import { cookieIn, fakeStudio, secretIn, send } from '../../page/test/fixture.ts'
+import { fakeStudio } from '../../page/test/fixture.ts'
 import { serveAt } from '../src/open.ts'
-import { computer, fakeAgent } from './fixture.ts'
+import { ADDRESS, computer, fakeAgent, started, visit } from './fixture.ts'
 
 const { studioFolders } = ownTempFolder()
-const ADDRESS = /http:\/\/127\.0\.0\.1:\d+\/\?key=\S+/g
 
 /** Instead of a browser. It uses the address, as a browser would, or only notes it. */
 const browser = (command: string) => Object.fromEntries(['open', 'xdg-open'].map((name) => [name, command]))
 const OPENS = browser('echo "$1" >> "$STUDIO_HOME/../opened"; exec /usr/bin/curl -s -o /dev/null "$1"')
-
-function started(t: TestContext, child: ChildProcess) {
-  t.after(() => child.kill('SIGKILL'))
-  const said = { out: '', errors: '' }
-  child.stdout!.setEncoding('utf8').on('data', (text: string) => { said.out += text })
-  child.stderr!.setEncoding('utf8').on('data', (text: string) => { said.errors += text })
-  const ended = new Promise<number | null>((done) => child.on('exit', done))
-  return {
-    said, ended,
-    says: (words: RegExp) => t.waitFor(() => assert.match(said.out, words, said.errors), { timeout: 20_000 }),
-    addresses: (): string[] => said.out.match(ADDRESS) ?? [],
-    stop: () => (child.kill('SIGINT'), ended),
-  }
-}
-
-/** What the page does after it was opened. */
-async function visit(address: string) {
-  const { port, pathname, search, origin } = new URL(address)
-  const opened = await send(Number(port), 'GET', pathname + search, { 'sec-fetch-site': 'none' })
-  const own = { cookie: cookieIn(opened), 'studio-secret': secretIn(opened), 'sec-fetch-site': 'same-origin' }
-  return {
-    status: opened.status,
-    get: async (path: string) => JSON.parse((await send(Number(port), 'GET', path, own)).text),
-    post: (path: string, body: unknown) => send(Number(port), 'POST', path, { ...own, origin, 'content-type': 'application/json' }, JSON.stringify(body)),
-  }
-}
 
 test('studio serves its page, says where things lie, and Ctrl+C leaves nothing behind', async (t) => {
   const { root, home, start } = computer(t)
