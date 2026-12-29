@@ -1,0 +1,20 @@
+{
+  "name": "@studio/app",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "@studio/agents": "0.0.0",
+    "@studio/boundary": "0.0.0",
+    "@studio/cli": "0.0.0",
+    "@studio/engine": "0.0.0",
+    "@studio/page": "0.0.0",
+    "@studio/project": "0.0.0"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  }
+}
