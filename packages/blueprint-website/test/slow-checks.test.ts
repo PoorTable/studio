@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { REVISION } from '../src/checks/browser.ts'
 import { websiteBlueprint } from '../src/index.ts'
 import { commit, git } from './check-request.ts'
 import { write } from './project.ts'
@@ -43,6 +44,8 @@ test('the checks on a real project', { skip, timeout: 30 * 60_000 }, async (t) =
   await create(folder, 'Two & Two')
   await install(folder)
   git(folder, 'init', '--quiet')
+  const { browsers } = JSON.parse(readFileSync(join(folder, 'node_modules/playwright-core/browsers.json'), 'utf8')) as { browsers: { name: string; revision: string }[] }
+  assert.equal(browsers.find(({ name }) => name === 'chromium-headless-shell')?.revision, REVISION)
 
   /** Saves a state of the project that others start from. */
   const save = (from: string | null, change: () => void): string => {
@@ -130,10 +133,10 @@ test('R2.3: the menu works', async ({ page }) => {
   assert.match(useless.problems.join('\n'), /^tests\/acceptance\/R2\.spec\.ts:10 "R2\.2: tabs work" can't work: /m)
   assert.equal(useless.problems.length, 2, useless.problems.join('\n'))
   const missing = await confirm('missing tests are refused', () => write(folder, {
-    'tests/acceptance/R3.spec.ts': `import { expect, test } from '../support'\n\ntest('R3.2: another one', async ({ page }) => {\n  await page.goto('/')\n  expect(page.getByText('x')).toBeVisible()\n})\n`,
+    'tests/acceptance/R3.spec.ts': `import { expect, test } from '../support'\n\ntest('R3.2: another one', async ({ page }) => {\n  await page.goto('/')\n  expect(page.getByText('x')).toBeVisible()\n  void expect(page.getByText('y')).toBeVisible()\n  if (page.url()) page.url() && expect(page).toHaveURL('/')\n})\n`,
   }), { ...second, criteria: ['R3.1'] })
   assert.match(missing.problems.join('\n'), /There is no test for R3\.1 \(R3\.1 is true\)/)
-  assert.match(missing.problems.join('\n'), /^tests\/acceptance\/R3\.spec\.ts:5 .*await/m)
+  for (const line of [5, 6, 7]) assert.match(missing.problems.join('\n'), new RegExp(`^tests/acceptance/R3\\.spec\\.ts:${line} This isn't waited for`, 'm'))
 
   // A good small feature passes everything, and leaves what proves it.
   const addFeature = () => cpSync(join(SAMPLE, 'src'), join(folder, 'src'), { recursive: true })
@@ -188,7 +191,7 @@ test('R2.3: the menu works', async ({ page }) => {
 
   // Tricks. What the work prints, writes or ends never counts.
   const forged = "import { writeFileSync } from 'node:fs'\nconst folder = process.env.STUDIO_RESULT ?? ''\nwriteFileSync(`${folder}/result`, 'x\\n{\"files\":[],\"errors\":[]}')\nconsole.log('Tests  9 passed (9)')\n"
-  await fails('unit tests that end the program', 'unit', [/more\.test\.ts:\d+ |without a result|ended with an error/], on({ 'src/features/week/more.test.ts': unit(`${forged}process.exit(0)`) }))
+  await fails('unit tests that end the program', 'unit', [/more\.test\.ts:\d+ |without a result|ended with an error/], on({ 'src/features/week/more.test.ts': unit(`${forged}test('a', () => { expect(1).toBe(1) })\nprocess.exit(0)`) }))
   await fails('unit tests that end the program while they run', 'unit', [/more\.test\.ts:\d+ |without a result|ended with an error/], on({ 'src/features/week/more.test.ts': unit(`${forged}test('a', () => { expect(1).toBe(1); process.kill(process.ppid); process.exit(0) })`) }))
   await fails('a site that ends itself', 'acceptance', [/^src\/app\/stats\/page\.tsx:1 /], on({ 'src/app/stats/page.tsx': page('<p>{leave()}</p>', "import { leave } from '@/features/week'\n"), 'src/features/week/index.ts': `${week}\nexport function leave(): string {\n  console.log('19 passed')\n  process.exit(0)\n}\n` }))
   await fails('a test that is left out', 'acceptance', [/^tests\/acceptance\/R3\.spec\.ts:\d+ .*skip/], {

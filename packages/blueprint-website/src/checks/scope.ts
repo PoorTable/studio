@@ -7,6 +7,8 @@ const LARGEST_FILE = 5_000_000
 const PACKAGE_FILES = ['package.json', 'package-lock.json']
 /** Files that tools and agents pick up by their name, wherever they lie. */
 const STEERS_TOOLS = /(?:^|\/)(?:node_modules\/|(?:package|package-lock|[tj]sconfig[^/]*)\.json$|(?:AGENTS|CLAUDE|GEMINI)\.md$|[^/]+\.config\.[cm]?[jt]s$)/i
+/** Files that a page only shows. */
+const SHOWN = /^[^.]+\.(?:avif|gif|ico|jpe?g|mp3|mp4|pdf|png|svg|webm|webp|woff2)$/
 const UNIT_TEST = /\.test\.tsx?$/
 const MIGRATION = /^src\/features\/[^/]+\/migrations\//
 
@@ -72,8 +74,11 @@ function placeProblem(path: string, { request: { task, plan }, before, only }: W
   if (module) return `This belongs to "${module}", and this task may change only "${task.module}". Undo this.`
   if (path.startsWith('src/ui/')) return componentProblem(path, task.components, before)
   if (PACKAGE_FILES.includes(path)) return task.packages.length > 0 ? undefined : 'The plan adds no package to this task. Undo this and do it without one.'
-  if (path.startsWith('public/')) return `Put pictures into src/features/${task.module}/ and import them there: import photo from './${path.split('/').at(-1)}'.`
-  const allowed = [`src/features/${task.module}/`, ...task.files, ...(task.components.length > 0 ? ['the new components in src/ui/'] : [])]
+  if (path.startsWith('public/')) {
+    if (path.startsWith(`public/${task.module}/`) && SHOWN.test(path)) return undefined
+    return `Pictures and other files to show go into public/${task.module}/. Pages, styles and scripts don't belong there, because nothing checks them.`
+  }
+  const allowed = [`src/features/${task.module}/`, `public/${task.module}/`, ...task.files, ...(task.components.length > 0 ? ['the new components in src/ui/'] : [])]
   return `This is not part of this task. It may change ${allowed.join(', ')}. Undo this.`
 }
 

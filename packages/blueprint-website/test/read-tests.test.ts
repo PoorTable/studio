@@ -87,7 +87,7 @@ test('tests that reach around the site, or for the program that runs them, are r
     ['page._connection', /_connection/], ['import.meta.url', /import/], ["await page.evaluate(() => { document.body.innerHTML = 'Bread' })", /:3 .*evaluate.*visitor/], ["await page.setContent('<h1>Bread</h1>')", /setContent/], ["await page.route('**', (route) => route.fulfill())", /route/],
     ["await page.goto('data:text/html,<h1>Bread</h1>')", /goto.*starts with/], ['const where = String(page)\n  await page.goto(where)', /:4 .*goto.*starts with/], ["await page.goto('//evil.example')", /goto/], ["browser.browserType()", /browserType/], ["await page.screenshot({ path: 'x' })", /screenshot/],
     ["try { await expect(page).toHaveTitle('x') } catch {}", /:3 .*try/], ["await expect(page).toHaveTitle('x').catch(() => {})", /catch/], ["await page.goto('/').then(() => {}, () => {})", /then/], ["expect.extend({})", /extend/], ["test.info().annotations.push({ type: 'x' })", /test\.info/],
-    ["fetch('/')", /fetch/], ["setTimeout(() => {}, 1)", /setTimeout/], ["await page.waitForTimeout(500)", /waitForTimeout.*waits/], ["await expect(page).toHaveScreenshot()", /toHaveScreenshot/],
+    ["fetch('/')", /fetch/], ["setTimeout(() => {}, 1)", /setTimeout/], ["await page.waitForTimeout(500)", /waitForTimeout.*waits/], ["[1].forEach(async () => { await expect(page).toHaveURL('/') })", /forEach.*doesn't wait/], ["await expect(page).toHaveScreenshot()", /toHaveScreenshot/],
   ] as const) refuses(t, inside(body), reason)
   refuses(t, `import { readFileSync } from 'node:fs'\n${HEAD}`, /:1 .*'\.\.\/support'/)
   refuses(t, `import { test } from '@playwright/test'\n`, /:1 .*'\.\.\/support'/)

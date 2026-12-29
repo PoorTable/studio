@@ -1,9 +1,10 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { cp, mkdir, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pictureName, type BrowserOrder, type BrowserResult } from '../../inside/results.ts'
 import type { ReadTest } from '../../inside/read-tests.ts'
+import { STARTER } from '../starter.ts'
 import { readBytes } from './result.ts'
 import { programIn, runIn, type Room } from './rooms.ts'
 import type { Site } from './site.ts'
@@ -13,6 +14,10 @@ const LARGEST_FILE = 50_000_000
 const SYSTEMS_CACHE = process.platform === 'darwin' ? join(homedir(), 'Library/Caches') : process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache')
 /** Where Playwright keeps its own browsers. */
 export const BROWSERS = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(SYSTEMS_CACHE, 'ms-playwright')
+
+/** Playwright in new projects, and the browser that belongs to it. */
+const VERSION = (JSON.parse(readFileSync(join(STARTER, 'package.json'), 'utf8')) as { devDependencies: Record<string, string> }).devDependencies['@playwright/test']!
+export const REVISION = '1260'
 
 export interface Ran {
   /** Undefined when no trustworthy result came back. */
@@ -47,7 +52,17 @@ export async function runBrowser(copy: string, room: Room, site: Site, { tests, 
 /** Playwright matches against the project, the file and the titles, with a space between them. */
 const pattern = ({ file, title }: ReadTest) => [file.split('/').at(-1)!, ...title.split(' › ')].join(' ').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 
-/** Says what is missing before anything runs, because no change to the project could help. */
-export function assertBrowser(): void {
-  if (!existsSync(BROWSERS)) throw new Error("Playwright's browser isn't installed, and the checks need it. Run npx playwright install chromium-headless-shell in any project that Studio made, then try again.")
+/** Throws when the browser is missing, before anything runs, because no change to the project could help. */
+export async function assertBrowser(copy: string): Promise<void> {
+  const list = await readBytes(programIn(copy, 'playwright-core/browsers.json'), 1_000_000)
+  if (!list) throw new Error('The copy to check has no installed packages.')
+  const { browsers } = JSON.parse(list.toString('utf8')) as { browsers: { name: string; revision: string }[] }
+  const problem = browserProblem(browsers.find(({ name }) => name === 'chromium-headless-shell')?.revision)
+  if (problem) throw new Error(problem)
+}
+
+/** Why the checks can't use a browser on this computer, and what to do about it. Without a revision, for new projects. */
+export function browserProblem(revision = REVISION): string | null {
+  if (/^\d+$/.test(revision) && existsSync(join(BROWSERS, `chromium_headless_shell-${revision}`, 'INSTALLATION_COMPLETE'))) return null
+  return `The checks need Playwright's own browser, a download of about 90 MB, and this computer doesn't have the right version. Run npx playwright@${VERSION} install chromium-headless-shell, then try again.`
 }

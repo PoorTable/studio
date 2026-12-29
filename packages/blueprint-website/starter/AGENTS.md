@@ -29,7 +29,7 @@ Import with `@/ui`, `@/features/<name>` and `@/database`, and with `./file` insi
 - Styles go into a `.module.css` file next to the component. Colors, fonts, sizes and distances are always tokens: `var(--space-4)`. All of them are in `src/ui/tokens.css`. To change one, edit `studio/design/tokens.json` and run `npm run tokens`.
 - Write styles for a phone first, then add `@media (min-width: 48rem)` for wide screens.
 - Every page has one `Page`, and one main heading that comes from it or from its `Hero`. Say something useful when a list is empty.
-- Words follow `studio/design/brand.md`. Pictures and other files go into `public/`. Nothing is loaded from another server.
+- Words follow `studio/design/brand.md`. Pictures and other files to show go into `public/<feature>/`. Nothing is loaded from another server.
 
 ## Acceptance tests
 

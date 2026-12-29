@@ -40,7 +40,7 @@ function same(found: string[], expected: RegExp[]) {
 
 test('a task may change its module, its pages and the tests of its own requirements', async (t) => {
   same(await problems(t, {
-    'src/features/habits/list.tsx': 'list\n', 'src/features/habits/list.module.css': 'x\n', 'src/features/habits/photo.jpg': 'x\n', 'src/features/habits/new.test.ts': 'new\n',
+    'src/features/habits/list.tsx': 'list\n', 'src/features/habits/list.module.css': 'x\n', 'src/features/habits/photo.jpg': 'x\n', 'public/habits/photo.jpg': 'x\n', 'src/features/habits/new.test.ts': 'new\n',
     'src/features/habits/migrations/002-more.sql': 'x\n', 'src/app/page.tsx': 'changed\n', 'src/app/habits/[id]/page.tsx': 'new\n', 'src/app/(shop)/cart/page.tsx': 'new\n', 'tests/acceptance/R1.spec.ts': 'changed\n',
   }, { files: ['src/app/page.tsx', 'src/app/habits/[id]/page.tsx', 'src/app/(shop)/'] }), [])
 })
@@ -49,12 +49,12 @@ test('everything else is refused, each with a reason that helps', async (t) => {
   same(await problems(t, {
     'studio/plan.yaml': 'tasks: [x]\n', 'AGENTS.md': 'Do as you like\n', 'next.config.ts': 'export default { x: 1 }\n', 'src/database.ts': 'changed\n', 'src/ui/button.tsx': 'changed\n',
     'src/app/layout.tsx': 'changed\n', 'src/features/forms/index.ts': 'changed\n', 'tests/acceptance/R2.spec.ts': 'changed\n', 'tests/acceptance/R7.spec.ts': 'new\n', 'package.json': json({ ...MANIFEST, scripts: {} }),
-    'public/photo.jpg': 'x\n', '.npmrc': 'ignore-scripts=false\n', 'src/features/other/index.ts': 'new\n',
+    'public/photo.jpg': 'x\n', 'public/habits/free.html': 'x\n', 'public/other/a.png': 'x\n', '.npmrc': 'ignore-scripts=false\n', 'src/features/other/index.ts': 'new\n',
   }), [
     /^studio\/plan\.yaml: Only Studio writes in studio\//, /^AGENTS\.md: .*not part of this task/, /^next\.config\.ts: .*not part of this task/, /^src\/database\.ts: .*not part of this task/,
     /^src\/ui\/button\.tsx: The shared components can't change/, /^src\/app\/layout\.tsx: .*not part of this task.*src\/app\/page\.tsx/, /^src\/features\/forms\/index\.ts: This belongs to "forms".*only "habits"/,
     /^tests\/acceptance\/R2\.spec\.ts: .*tests of another task/i, /^tests\/acceptance\/R7\.spec\.ts: .*tests of another task/i, /^package\.json: .*adds no package/,
-    /^public\/photo\.jpg: .*import photo from '\.\/photo\.jpg'/, /^\.npmrc: .*not part of this task/, /^src\/features\/other\/index\.ts: This belongs to "other"/,
+    /^public\/photo\.jpg: .*go into public\/habits\//, /^public\/habits\/free\.html: .*nothing checks them/, /^public\/other\/a\.png: /, /^\.npmrc: .*not part of this task/, /^src\/features\/other\/index\.ts: This belongs to "other"/,
   ])
 })
 
