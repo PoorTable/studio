@@ -2,7 +2,8 @@ import type { AppState, AppSummary, CheckResult, TaskState, Waiting } from '@stu
 import type { Event } from './events.ts'
 import { isDone, isLookOpen, MOST_QUESTIONS, nextStep, type IsCloud, type Step } from './next.ts'
 import { nameOf } from './policy.ts'
-import { recordOf, taskOf, type AppRecord, type TaskRecord } from './record.ts'
+import { leaving } from './leaving.ts'
+import { passingOf, recordOf, type AppRecord, type TaskRecord } from './record.ts'
 import { needsTests } from './rules.ts'
 
 /** What isn't in the journal, because it ends when Studio does. */
@@ -16,6 +17,8 @@ export interface Now {
   lookPages: string[]
   /** Set when Studio can't use the app at all. */
   broken: string | null
+  /** The project's folder holds something else than what Studio checked last. */
+  changed: boolean
 }
 
 export interface Around {
@@ -59,6 +62,7 @@ export function summary(record: AppRecord, now: Now, around: Around, waiting = w
     step: stepOf(record),
     running: isRunning(record, now, around),
     needsYou: waiting !== null,
+    changed: now.changed && isDone(record),
   }
 }
 
@@ -81,7 +85,17 @@ export function waitingFor(record: AppRecord, now: Pick<Now, 'broken'>): Waiting
   if (record.written && !record.briefApproved) return { for: 'brief' }
   if (isLookOpen(record) && record.look!.approved === null && record.comments.length === 0) return { for: 'look' }
   const stuck = record.tasks.find((task) => task.stuck)
-  return stuck ? { for: 'help', task: stuck.task.id, question: stuck.stuck!.question, choices: stuck.stuck!.choices } : null
+  return stuck ? helpWith(record, stuck) : null
+}
+
+function helpWith(record: AppRecord, own: TaskRecord): Waiting {
+  const { task, stuck } = own
+  const [left, passing] = [leaving(record, task.id), passingOf(own) ?? []]
+  return {
+    for: 'help', task: task.id, question: stuck!.question, choices: stuck!.choices,
+    leaveOut: left && { criteria: left.criteria, parts: left.tasks.filter((each) => each.task.id !== task.id).map((each) => each.task.title) },
+    worksAlready: record.brief!.requirements.flatMap(({ criteria }) => criteria).filter(({ id }) => passing.includes(id)).map(({ text }) => text),
+  }
 }
 
 function taskState(record: TaskRecord, { brief, current, job }: AppRecord, now: Now): TaskState {
@@ -106,7 +120,9 @@ function sentTo({ asked, settings }: AppRecord, { isCloud, companyOf }: Around):
 }
 
 function doing(step: Step, record: AppRecord): string | null {
-  const title = 'task' in step && step.task !== null ? `“${taskOf(record, step.task).task.title}”` : ''
+  const own = 'task' in step && step.task !== null ? record.tasks.find(({ task }) => task.id === step.task) : null
+  if (own === undefined) return null // The user took the part out, and what runs for it is about to stop.
+  const title = own ? `“${own.task.title}”` : ''
   switch (step.do) {
     case 'job': {
       const what = {

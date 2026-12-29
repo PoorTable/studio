@@ -6,7 +6,7 @@ import type { App } from './app.ts'
 import type { Event, Happening } from './events.ts'
 import { GitError } from './git.ts'
 import { openJournal, type Journal } from './journal.ts'
-import { nextStep, type Step } from './next.ts'
+import { isDone, nextStep, type Step } from './next.ts'
 import type { Options } from './options.ts'
 import { clean } from './packets.ts'
 import { apply, recordOf, type AppRecord } from './record.ts'
@@ -60,6 +60,8 @@ export function openApp(folder: string, first: Happening | null, { options, site
   let since: number | null = null
   let checks: CheckResult[] = []
   let stopping = new AbortController()
+  let isChanged = false
+  let comparing: Promise<void> | null = null
 
   /** What isn't on the disk hasn't happened. Without a journal, the app stops. */
   function append(...happenings: Happening[]): void {
@@ -73,6 +75,7 @@ export function openApp(folder: string, first: Happening | null, { options, site
       throw error
     }
     for (const event of events) apply(record, event)
+    if (!isDone(record)) isChanged = false // Studio looks at the project before every step.
     sites.update(shownApp)
     changed(id)
   }
@@ -121,11 +124,27 @@ export function openApp(folder: string, first: Happening | null, { options, site
   function act(action: Action): void {
     if (broken) throw new ActionError(broken)
     append(eventFor(record, action))
+    // Whatever still runs was for the old brief.
+    const isForOldBrief = action.do === 'change'
     const isForbidden = step?.do === 'job' && record.settings.localOnly && options.isCloud(step.model)
-    if (action.do === 'pause' || isForbidden) stopping.abort()
+    if (action.do === 'pause' || isForOldBrief || isForbidden) stopping.abort()
   }
 
-  const nowOf = (): Now => ({ folder, step, since, checks, broken, preview: sites.previewOf(id), lookPages: sites.lookPagesOf(id) })
+  /** Finds out whether a finished app is still what was checked. Changes nothing. */
+  function compare(): Promise<void> {
+    const { commit } = record
+    if (broken || step || !commit || !isDone(record)) return Promise.resolve()
+    // A project that can't be compared isn't known to be what was checked either.
+    comparing ??= repository.differsFrom(commit).catch(() => true).then((differs) => {
+      comparing = null
+      if (!journal || differs === isChanged || record.commit !== commit || !isDone(record)) return
+      isChanged = differs
+      changed(id)
+    })
+    return comparing
+  }
+
+  const nowOf = (): Now => ({ folder, step, since, checks, broken, changed: isChanged, preview: sites.previewOf(id), lookPages: sites.lookPagesOf(id) })
 
   return {
     id, folder, next, run, act,
@@ -135,9 +154,18 @@ export function openApp(folder: string, first: Happening | null, { options, site
     summary: (): AppSummary => summary(record, nowOf(), around()),
     /** Undefined when the journal can't be read, because nobody knows then what the user chose. */
     lessonSwitches: () => (broken ? undefined : { localOnly: record.settings.localOnly, shareLessons: record.settings.shareLessons }),
-    glance: () => { if (!broken) sites.glance(shownApp) },
+    /** Someone looks at the app. */
+    glance() {
+      if (broken) return
+      sites.glance(shownApp)
+      void compare()
+    },
+    compare,
     /** Before the first step: removes what an earlier run left. */
-    clear: () => workshop.clear(),
+    async clear() {
+      await comparing
+      await workshop.clear()
+    },
     failed(detail: string) { hold(new Error(detail)) },
     stop: () => stopping.abort(),
     close() {

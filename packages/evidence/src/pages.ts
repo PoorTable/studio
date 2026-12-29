@@ -4,7 +4,7 @@ import { worst, type Criterion, type Gap, type Proof, type Report, type Requirem
 import { address, html, Markup, type Part } from './html.ts'
 import { STYLE } from './style.ts'
 
-const LABELS: Record<Status, string> = { passed: 'Passed', 'by-hand': 'By hand', failed: 'Failed', 'not-tested': 'Not tested', missing: 'Proof missing' }
+const LABELS: Record<Status, string> = { passed: 'Passed', 'works-already': 'Never seen failing', 'by-hand': 'By hand', failed: 'Failed', 'not-tested': 'Not tested', missing: 'Proof missing' }
 const chip = (status: Status) => html`<span class="status ${status}">${LABELS[status]}</span>`
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const commitOf = (task: Task) => (task.saved?.commit ? html`<code>${task.saved.commit.slice(0, 12)}</code>` : 'none')
@@ -45,9 +45,11 @@ function verdict(report: Report): Part {
     of('not-tested') && `${count(of('not-tested'), 'requirement')} not tested`,
     of('missing') && `${count(of('missing'), 'requirement')} with proof missing`,
     of('by-hand') && `${count(of('by-hand'), 'requirement')} to judge by hand`,
+    of('works-already') && `${count(of('works-already'), 'requirement')} never seen failing`,
     of('passed') && `${count(of('passed'), 'requirement')} passed`,
   ].filter(Boolean)
   const headline = report.status === 'by-hand' ? 'Everything a machine can test passed. The rest is for you to judge'
+    : report.status === 'works-already' ? 'Every test passed, but not all of them were ever seen failing'
     : report.status !== 'passed' ? 'Not everything is proven'
     : all.length === 1 ? 'The one requirement was tested and passed' : `All ${all.length} requirements were tested and passed`
   return html`<section class="verdict ${report.status}">
@@ -57,7 +59,7 @@ ${proofFor(report)}
 </section>`
 }
 
-const SECTIONS = [['failed', 'Failed'], ['not-tested', 'Not tested'], ['missing', 'Proof missing'], ['by-hand', 'By hand']] as const
+const SECTIONS = [['failed', 'Failed'], ['not-tested', 'Not tested'], ['missing', 'Proof missing'], ['works-already', 'Never seen failing'], ['by-hand', 'By hand']] as const
 
 function gapList(gaps: Gap[], tasks: Task[]): Part {
   const link = (id: string | null) => tasks.some((task) => task.id === id && task.page) && html` <a href="./${id}/index.html">See ${id}</a>`
@@ -71,7 +73,7 @@ function gapList(gaps: Gap[], tasks: Task[]): Part {
 }
 
 const builtBy = (task: Task) => task.evidence
-  ? html`Built by ${task.evidence.builtBy.model} in ${count(task.evidence.builtBy.attempts, 'attempt')}, commit ${commitOf(task)}.`
+  ? html`${task.evidence.builtBy.attempts > 0 ? `Built by ${task.evidence.builtBy.model} in ${count(task.evidence.builtBy.attempts, 'attempt')}` : 'Nothing had to be built'}, commit ${commitOf(task)}.`
   : html`${task.problem}`
 
 function requirementCard(requirement: Requirement, { tasks, gaps }: Report): Part {
@@ -174,7 +176,7 @@ function howBuilt(task: Task): Part {
   return html`<section class="card"><h2>How it was built</h2>
 <dl>
 <dt>Model</dt><dd>${builtBy.model}${builtBy.agentModel && html` (${builtBy.agentModel})`}</dd>
-<dt>Attempts</dt><dd>${count(builtBy.attempts, 'attempt')}</dd>
+<dt>Attempts</dt><dd>${builtBy.attempts > 0 ? count(builtBy.attempts, 'attempt') : 'None, it worked already'}</dd>
 <dt>Commit</dt><dd>${commitOf(task)}${task.saved?.problem && html` <span class="problem">${task.saved.problem}</span>`}</dd>
 <dt>Lessons and guides given</dt><dd>${hints.length > 0 ? html`<ul>${hints.map((each) => html`<li>${each}</li>`)}</ul>` : 'None'}</dd>
 <dt>Cost reported</dt><dd>${costUsd === null ? 'None' : `$${costUsd.toFixed(2)}`}</dd>
@@ -188,6 +190,7 @@ function howBuilt(task: Task): Part {
 
 const HEADLINES: Partial<Record<Status, string>> = {
   passed: 'Everything this task had to do was tested and passed',
+  'works-already': 'Every test here passed, but not all of them were ever seen failing',
   'by-hand': 'Everything a machine can test here passed. The rest is for you to judge',
 }
 

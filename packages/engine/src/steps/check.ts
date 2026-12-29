@@ -1,4 +1,4 @@
-import type { CheckRequest } from '@studio/project'
+import { isNeverFailed, type CheckRequest } from '@studio/project'
 import type { App } from '../app.ts'
 import type { Fixed } from '../events.ts'
 import { countHints } from '../hints.ts'
@@ -15,12 +15,12 @@ export async function confirmTests(app: App, id: string): Promise<void> {
   const task = taskOf(app.record, id)
   await inCheckCopy(app, task, task.tests!, 'tests', async (request) => {
     const startedAt = performance.now()
-    const { ok, problems } = await app.options.blueprint.checks.confirmFailing(request, app.signal)
+    const { ok, problems, passing } = await app.options.blueprint.checks.confirmFailing(request, app.signal)
     app.signal.throwIfAborted()
     const ms = Math.round(performance.now() - startedAt)
     countHints(app, lastTry(app, 'tests', id)?.hints ?? [], ok)
     if (ok) app.append({ is: 'tests-confirmed', task: id, ms })
-    else app.append({ is: 'tests-refused', task: id, ms, problems: inShort(problems, "The tests can't be used, and no reason was given.") })
+    else app.append({ is: 'tests-refused', task: id, ms, problems: inShort(problems, "The tests can't be used, and no reason was given."), ...(passing?.length && { passing }) })
   })
 }
 
@@ -34,16 +34,20 @@ export async function checkWork(app: App, id: string): Promise<void> {
   await inCheckCopy(app, own, own.work!, 'work', async (given, commit) => {
     const startedAt = performance.now()
     const { brief } = given
-    const last = lastTry(app, 'build', id)!
+    const last = lastTry(app, 'build', id) // None when the user said that it works already.
+    const model = last?.model ?? own.model!
+    const hints = last?.hints ?? []
+    const neverFailed = [...own.neverFailed, ...own.retests.filter((each) => isNeverFailed(each, app.record.tasks.flatMap(({ evidence }) => evidence ?? [])))]
     const request = { ...given, task: { ...task, criteria: [...task.criteria, ...own.retests] } }
     const { checks, problems, proven } = await prove(app, request, await runChecks(app, request), {
       task: id, title: task.title, module: task.module,
-      builtBy: { model: last.model.model, agentModel: last.model.localModel, attempts: own.builds }, costUsd: own.costUsd,
-      hints: last.hints.filter(({ mayLeave }) => mayLeave).map(({ title }) => title), // Committed, so a cloud model may read them later.
+      builtBy: { model: model.model, agentModel: model.localModel, attempts: own.builds }, costUsd: own.costUsd,
+      hints: hints.filter(({ mayLeave }) => mayLeave).map(({ title }) => title), // Committed, so a cloud model may read them later.
       words: { ...wordsOf(brief, own.retests), ...(own.tests?.words ?? wordsOf(brief, task.criteria)) },
+      ...(neverFailed.length > 0 && { neverFailed }),
     })
     const ms = Math.round(performance.now() - startedAt)
-    countHints(app, last.hints, proven !== null)
+    countHints(app, hints, proven !== null)
     if (!proven) return app.append({ is: 'work-refused', task: id, checks, problems: inShort(problems), ms })
 
     await keepRecordings(app, id, request.evidence, proven)
@@ -61,13 +65,14 @@ export async function checkChanges(app: App): Promise<void> {
   const { record, repository } = app
   const base = record.commit!
   const own = record.tasks.findLast(({ evidence }) => evidence !== null)!
-  const { criteria: _, checks: __, finishedAt: ___, ...about } = own.evidence!
+  const { criteria: tested, checks: _, finishedAt: __, ...about } = own.evidence!
   const id = own.task.id
   await inCheckCopy(app, own, { base, commit: base }, 'work', async (given) => {
     const startedAt = performance.now()
     const wanted = new Set(given.brief.requirements.flatMap(({ criteria }) => criteria.map((each) => each.id)))
-    const request = { ...given, task: { ...own.task, criteria: own.evidence!.criteria.map((each) => each.id).filter((each) => wanted.has(each)) } }
-    const { problems, proven } = await prove(app, request, await runChecks(app, request), about)
+    const request = { ...given, task: { ...own.task, criteria: [...new Set([...tested.map((each) => each.id), ...own.retests])].filter((each) => wanted.has(each)) } }
+    const words = { ...about.words, ...wordsOf(given.brief, own.retests) }
+    const { problems, proven } = await prove(app, request, await runChecks(app, request), { ...about, words })
     const ms = Math.round(performance.now() - startedAt)
     if (!proven) {
       const isMore = record.tasks.some(({ evidence }) => evidence === null)
@@ -140,8 +145,8 @@ function finishedBefore({ record }: App, id: string): string[] {
 }
 
 /** There is something to learn only if the checks refused earlier work and the work itself changed since. */
-async function whatFixedIt({ repository }: App, { refused, work }: TaskRecord, passed: string, last: Try): Promise<Fixed | null> {
-  if (!refused || !work) return null
+async function whatFixedIt({ repository }: App, { refused, work, tests }: TaskRecord, passed: string, last: Try | undefined): Promise<Fixed | null> {
+  if (!refused || !work || !last || refused.commit === tests?.commit) return null // Tests alone are nobody's failed work.
   const failed = await repository.onto(await repository.parentOf(passed), { base: await repository.parentOf(refused.commit), commit: refused.commit }, 'compared')
   if (!failed || (await repository.difference(failed, passed)) === '') return null
   return { failed, passed, problems: refused.problems, check: refused.check, model: last.model }

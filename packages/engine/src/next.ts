@@ -1,6 +1,6 @@
 import type { JobKind, ModelChoice, Stage } from '@studio/project'
 import type { AskedAbout, Happening } from './events.ts'
-import { decide, type Decision } from './policy.ts'
+import { decide, isSameModel, nameOf, type Decision } from './policy.ts'
 import { unproven } from './proof.ts'
 import { NEW_TESTS, taskOf, TEST_IS_RIGHT, TEST_IS_WRONG, TRY_AGAIN, unitOf, type AppRecord, type TaskRecord } from './record.ts'
 import { needsTests } from './rules.ts'
@@ -46,7 +46,7 @@ export function nextStep(record: AppRecord, isCloud: IsCloud): Step | null {
 
   if (record.lesson) return job('lesson', taskOf(record, record.lesson.task))
   const task = nextTask(record)
-  if (task) return taskStep(task, job, needsTests(record.brief!, task.task))
+  if (task) return worksAsBefore(record, task) ? askAboutPassing(task, 'Its old tests had to go.') : taskStep(task, job, needsTests(record.brief!, task.task))
   if (record.tasks.some(({ evidence }) => evidence === null)) return null // Stuck, and the user knows.
   if (record.outdated) return { do: 'check-changes' }
   const open = unproven(record.brief!.requirements, record.tasks)
@@ -84,6 +84,13 @@ function taskStep(record: TaskRecord, job: (kind: JobKind, task: TaskRecord) => 
   return job('build', record)
 }
 
+/** The criteria of a finished part that lost its tests work already, so more tries at tests that fail can't help. */
+function worksAsBefore({ tasks, brief }: AppRecord, { task, passing, testsConfirmed }: TaskRecord): boolean {
+  const criteria = brief!.requirements.flatMap((each) => each.criteria).filter(({ id }) => passing?.criteria.includes(id))
+  return !testsConfirmed && criteria.length > 0
+    && criteria.every(({ id, text }) => tasks.some((other) => other.task.id !== task.id && other.evidence?.words?.[id] === text))
+}
+
 const STAGE_OF: Record<Exclude<JobKind, 'lesson'>, Stage> = {
   questions: 'questions', brief: 'questions', look: 'design', plan: 'planning', tests: 'tests', dispute: 'tests', build: 'building',
 }
@@ -93,6 +100,9 @@ function jobStep(record: AppRecord, isCloud: IsCloud, job: JobKind, task: TaskRe
   const id = task?.task.id ?? null
   const reached = limitReached(record)
   if (reached) return note(job === 'lesson' ? noLesson('A limit was reached.') : { is: 'held', for: 'limit', detail: reached, unit: null })
+
+  const unpriced = unpricedModel(record, isCloud)
+  if (unpriced) return note(job === 'lesson' ? noLesson('The cost limit may be reached.') : { is: 'held', for: 'no-cost', detail: unpriced, unit: null })
 
   const models = job === 'lesson' ? [lesson!.fixed.model] : settings.models[STAGE_OF[job]]
   const attempts = job === 'build' ? settings.limits.attempts : job === 'lesson' ? LESSON_ATTEMPTS : WRITING_ATTEMPTS
@@ -122,11 +132,28 @@ function limitReached({ settings: { limits }, costUsd, ms, since }: AppRecord): 
   return null
 }
 
-function ask({ task }: TaskRecord, about: AskedAbout, decision: Extract<Decision, { do: 'give-up' }>, isTested: boolean): Step {
+/** A limit that can't work is worse than none, because the user relies on it. A model on this computer costs nothing. */
+function unpricedModel({ settings: { limits }, unpriced, unlimited }: AppRecord, isCloud: IsCloud): string | null {
+  const model = limits.costUsd === null ? undefined : unpriced.find((each) => isCloud(each) && !unlimited.some((other) => isSameModel(each, other)))
+  return model
+    ? `You set a limit of $${limits.costUsd!.toFixed(2)}, but ${nameOf(model)} doesn't say what its work costs, so Studio can't keep to it. Everything finished is saved. Continue to go on without the limit for this model, or choose another model first.`
+    : null
+}
+
+function ask(record: TaskRecord, about: AskedAbout, decision: Extract<Decision, { do: 'give-up' }>, isTested: boolean): Step {
+  const { task, passing } = record
+  if (about === 'tests' && passing) return askAboutPassing(record, `${whoTried(decision)} tried.`)
   const what = { tests: 'No usable tests could be written for', build: "Studio can't finish", dispute: "Studio can't tell whether a test is right in" }[about]
   const question = `${what} “${task.title}”. ${whoTried(decision)} tried. This stands in the way:\n${first(decision.problems)}\nHow should it go on? You can also say in your own words what to do differently.`
   const choices = { tests: [TRY_AGAIN], build: isTested ? [TRY_AGAIN, NEW_TESTS] : [TRY_AGAIN], dispute: [TEST_IS_RIGHT, TEST_IS_WRONG] }[about]
   return note({ is: 'stuck', task: task.id, about, question, choices })
+}
+
+function askAboutPassing({ task }: TaskRecord, tried: string): Step {
+  return note({
+    is: 'stuck', task: task.id, about: 'tests', choices: [TRY_AGAIN],
+    question: `The new tests for “${task.title}” pass already, although nothing is built for them. ${tried} Either it works already, or the tests look at the wrong thing. How should it go on?`,
+  })
 }
 
 export function askAboutDispute({ task }: TaskRecord, dispute: string): Step {

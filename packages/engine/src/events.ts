@@ -30,7 +30,13 @@ export type Happening =
   | { is: 'look-commented'; text: string }
   | { is: 'look-approved'; direction: number }
   | { is: 'helped'; task: string; answer: string }
+  /** Only ever the user's own decision. `tasks` are the part and those that need it, and `brief` is what is left. */
+  | { is: 'left-out'; task: string; tasks: string[]; brief: Brief }
+  /** Only ever the user's own decision, about tests that pass before anything was built for `criteria`. */
+  | { is: 'works-already'; task: string; criteria: string[] }
   | { is: 'change-asked'; text: string }
+  /** The project was changed after the app was done, and the user wants to know whether it still works. */
+  | { is: 'check-asked' }
   | { is: 'paused' }
   | { is: 'continued' }
   // Every job, whatever it was for. `started` is written before the model receives anything.
@@ -41,7 +47,8 @@ export type Happening =
   | { is: 'questions-done' }
   | { is: 'brief-written'; brief: Brief }
   | { is: 'prepared'; commit: string; ms: number }
-  | { is: 'brief-saved'; commit: string }
+  /** `untested` are finished criteria whose tests had to go together with those of another one. */
+  | { is: 'brief-saved'; commit: string; untested?: string[] }
   /** Older journals have no `changed`. */
   | { is: 'look-proposed'; look: Look; changed?: LookChange[] }
   | { is: 'look-applied'; brief: Brief; commit: string }
@@ -50,7 +57,8 @@ export type Happening =
   /** `words` are the texts of the criteria that the tests were written for, by id. */
   | { is: 'tests-drafted'; task: string; base: string; commit: string; words: Record<string, string> }
   | { is: 'tests-confirmed'; task: string; ms: number }
-  | { is: 'tests-refused'; task: string; problems: string[]; ms: number }
+  /** `passing` are criteria that work already, and is only there when nothing else was wrong. */
+  | { is: 'tests-refused'; task: string; problems: string[]; ms: number; passing?: string[] }
   | { is: 'work-drafted'; task: string; base: string; commit: string; dispute: string | null }
   | { is: 'work-refused'; task: string; checks: CheckResult[]; problems: string[]; ms: number }
   | { is: 'task-done'; task: string; evidence: TaskEvidence; commit: string; fixed: Fixed | null; ms: number }
@@ -66,6 +74,6 @@ export type Happening =
   /** The part that was finished last has a newer result, or nothing shows that the user's changes work. */
   | { is: 'adopted-checked'; evidence: TaskEvidence | null; commit: string | null; ms: number }
   // Studio can't go on by itself. `unit` is the work that every model gave up on, which starts afresh when the user continues.
-  | { is: 'held'; for: 'sign-in' | 'limit' | 'problem'; detail: string; unit: string | null }
+  | { is: 'held'; for: 'sign-in' | 'limit' | 'no-cost' | 'problem'; detail: string; unit: string | null }
 
 export type Event = Happening & { at: string }

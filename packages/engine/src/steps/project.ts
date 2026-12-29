@@ -38,18 +38,36 @@ async function forgetDrafts({ record, repository }: App): Promise<void> {
 }
 
 export async function saveBrief(app: App): Promise<void> {
-  const { record, repository, options } = app
+  const { record, repository } = app
   const brief = record.brief!
   const files: Files = new Map([['studio/brief.yaml', Buffer.from(toYaml(brief))]])
-  // The tests of a requirement that is gone, or that only a person can judge now, would keep asking for it.
-  const tree = await repository.tree(record.commit!)
+  if (record.plan) files.set('studio/plan.yaml', Buffer.from(toYaml(record.plan)))
+  // A part that is left out was never finished, so the project has no tests of it.
+  const untested = record.leftOut ? [] : await cutTests(app, files)
+  const message = record.leftOut ? 'Leave something out of the brief' : record.request === null ? 'Approve the brief' : 'Approve a change to the brief'
+  const commit = await repository.write({ parent: record.commit, files, message, name: 'brief' })
+  app.append({ is: 'brief-saved', commit, ...(untested.length > 0 && { untested }) })
+}
+
+/**
+ * Takes out the tests of what is gone, or what only a person can judge now, because they would keep asking for it.
+ * Returns the criteria that stay but lost their tests, because theirs couldn't be told apart from those.
+ */
+async function cutTests({ record, repository, options }: App, files: Files): Promise<string[]> {
+  const { testFile, withoutTests } = options.blueprint.checks
+  const untested: string[] = []
   for (const old of record.before?.requirements ?? []) {
-    const path = options.blueprint.checks.testFile(old.id)
-    const isTested = brief.requirements.some((now) => isSame(old, now) && now.criteria.some(({ test }) => test === 'browser'))
-    if (!isTested && tree.has(path)) files.set(path, null)
+    const path = testFile(old.id)
+    const text = (await repository.read(record.commit!, path))?.toString('utf8')
+    if (text === undefined) continue
+    const now = record.brief!.requirements.find((each) => isSame(old, each))?.criteria.filter(({ test }) => test === 'browser').map(({ id }) => id) ?? []
+    const tested = old.criteria.filter(({ test }) => test === 'browser').map(({ id }) => id)
+    const cut = now.length > 0 ? withoutTests(text, tested.filter((id) => !now.includes(id))) : null
+    if (cut === text) continue
+    files.set(path, cut === null ? null : Buffer.from(cut))
+    if (cut === null) untested.push(...tested.filter((id) => now.includes(id)))
   }
-  const message = record.request === null ? 'Approve the brief' : 'Approve a change to the brief'
-  app.append({ is: 'brief-saved', commit: await repository.write({ parent: record.commit, files, message, name: 'brief' }) })
+  return untested
 }
 
 export async function applyLook(app: App): Promise<void> {

@@ -185,3 +185,25 @@ test('a requirement says why it is not passed when every criterion did', async (
   const card = /<article id="R2">[^]*?<\/article>/.exec(read(project, INDEX))![0]
   assert.match(words(card), /The accessibility check failed/)
 })
+
+test('a test that nobody has seen failing is said everywhere, and is neither a failure nor all green', async (t) => {
+  const { project } = await example(t, ({ results }) => {
+    results[0]!.neverFailed = ['R1.1']
+    results[0]!.builtBy.attempts = 0
+  })
+  await writeReports(project)
+  const index = read(project, INDEX)
+  assert.match(index, /class="verdict works-already"/)
+  assert.doesNotMatch(index, /All \d+ requirements|class="verdict passed"|class="status failed"/)
+  const text = words(index)
+  assert.match(text, /Every test passed, but not all of them were ever seen failing/)
+  assert.match(text, /1 requirement never seen failing, 1 requirement passed\./)
+  assert.match(index, /<section class="gaps works-already">\n<h2>Never seen failing<\/h2>/)
+  assert.match(text, /R1\.1 A new habit stays after reopening Its test passes, but it was never seen failing\. A person said that it works already\./)
+  assert.match(text, /T1 Habit list : Nothing had to be built/)
+  const page = words(read(project, T1))
+  assert.match(page, /Every test here passed, but not all of them were ever seen failing/)
+  assert.match(page, /R1\.1 A new habit stays after reopening Never seen failing/)
+  assert.match(page, /Attempts None, it worked already/)
+  assert.match(words(read(project, 'studio/evidence/T2/index.html')), /Everything this task had to do was tested and passed/)
+})

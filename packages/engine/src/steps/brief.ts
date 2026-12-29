@@ -26,7 +26,7 @@ export const BRIEF_EXAMPLE = {
 }
 
 export function briefJob({ record, options }: App): WritingJob {
-  const { request, before, idea, questions } = record
+  const { request, before, cutShort, idea, questions } = record
   const decided = questions.filter(({ answer, open }) => !open && answer === null).map(({ question }) => `${question.question} ${question.suggestion}`)
   return {
     intro: `You write the brief for a product: ${options.blueprint.label}. The user approves it, and then it's built exactly as the brief says. Don't build anything yourself.`,
@@ -43,7 +43,7 @@ export function briefJob({ record, options }: App): WritingJob {
           '- Everything you decide yourself goes under `assumptions`.',
           '- Before you finish, go through `summary`, `pages` and `data` once more. Only what a requirement covers gets built, so whatever they promise, such as contact details, needs a requirement. Add it if the user asked for it. Otherwise take the promise out.',
           ...(request === null ? ['- Set `name` only if the user already has one. Otherwise write `null`.'] : [
-            '- Write the whole brief, with everything from the finished product that stays as it is, word for word and with the same numbers.',
+            '- Write the whole brief, with everything from the one above that stays as it is, word for word and with the same numbers.',
             '- Give new requirements new numbers. Rewrite a criterion only if the change makes it wrong, and leave out a requirement only if the change removes it.',
           ]),
         ].join('\n'),
@@ -53,7 +53,7 @@ export function briefJob({ record, options }: App): WritingJob {
     commit: null,
     async use([text]) {
       const brief = parseFile(Brief, text!, 'brief.yaml')
-      const problems = briefProblems(brief, before)
+      const problems = briefProblems(brief, cutShort ? null : before)
       if (problems.length > 0) return { problems }
       return [{
         is: 'brief-written',

@@ -75,10 +75,13 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
       names: CHECKS,
       missing: () => null,
       testFile: (id) => `tests/acceptance/${id}.spec.ts`,
+      withoutTests: (text, ids) => (text.includes('TANGLED') && ids.length > 0 ? null : text.split('\n').filter((line) => !ids.some((id) => line.includes(`'${id}:`))).join('\n')),
       async confirmFailing(request) {
         seen.requests.push(request)
-        const useless = request.task.criteria.some((id) => get(request.copy, `tests/acceptance/${id.split('.')[0]}.spec.ts`)?.includes('USELESS'))
-        return { ok: !useless, problems: useless ? ['The test passes although nothing is built.'] : [] }
+        const tests = [...new Set(request.task.criteria.map((id) => get(request.copy, `tests/acceptance/${id.split('.')[0]}.spec.ts`)))].join('\n')
+        const passing = request.task.criteria.filter((id) => new RegExp(`'${id}: (?:USELESS|WORKS)`).test(tests))
+        const problems = [...passing.map((id) => `The test of ${id} passes although nothing is built.`), ...(tests.includes('ODD') ? ["A test can't work."] : [])]
+        return { ok: problems.length === 0, problems, ...(passing.length === problems.length && passing.length > 0 && { passing }) }
       },
       async run(request, onResult) {
         seen.requests.push(request)

@@ -41,7 +41,8 @@ export async function build(app: App, step: JobStep): Promise<void> {
   const tests = own.tests ? await repository.onto(base, own.tests, `${task.id}/tests`) : base
   if (!tests) return app.append({ is: 'dropped', task: task.id, what: 'tests' })
 
-  const last = lastFailure(app, step)
+  // When the user was wrong about a part that works already, the checks have said why.
+  const last = lastFailure(app, step) ?? (own.neverFailed.length > 0 && own.refused ? { model: step.model, outcome: 'failed' as const, problems: own.refused.problems, draft: null, hints: [] } : undefined)
   const limit = await limitFor(app, step)
   const hints = await hintsFor(app, step, base, last ? last.problems.join('\n') : `${task.title}\n${task.details}`, limit)
   const isSame = last !== undefined && isSameModel(last.model, step.model)
@@ -70,7 +71,8 @@ export async function build(app: App, step: JobStep): Promise<void> {
       ...[...files.keys()].filter((path) => path.startsWith(STUDIO)),
     ]
     problems.push(...putBack(files, before, withTests, closed))
-    if (problems.length === 0 && dispute == null && isSameAs(files, before, withTests)) problems.push("Nothing was changed, so the part isn't built.")
+    // Where some of it works already, maybe all of it does. The checks find out.
+    if (problems.length === 0 && dispute == null && own.neverFailed.length === 0 && isSameAs(files, before, withTests)) problems.push("Nothing was changed, so the part isn't built.")
 
     const commit = await repository.write({ parent: base, files, message: `Work on ${task.id}`, name: `${task.id}/work` })
     if (problems.length > 0) return app.append(tried(step, { ...ended, outcome: 'failed', problems: inShort(problems) }, { hints, draft: commit }))

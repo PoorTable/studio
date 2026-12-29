@@ -72,7 +72,7 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
     if (apps.has(app.id)) app.close()
     else apps.set(app.id, app)
   }
-  await Promise.all([...apps.values()].map((app) => app.clear()))
+  await Promise.all([...apps.values()].map((app) => app.clear().then(app.compare)))
 
   /** One step at a time, for one app at a time. */
   async function work(): Promise<void> {
