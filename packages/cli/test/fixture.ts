@@ -1,24 +1,25 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { text } from 'node:stream/consumers'
 import type { TestContext } from 'node:test'
 import type { Step } from '../../agents/test/fake-agent.ts'
+import { repository } from '../../agents/test/fixture.ts'
+import { tempFolder } from '../../boundary/test/helpers.ts'
 
-const repository = resolve(import.meta.dirname, '../../..')
 const MAIN = join(repository, 'packages/cli/src/main.ts')
 
 export const KEY = { DEEPSEEK_API_KEY: 'sk-test-12345' }
 export const DEEPSEEK = ['doctor', 'deepseek', '--pass-env', 'DEEPSEEK_API_KEY']
+/** An `opencode` for tests in which it should never start. */
+export const NEVER_STARTED = { opencode: 'echo x >> "$HOME/starts"' }
 
 /** The lines of a shell script. It may put files of its own next to it, in `bin`. */
 type Program = string | ((bin: string) => string)
 
 /** A computer of its own: programs on PATH, and Studio's folder. */
 export function computer(t: TestContext, programs: Record<string, Program> = {}) {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'studio-cli-')))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const root = tempFolder(t)
   const bin = join(root, 'bin')
   mkdirSync(bin)
   for (const [name, script] of Object.entries(programs)) {
@@ -42,13 +43,13 @@ export function computer(t: TestContext, programs: Record<string, Program> = {})
   return { root, home, start, studio, agentStarts }
 }
 
-/** An `opencode` that is really the fake agent. A job can read only the program's own folder, so all of it is there. */
-export function fakeOpencode(script: Step[] | Record<string, Step[]>): { opencode: Program } {
+/** A program that is really the fake agent. A job can read only the program's own folder, so all of it is there. */
+export function fakeAgent(name: 'opencode' | 'codex-acp', script: Step[] | Record<string, Step[]>): Record<string, Program> {
   return {
-    opencode(bin) {
+    [name](bin: string) {
       const folder = join(bin, 'agent')
       cpSync(join(repository, 'packages/agents/test/fake-agent.ts'), join(folder, 'fake-agent.ts'))
-      for (const name of ['@agentclientprotocol/sdk', 'zod']) cpSync(join(repository, 'node_modules', name), join(folder, 'node_modules', name), { recursive: true })
+      for (const needed of ['@agentclientprotocol/sdk', 'zod']) cpSync(join(repository, 'node_modules', needed), join(folder, 'node_modules', needed), { recursive: true })
       writeFileSync(join(folder, 'package.json'), '{"type":"module"}')
       writeFileSync(join(folder, 'script.json'), JSON.stringify(script))
       return `echo x >> "$HOME/starts"\nFAKE_MODELS=deepseek/deepseek-v4-pro FAKE_SCRIPT="$(cat '${folder}/script.json')" exec node '${folder}/fake-agent.ts'`

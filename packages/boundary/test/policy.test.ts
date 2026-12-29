@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { defaultPrivateRoots, shellQuote, toSandboxConfig, type Policy } from '../src/index.ts'
+import { defaultPrivateRoots, toSandboxConfig, type FullPolicy } from '../src/policy.ts'
+import { shellQuote } from '../src/quote.ts'
 
-const policy: Policy = {
+const policy: FullPolicy = {
   workingCopy: '/Users/a/work', agentHome: '/Users/a/.studio/agents/claude', tempDir: '/tmp/j1',
   readable: ['/Users/a/.nvm'], hosts: ['api.anthropic.com:443'], localPorts: [11434], privateRoots: ['/Users'],
 }

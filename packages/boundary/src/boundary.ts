@@ -2,20 +2,15 @@ import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, sep } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
-import { defaultPrivateRoots, toSandboxConfig, type Policy } from './policy.ts'
+import { isInside, nodePaths } from './paths.ts'
+import { defaultPrivateRoots, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
 import { shellQuote } from './quote.ts'
-
-/** Something a job tried and wasn't allowed to do. */
-export interface Refusal {
-  kind: 'network' | 'file' | 'permission'
-  target: string
-  /** ISO time of the first try. */
-  at: string
-}
+import { refusalList, type Refusal } from './refusals.ts'
 
 export interface ConfinedProcess {
   stdin: Writable
@@ -38,17 +33,17 @@ const GRACE_MS = 5000
 /** The sandbox package holds one set of limits per process, so only one boundary can be open. */
 let isOpen = false
 
-/** Says whether this computer can confine an agent, and what is missing if it can't. */
-export async function checkBoundary(): Promise<{ ok: boolean; problems: string[]; warnings: string[] }> {
+/** Says what keeps this computer from confining an agent. No problems means it can. */
+export async function checkBoundary(): Promise<{ problems: string[]; warnings: string[] }> {
   if (!SandboxManager.isSupportedPlatform()) {
-    return { ok: false, problems: ["This system can't confine agents. Studio needs macOS, Linux or WSL2."], warnings: [] }
+    return { problems: ["This system can't confine agents. Studio needs macOS, Linux or WSL2."], warnings: [] }
   }
   const { errors, warnings } = await SandboxManager.checkDependenciesAsync()
   const problems = [...errors]
   if (problems.length > 0 && process.platform === 'linux') {
     problems.push('To install what is missing: sudo apt-get install bubblewrap socat ripgrep')
   }
-  return { ok: problems.length === 0, problems, warnings }
+  return { problems, warnings }
 }
 
 /** Sets the limits for one job. Always `close()` it. */
@@ -64,24 +59,20 @@ export async function openBoundary(requested: Policy): Promise<Boundary> {
   }
 }
 
-async function open(policy: Policy & { privateRoots: string[] }): Promise<Boundary> {
+async function open(policy: FullPolicy): Promise<Boundary> {
   const { workingCopy, agentHome, tempDir } = policy
-  const refused = new Map<string, Refusal>()
-  const record = (kind: Refusal['kind'], target: string, at: Date) => {
-    const key = `${kind} ${target}`
-    if (!refused.has(key)) refused.set(key, { kind, target, at: at.toISOString() })
-  }
+  const refused = refusalList()
 
   const store = SandboxManager.getSandboxViolationStore()
   store.clear()
   const unsubscribe = store.subscribe((violations) => {
     for (const { line, timestamp } of violations) {
       const path = /deny\S*\s+file-\S+\s+(.+)$/.exec(line)?.[1]
-      if (path) record('file', path, timestamp)
+      if (path) refused.add('file', path, timestamp.toISOString())
     }
   })
   await SandboxManager.initialize(toSandboxConfig(policy), async ({ host, port }) => {
-    record('network', port === undefined ? host : `${host}:${port}`, new Date())
+    refused.add('network', port === undefined ? host : `${host}:${port}`)
     return false
   }, true)
 
@@ -137,7 +128,7 @@ async function open(policy: Policy & { privateRoots: string[] }): Promise<Bounda
       await started
       return confined
     },
-    refusals: () => [...refused.values()],
+    refusals: refused.all,
     close: () => (closing ??= close()),
   }
 
@@ -153,13 +144,13 @@ async function open(policy: Policy & { privateRoots: string[] }): Promise<Bounda
 }
 
 /** macOS links `/tmp` and `/var` elsewhere, and the limits apply to where a folder really is. */
-function withRealPaths(policy: Policy): Policy & { privateRoots: string[] } {
+function withRealPaths(policy: Policy): FullPolicy {
   return {
     ...policy,
     workingCopy: real(policy.workingCopy),
     agentHome: real(policy.agentHome),
     tempDir: real(policy.tempDir),
-    readable: [...policy.readable, ...appleToolList()].map(real),
+    readable: [...policy.readable, ...nodePaths(real(process.execPath), homedir()), ...appleToolList()].map(real),
     privateRoots: policy.privateRoots?.map(real) ?? defaultPrivateRoots(homedir(), process.platform),
   }
 }
@@ -172,8 +163,6 @@ function appleToolList(): string[] {
 
 const real = (path: string) => realpathSync.native(path)
 
-const isInside = (path: string, folders: string[]) => folders.some((f) => path === f || path.startsWith(f + sep))
-
 /**
  * The PATH for a job. Starts with the Node that runs Studio, because agents are Node programs and a
  * version manager's own `node` may not work inside.
@@ -184,7 +173,7 @@ const isInside = (path: string, folders: string[]) => folders.some((f) => path =
  * Drops folders the job can write to as well. The sandbox package finds `env` through this PATH
  * before the limits apply, so a program planted there would run without them.
  */
-function jobPath(path: string, { workingCopy, agentHome, tempDir, readable, privateRoots }: Policy & { privateRoots: string[] }): string {
+function jobPath(path: string, { workingCopy, agentHome, tempDir, readable, privateRoots }: FullPolicy): string {
   const folders = [dirname(process.execPath), ...path.split(':')]
     .filter((folder) => isAbsolute(folder) && existsSync(folder))
     .map(real)
@@ -234,12 +223,11 @@ async function stopStragglers(folders: string[]): Promise<void> {
 }
 
 async function processesIn(folders: string[]): Promise<number[]> {
-  const listing = await new Promise<string>((resolve) => {
-    // lsof exits with 1 when it can't look at some process, and still prints the rest.
-    execFile('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-u', String(process.getuid!()), '-Fpn'],
-      // Without a UTF-8 locale it prints é as \xc3\xa9.
-      { maxBuffer: 64 * 1024 * 1024, env: { LC_ALL: 'en_US.UTF-8' } }, (_error, stdout) => resolve(stdout))
-  })
+  const { stdout: listing } = await promisify(execFile)('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-u', String(process.getuid!()), '-Fpn'],
+    // Without a UTF-8 locale it prints é as \xc3\xa9.
+    { maxBuffer: 64 * 1024 * 1024, env: { LC_ALL: 'en_US.UTF-8' } })
+    // It exits with 1 when it can't look at some process, and still prints the rest.
+    .catch((error: { stdout: string }) => error)
   const found: number[] = []
   let pid = 0
   for (const line of listing.split('\n')) {

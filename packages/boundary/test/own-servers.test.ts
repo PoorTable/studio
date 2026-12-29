@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { allowOwnServers } from '../src/own-servers.ts'
 import { pretendHome } from './fixture.ts'
+import { listen } from './helpers.ts'
 
-async function serverOutside(t: TestContext, port = 0): Promise<number> {
-  const server = createServer((socket) => socket.end())
-  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve))
-  t.after(() => server.close())
-  return (server.address() as AddressInfo).port
-}
+const serverOutside = (t: TestContext, port?: number) => listen(t, createServer((socket) => socket.end()), port)
 
 /** Where people run their own servers, below the ports that macOS gives out at random. */
 async function lowServerOutside(t: TestContext): Promise<number> {

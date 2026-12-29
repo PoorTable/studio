@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { listen } from '../../boundary/test/helpers.ts'
 import type { Outcome } from '../src/index.ts'
 import type { Step } from './fake-agent.ts'
 import { fakeJobs } from './fixture.ts'
@@ -53,6 +53,22 @@ test('a job aborted beforehand never starts', async (t) => {
   assert.ok(!existsSync(join(copy, 'made.txt')))
 })
 
+test('a job aborted while it starts is stopped too', async (t) => {
+  const stop = new AbortController()
+  const running = fakeJobs(t).job([{ hang: true }], { signal: stop.signal, timeLimitMs: 3000 })
+  stop.abort()
+  assert.equal((await running).outcome, 'cancelled')
+})
+
+test("a model that runs in Ollama's cloud gets no job, because the project would leave this computer", async (t) => {
+  const { copy, job } = fakeJobs(t)
+  const localModel = { kind: 'ollama' as const, port: 9, model: 'gpt-oss:120b-cloud', env: () => ({}) }
+  await assert.rejects(job([{ run: ['touch', 'made.txt'] }], { localModel }), {
+    name: 'SetupError', message: 'gpt-oss:120b-cloud runs on ollama.com, not on this computer. Choose a model that runs here.',
+  })
+  assert.ok(!existsSync(join(copy, 'made.txt')))
+})
+
 test('a command that is not installed is a crash, not an exception', async (t) => {
   assert.equal((await fakeJobs(t).job([], { command: ['no-such-agent'] })).outcome, 'crashed')
 })
@@ -95,14 +111,11 @@ test('permission inside is given, outside is refused and recorded', async (t) =>
 
 test("a local model's agent reaches its model and its own server, and nothing else of the model server", async (t) => {
   const reached: string[] = []
-  const server = createServer((request, response) => {
+  const port = await listen(t, createServer((request, response) => {
     reached.push(`${request.method} ${request.url}`)
     request.resume()
     response.end('hello')
-  }).listen(0, '127.0.0.1')
-  await new Promise((done) => server.once('listening', done))
-  t.after(() => server.close())
-  const { port } = server.address() as AddressInfo
+  }))
   const script = `
     const post = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body) }).then(async (r) => r.status + ' ' + (r.ok ? await r.text() : ''), () => 'no connection')
     const own = require('node:http').createServer((q, s) => s.end('own')).listen(0, '127.0.0.1', async () => {
@@ -125,7 +138,7 @@ test("a local model's agent reaches its model and its own server, and nothing el
   assert.deepEqual(JSON.parse(readFileSync(join(copy, 'results.json'), 'utf8')), {
     chat: '200 hello', pull: '403 ', around: 'no connection', own: '200 own',
   })
-  assert.deepEqual(reached, ['POST /v1/chat/completions'])
+  assert.deepEqual(reached, ['GET /api/tags', 'POST /v1/chat/completions']) // The first is Studio itself, checking that the model runs here.
   assert.ok(r.refusals.some(({ kind, target }) => kind === 'network' && target === 'Ollama: POST /api/pull'), JSON.stringify(r.refusals))
   await assert.rejects(fetch(gate), 'the gate is still open after the job')
 })

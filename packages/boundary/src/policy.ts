@@ -1,6 +1,5 @@
 import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,7 +11,7 @@ export interface Policy {
   agentHome: string
   /** Read and write. Becomes TMPDIR. */
   tempDir: string
-  /** Extra read-only paths inside private folders, such as the agent's own program. */
+  /** Extra read-only paths inside private folders, such as the agent's own program. Node is always readable. */
   readable: string[]
   /** Hosts with a port: `api.deepseek.com:443`. */
   hosts: string[]
@@ -23,6 +22,8 @@ export interface Policy {
   /** Unreadable unless listed above. Defaults to `defaultPrivateRoots()`. */
   privateRoots?: string[]
 }
+
+export type FullPolicy = Policy & { privateRoots: string[] }
 
 /**
  * Folders that hold people's own files: home folders, attached drives and what other programs keep
@@ -50,11 +51,10 @@ const PIN = '.studio-boundary'
 /** On Linux every command starts through this program, also when Studio itself is in a private folder. */
 const LINUX_HELPER = join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/sandbox-runtime'))), '../vendor/seccomp')
 
-export function toSandboxConfig(policy: Policy, platform: NodeJS.Platform = process.platform): SandboxRuntimeConfig {
+export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = process.platform): SandboxRuntimeConfig {
   const { workingCopy, agentHome, tempDir, readable, hosts, localPorts } = policy
-  let privateRoots = policy.privateRoots ?? defaultPrivateRoots(homedir(), platform)
   // Linux hides a folder by mounting over it, which needs the folder to be there.
-  if (platform === 'linux') privateRoots = privateRoots.filter((path) => existsSync(path))
+  const privateRoots = policy.privateRoots.filter((path) => platform !== 'linux' || existsSync(path))
   const own = [workingCopy, agentHome, tempDir]
   const onlyHere = platform === 'darwin'
     ? { readable: [], protected: [`/private${SHARED_TEMP}`, join(agentHome, PIN), join(tempDir, PIN)] }

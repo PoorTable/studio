@@ -1,33 +1,12 @@
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { json } from 'node:stream/consumers'
-
-/** A program on this computer that runs models. */
-export interface ModelServer {
-  kind: 'ollama' | 'lmstudio'
-  port: number
-  /** As the server names it: `qwen3:8b`. */
-  model: string
-}
+import { isSameModel, MODEL_SERVERS, type ModelServer } from './model-servers.ts'
 
 export interface Gate {
   port: number
   url: string
   close(): Promise<void>
-}
-
-interface Kind {
-  label: string
-  /** The list of models, of which a job sees only its own. */
-  list: string
-  nameIn(entry: Record<string, unknown>): unknown
-  /** Requests that name a model and do nothing but use it or describe it. */
-  aboutModel: string[]
-}
-
-const KINDS: Record<ModelServer['kind'], Kind> = {
-  ollama: { label: 'Ollama', list: 'GET /api/tags', nameIn: ({ name }) => name, aboutModel: ['POST /api/show', 'POST /v1/chat/completions'] },
-  lmstudio: { label: 'LM Studio', list: 'GET /api/v1/models', nameIn: ({ key }) => key, aboutModel: ['POST /v1/chat/completions'] },
 }
 
 const BODY_LIMIT = 64 * 1024 * 1024
@@ -38,7 +17,7 @@ const BODY_LIMIT = 64 * 1024 * 1024
  * could send the project's text anywhere. So only chats with the job's own model get through.
  */
 export async function openGate(server: ModelServer, onRefused: (what: string) => void): Promise<Gate> {
-  const { label, list, nameIn, aboutModel } = KINDS[server.kind]
+  const { label, list, nameField, aboutModel } = MODEL_SERVERS[server.kind]
   const gate = createServer((incoming, answer) => {
     answer.on('error', () => {}) // The job left.
     handle(incoming, answer).catch(() => reply(answer, 502, `${label} doesn't answer.`))
@@ -50,7 +29,7 @@ export async function openGate(server: ModelServer, onRefused: (what: string) =>
       const upstream = await ask(server.port, incoming, '')
       const { models } = await json(upstream) as { models: Record<string, unknown>[] }
       // With `:latest`, so an agent can say that the full name was needed.
-      const own = models.filter((entry) => [server.model, `${server.model}:latest`].includes(String(nameIn(entry))))
+      const own = models.filter((entry) => isSameModel(entry[nameField], server.model))
       answer.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ models: own }))
       return
     }

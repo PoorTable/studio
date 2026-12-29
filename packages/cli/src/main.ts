@@ -1,17 +1,15 @@
 #!/usr/bin/env node
-import { createAgentHome, launchFor, MODELS, plainText, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
+import { agentHomeFor, createAgentHome, launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
 import { checkBoundary } from '@studio/boundary'
 import { spawn } from 'node:child_process'
-import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
-import { runFit, type FitJob, type FitReport } from './fit.ts'
+import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
 
 const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, interrupted: 130 }
-const ALL_STEPS = 5
-const LOOKUP_MODEL = 'any'
 
 const USAGE = `Usage:
   studio doctor                    List the models and what each one needs
@@ -45,7 +43,7 @@ async function main(args: string[]): Promise<number> {
       return id === undefined ? listModels() : doctor(modelId(id), options)
     case 'signin':
       if (id === undefined) throw new SetupError('Say which model to sign in to, for example: studio signin chatgpt')
-      return signIn(modelId(id))
+      return signInTo(modelId(id))
     default:
       throw new SetupError(`Studio doesn't know the command "${command}". Choose doctor or signin.`)
   }
@@ -75,14 +73,16 @@ function parse(args: string[]): { command?: string; id?: string; options: Option
 
 function modelId(name: string): ModelId {
   if (Object.hasOwn(MODELS, name)) return name as ModelId
-  throw new SetupError(`Studio doesn't know "${name}". Choose claude, chatgpt, deepseek or local.`)
+  throw new SetupError(`Studio doesn't know "${name}". Choose ${anyOf.format(Object.keys(MODELS))}.`)
 }
+
+const anyOf = new Intl.ListFormat('en-GB', { type: 'disjunction' })
 
 async function listModels(): Promise<number> {
   for (const { id, label, company } of Object.values(MODELS)) {
     let state = 'ready to try'
     try {
-      launchFor(id, { passEnv: [], localModel: LOOKUP_MODEL })
+      programFor(id)
     } catch (error) {
       if (!(error instanceof SetupError)) throw error
       state = error.message
@@ -93,17 +93,18 @@ async function listModels(): Promise<number> {
 }
 
 function tryCommand(id: ModelId): string {
-  const { signIn, suggestedEnv } = MODELS[id]
-  if (id === 'local') return 'studio doctor local --model qwen3:8b'
-  const withKey = `studio doctor ${id} --pass-env ${suggestedEnv}`
-  return signIn ? `${withKey}, or sign in with: studio signin ${id}` : withKey
+  const { company, signIn } = MODELS[id]
+  if (!company) return `studio doctor ${id} --model qwen3:8b`
+  return signIn ? `${withKey(id)}, or sign in with: studio signin ${id}` : withKey(id)
 }
+
+const withKey = (id: ModelId) => `studio doctor ${id} --pass-env ${MODELS[id].suggestedEnv}`
 
 /** Studio never runs an agent it can't confine, so this comes before anything else. */
 async function canConfine(): Promise<boolean> {
-  const { ok, problems, warnings } = await checkBoundary()
+  const { problems, warnings } = await checkBoundary()
   for (const line of [...problems, ...warnings]) console.error(line)
-  return ok
+  return problems.length === 0
 }
 
 async function doctor(id: ModelId, options: Options): Promise<number> {
@@ -122,7 +123,7 @@ async function doctor(id: ModelId, options: Options): Promise<number> {
   await save(report)
   if (options.json) console.log(JSON.stringify(report, null, 2))
   else printReport(report, launch)
-  return report.suits.length === ALL_STEPS ? EXIT.fitForAll : EXIT.fitForFewer
+  return report.suits.length === STEPS.length ? EXIT.fitForAll : EXIT.fitForFewer
 }
 
 async function agrees(company: string, json: boolean): Promise<boolean> {
@@ -166,38 +167,39 @@ async function save(report: FitReport): Promise<void> {
  * Runs the vendor's own sign-in. It isn't confined, because it has to open the browser. So it gets
  * an empty home, not the agent's, where a job could have left settings that send the sign-in elsewhere.
  */
-async function signIn(id: ModelId): Promise<number> {
-  const { label, company, signIn: command, signInFile, suggestedEnv } = MODELS[id]
+async function signInTo(id: ModelId): Promise<number> {
+  const { label, company, signIn } = MODELS[id]
   if (!company) throw new SetupError("Local models don't need a sign-in.")
-  if (!command || !signInFile) throw new SetupError(`${label} uses a key. Name the variable that holds it: studio doctor ${id} --pass-env ${suggestedEnv}`)
-  const { agentHome } = launchFor(id, { passEnv: [] })
+  if (!signIn) throw new SetupError(`${label} uses a key. Name the variable that holds it: ${withKey(id)}`)
+  programFor(id) // Without the agent, a sign-in is no use.
+  const agentHome = agentHomeFor(id)
   await createAgentHome(agentHome)
   // These would lead it to the user's own settings and sign-in.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CODEX|OPENAI|XDG_(CONFIG|DATA|STATE|CACHE))_/.test(name)))
+  const leadsAway = (name: string) => signIn.ownVariables.test(name) || /^XDG_(CONFIG|DATA|STATE|CACHE)_/.test(name)
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !leadsAway(name)))
   const ignore = () => {} // The sign-in gets Ctrl+C too, and Studio waits for it.
   process.on('SIGINT', ignore)
-  const home = await mkdtemp(join(studioHome(), 'signin-'))
+  await using home = await mkdtempDisposable(join(studioHome(), 'signin-'))
   try {
     const code = await new Promise<number>((resolve, reject) => {
-      const child = spawn(command[0]!, command.slice(1), { stdio: 'inherit', env: { ...env, HOME: home } })
-      child.once('error', () => reject(new SetupError(`${label} needs a program that isn't installed. Install it with: ${MODELS[id].install}`)))
+      const child = spawn(signIn.command[0]!, signIn.command.slice(1), { stdio: 'inherit', env: { ...env, HOME: home.path } })
+      child.once('error', () => reject(notInstalled(id)))
       child.once('exit', (code) => resolve(code ?? EXIT.interrupted))
     })
     if (code !== 0) return code
-    const saved = join(home, signInFile)
+    const saved = join(home.path, signIn.file)
     if (!(await lstat(saved).catch(() => null))?.isFile()) {
-      throw new SetupError(`${label}'s sign-in finished, but it saved nothing that Studio can use. Use a key instead: studio doctor ${id} --pass-env ${suggestedEnv}`)
+      throw new SetupError(`${label}'s sign-in finished, but it saved nothing that Studio can use. Use a key instead: ${withKey(id)}`)
     }
     // Start the settings folder afresh. A job could have left a link there.
-    const folder = dirname(join(agentHome, signInFile))
+    const folder = dirname(join(agentHome, signIn.file))
     await rm(folder, { recursive: true, force: true })
     await mkdir(folder, { mode: 0o700 })
     await chmod(saved, 0o600)
-    await rename(saved, join(agentHome, signInFile))
+    await rename(saved, join(agentHome, signIn.file))
     return 0
   } finally {
     process.off('SIGINT', ignore)
-    await rm(home, { recursive: true, force: true })
   }
 }
 

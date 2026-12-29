@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { launchFor, MODELS } from '../src/index.ts'
+import { tempFolder } from '../../boundary/test/helpers.ts'
+import { launchFor, MODELS, studioHome } from '../src/index.ts'
 
-const PATH = realpathSync.native(mkdtempSync(join(tmpdir(), 'studio-path-')))
-after(() => rmSync(PATH, { recursive: true, force: true }))
+const PATH = tempFolder({ after })
 const program = (path: string) => {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, '')
@@ -17,8 +17,8 @@ for (const name of ['claude-agent-acp', 'codex-acp', 'codex', 'opencode']) progr
 const ready = { passEnv: [], env: { PATH } }
 
 test("each model has its own home, never the user's", () => {
-  assert.equal(launchFor('claude', { ...ready, studioHome: '/s' }).agentHome, '/s/agents/claude')
-  assert.equal(launchFor('deepseek', { ...ready, studioHome: '/s' }).agentHome, '/s/agents/deepseek')
+  assert.equal(launchFor('claude', ready).agentHome, join(studioHome(), 'agents', 'claude'))
+  assert.equal(launchFor('deepseek', ready).agentHome, join(studioHome(), 'agents', 'deepseek'))
 })
 
 test('local models get no internet at all, and their server only through a gate', () => {

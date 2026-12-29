@@ -1,4 +1,5 @@
 import type { PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
+import { isInside } from '@studio/boundary'
 import { resolve, sep } from 'node:path'
 
 /**
@@ -8,7 +9,8 @@ import { resolve, sep } from 'node:path'
  */
 export function decidePermission(request: RequestPermissionRequest, roots: string[]):
   { response: RequestPermissionResponse; refused: string | null } {
-  const refused = pathsIn(request).find((path) => !isInside(path, roots)) ?? null
+  // The first root is the working copy, where the agent runs.
+  const refused = pathsIn(request).find((path) => !isInside(resolve(roots[0] ?? sep, path), roots)) ?? null
   const wanted: PermissionOptionKind[] = refused === null ? ['allow_once', 'allow_always'] : ['reject_once', 'reject_always']
   const option = wanted.map((kind) => request.options.find((o) => o.kind === kind)).find(Boolean)
   return {
@@ -22,10 +24,4 @@ function pathsIn({ toolCall }: RequestPermissionRequest): string[] {
     ...(toolCall.locations ?? []).map((location) => location.path),
     ...(toolCall.content ?? []).flatMap((content) => (content.type === 'diff' ? [content.path] : [])),
   ]
-}
-
-function isInside(path: string, roots: string[]): boolean {
-  // The first root is the working copy, where the agent runs.
-  const full = resolve(roots[0] ?? sep, path)
-  return roots.some((root) => full === root || full.startsWith(root + sep))
 }

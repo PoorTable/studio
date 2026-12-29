@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { createServer, request } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { test, type TestContext } from 'node:test'
-import { openGate, type ModelServer } from '../src/gate.ts'
+import { listen } from '../../boundary/test/helpers.ts'
+import { openGate } from '../src/gate.ts'
+import type { ModelServer } from '../src/model-servers.ts'
 
 /** Stands in for Ollama or LM Studio and remembers what reached it. */
 async function modelServer(t: TestContext, kind: ModelServer['kind'] = 'ollama') {
@@ -18,12 +19,11 @@ async function modelServer(t: TestContext, kind: ModelServer['kind'] = 'ollama')
     answer.write('data: one\n\n')
     if (body.includes('forever')) return answer.once('close', () => hungUp.resolve())
     answer.end('data: two\n\n')
-  }).listen(0, '127.0.0.1')
-  await new Promise((done) => server.once('listening', done))
-  t.after(() => { server.closeAllConnections(); server.close() })
+  })
+  const port = await listen(t, server)
   const refused: string[] = []
   const model = kind === 'ollama' ? 'tiny:1b' : 'maker/tiny'
-  const gate = await openGate({ kind, model, port: (server.address() as AddressInfo).port }, (what) => refused.push(what))
+  const gate = await openGate({ kind, model, port }, (what) => refused.push(what))
   t.after(() => gate.close())
   const send = (method: string, path: string, body?: unknown) => fetch(gate.url + path, { method, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
   return { gate, send, reached, refused, hungUp: hungUp.promise, server }

@@ -53,16 +53,24 @@ package.json, tsconfig.json, LICENSE, .gitignore, .github/workflows/test.yml
 packages/boundary/src/
   policy.ts       what a job may touch, and its translation to sandbox settings
   quote.ts        safe shell quoting
+  paths.ts        whether a path is in a folder, and what Node needs
+  own-servers.ts  the macOS rules for a job that runs a server of its own
+  refusals.ts     the list of what a job wasn't allowed to do
   boundary.ts     opens the boundary, starts and stops processes in it
 packages/agents/src/
   permissions.ts  answers an agent's permission requests
+  conversation.ts talks to a running agent
   run-job.ts      one job, start to finish
   catalogue.ts    the only file that knows about specific agents
-  home.ts         Studio's folders, variables, redaction
+  model-servers.ts  the only file that knows about Ollama and LM Studio
+  gate.ts         stands between a job and a model server
+  home.ts         Studio's folders
+  text.ts         hides keys and cleans what agents write
 packages/agents/test/fake-agent.ts
 packages/cli/src/
-  fit.ts          the three fit jobs and what they prove
-  local-model.ts  context size of a local model
+  trials.ts       the three fit jobs and how Studio checks them
+  fit.ts          gives them to a model and says what it suits
+  building-advice.ts  whether a local model takes in enough to build
   main.ts         `studio doctor` and `studio signin`
 docs/proofs/confined-agents.md
 ```

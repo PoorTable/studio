@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { pretendHome } from './fixture.ts'
+import { assertStopped } from './helpers.ts'
 
 const LOOP = 'while :; do echo x >> beat; sleep 0.1; done'
 const LEAVE_GROUP = `
@@ -16,16 +17,8 @@ async function startBeating(t: TestContext, command: string[], appName?: string)
   const boundary = await open()
   const child = await boundary.start(command, {})
   const beat = join(copy, 'beat')
-  for (let i = 0; i < 100 && !existsSync(beat); i++) await wait(50)
-  assert.ok(existsSync(beat), 'the background loop never started')
+  await t.waitFor(() => assert.ok(existsSync(beat), 'the background loop never started'), { timeout: 10_000 })
   return { boundary, child, beat }
-}
-
-async function assertStopped(beat: string) {
-  const size = () => (existsSync(beat) ? statSync(beat).size : 0)
-  const before = size()
-  await wait(500)
-  assert.equal(size(), before, 'something is still running')
 }
 
 test('stop ends background processes too', async (t) => {

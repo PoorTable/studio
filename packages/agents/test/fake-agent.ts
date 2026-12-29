@@ -14,7 +14,7 @@ export type Step =
   | { exit: number }
   | { hang: true }
   | { waitForCancel: true }
-  | { stop: 'max_tokens' | 'refusal' }
+  | { stop: 'max_tokens' }
   | { noise: string }
   | { answerNull: true }
 

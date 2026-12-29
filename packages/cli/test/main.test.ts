@@ -4,12 +4,15 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Step } from '../../agents/test/fake-agent.ts'
 import { ownTempFolder } from '../../agents/test/own-temp.ts'
-import { computer, DEEPSEEK, fakeOpencode, KEY } from './fixture.ts'
+import { computer, DEEPSEEK, fakeAgent, KEY, NEVER_STARTED } from './fixture.ts'
 
 ownTempFolder()
 
+// Tests that run jobs use ChatGPT. DeepSeek's agent runs a server of its own, which takes macOS five seconds per job to allow.
+const CHATGPT = ['doctor', 'chatgpt']
+
 test('with no model: lists all four and calls none', async (t) => {
-  const { studio, agentStarts } = computer(t, fakeOpencode([]))
+  const { studio, agentStarts } = computer(t, NEVER_STARTED)
   const r = await studio(['doctor'])
   for (const name of ['Claude', 'ChatGPT', 'DeepSeek', 'Local model']) assert.match(r.stdout, new RegExp(name))
   assert.match(r.stdout, /npm install -g @agentclientprotocol\/claude-agent-acp@0\.120\.1/)
@@ -19,7 +22,7 @@ test('with no model: lists all four and calls none', async (t) => {
 })
 
 test('a cloud model asks first, and No costs nothing', async (t) => {
-  const { studio, agentStarts } = computer(t, fakeOpencode([]))
+  const { studio, agentStarts } = computer(t, NEVER_STARTED)
   for (const input of ['n\n', '\n', '']) {
     const r = await studio(DEEPSEEK, { input, env: KEY })
     assert.match(r.stdout, /This sends three small jobs to DeepSeek and may cost money\. Continue\? \[y\/N\]/)
@@ -30,32 +33,32 @@ test('a cloud model asks first, and No costs nothing', async (t) => {
 
 test('Yes runs the jobs, shows the result and saves it', async (t) => {
   const done: Step[] = [{ say: 'done' }]
-  const { studio, home, agentStarts } = computer(t, fakeOpencode({
+  const { studio, home, agentStarts } = computer(t, fakeAgent('codex-acp', {
     'brief.json': [{ run: ['sh', '-c', `echo '{"name":"x","requirements":["a","b","c"]}' > brief.json`] }], 'src/week.js': done, 'answer.txt': done,
   }))
-  const r = await studio(DEEPSEEK, { input: 'y\n', env: KEY })
-  assert.equal(agentStarts('deepseek'), 3)
+  const r = await studio(CHATGPT, { input: 'y\n' })
+  assert.equal(agentStarts('chatgpt'), 3)
   assert.match(r.stdout, /Suits: questions, look, planning/)
   assert.equal(r.code, 1, r.stderr)
-  const saved = join(home, 'doctor', 'deepseek.json')
+  const saved = join(home, 'doctor', 'chatgpt.json')
   assert.deepEqual(JSON.parse(readFileSync(saved, 'utf8')).suits, ['questions', 'look', 'planning'])
   assert.equal(statSync(saved).mode & 0o777, 0o600)
 
-  const json = await studio([...DEEPSEEK, '--yes', '--json'], { env: KEY })
+  const json = await studio([...CHATGPT, '--yes', '--json'])
   assert.deepEqual(JSON.parse(json.stdout).suits, ['questions', 'look', 'planning'])
 })
 
 test("an agent can't draw on the terminal through a file name", async (t) => {
-  const { studio } = computer(t, fakeOpencode({
+  const { studio } = computer(t, fakeAgent('codex-acp', {
     'src/week.js': [{ run: ['sh', '-c', `touch "$(printf 'a\\033[2Jb\\nSuits: everything')"`] }],
   }))
-  const r = await studio([...DEEPSEEK, '--yes'], { env: KEY })
+  const r = await studio([...CHATGPT, '--yes'])
   assert.match(r.stdout, /added ab/)
   assert.doesNotMatch(r.stdout, /\x1b|^Suits: everything/m)
 })
 
 test('a setup problem is one plain line and exit code 2', async (t) => {
-  const { studio } = computer(t, fakeOpencode([]))
+  const { studio } = computer(t, NEVER_STARTED)
   for (const [args, message] of [
     [DEEPSEEK, "DEEPSEEK_API_KEY isn't set in this terminal."],
     [['doctor', 'deepseek'], 'DeepSeek needs a key. Put it in a variable and name it: --pass-env DEEPSEEK_API_KEY'],
@@ -76,7 +79,7 @@ test('a setup problem is one plain line and exit code 2', async (t) => {
 })
 
 test('a key typed in the wrong place is not shown', async (t) => {
-  const { studio } = computer(t, fakeOpencode([]))
+  const { studio } = computer(t, NEVER_STARTED)
   for (const args of [['doctor', 'deepseek', '--pass-env', 'sk-pretend-key-1'], [...DEEPSEEK, 'sk-pretend-key-1']]) {
     const r = await studio(args, { env: KEY })
     assert.equal(r.code, 2)
@@ -85,7 +88,7 @@ test('a key typed in the wrong place is not shown', async (t) => {
 })
 
 test("a Studio folder that can't be used is a setup problem", async (t) => {
-  const { studio } = computer(t, fakeOpencode([]))
+  const { studio } = computer(t, NEVER_STARTED)
   const r = await studio([...DEEPSEEK, '--yes'], { env: { ...KEY, STUDIO_HOME: '/dev/null/studio' } })
   assert.match(r.stderr, /^Studio can't use the folder \/dev\/null\/studio.*\n$/)
   assert.equal(r.code, 2)

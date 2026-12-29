@@ -1,19 +1,16 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { checkBoundary, openBoundary } from '../src/index.ts'
 import { pretendHome } from './fixture.ts'
+import { listen, setEnv, tempFolder } from './helpers.ts'
 
 test('this computer can enforce the boundary', async () => {
-  const { ok, problems } = await checkBoundary()
-  assert.deepEqual(problems, [])
-  assert.equal(ok, true)
+  assert.deepEqual((await checkBoundary()).problems, [])
 })
 
 test('writes inside the working copy', async (t) => {
@@ -64,9 +61,7 @@ test('cannot read the rest of the home folder', async (t) => {
 
 test('sees only named variables', async (t) => {
   const { agentHome, tempDir, run } = pretendHome(t)
-  const mine = { STUDIO_TEST_SECRET: 'leak', JAVA_TOOL_OPTIONS: '-Dkey=leak' }
-  Object.assign(process.env, mine)
-  t.after(() => { for (const name of Object.keys(mine)) delete process.env[name] })
+  setEnv(t, { STUDIO_TEST_SECRET: 'leak', JAVA_TOOL_OPTIONS: '-Dkey=leak' })
   const { stdout } = await run(['env'], { NAMED: 'yes' })
   assert.doesNotMatch(stdout, /leak/)
   assert.match(stdout, /^NAMED=yes$/m)
@@ -81,9 +76,7 @@ test('programs still start when PATH has private folders on it', async (t) => {
   symlinkSync(join(home, 'closed'), join(home, 'linked')) // looking behind a private link fails with EPERM, which ends the search
   symlinkSync(join(home, 'opened'), join(home, 'shortcut')) // Node version managers do this
   policy.readable = [join(home, 'opened')]
-  const before = process.env.PATH
-  t.after(() => { process.env.PATH = before })
-  process.env.PATH = [join(home, 'linked', 'bin'), closed, join(home, 'shortcut', 'bin'), join(home, 'missing'), '', before].join(':')
+  setEnv(t, { PATH: [join(home, 'linked', 'bin'), closed, join(home, 'shortcut', 'bin'), join(home, 'missing'), '', process.env.PATH].join(':') })
   const script = "const { error, stdout } = require('node:child_process').spawnSync('sh', ['-c', 'echo $PATH']); console.log(error ?? String(stdout))"
   const { stdout } = await run([process.execPath, '-e', script])
   assert.doesNotMatch(stdout, /Error/)
@@ -93,11 +86,18 @@ test('programs still start when PATH has private folders on it', async (t) => {
 
 test("finds the Node that runs Studio, even if PATH leads to a version manager's", async (t) => {
   const { run } = pretendHome(t)
-  const before = process.env.PATH
-  t.after(() => { process.env.PATH = before })
-  process.env.PATH = '/usr/bin:/bin'
+  setEnv(t, { PATH: '/usr/bin:/bin' })
   const { stdout } = await run(['/usr/bin/env', 'node', '-p', 'process.execPath'])
   assert.equal(stdout.trim(), realpathSync.native(process.execPath))
+})
+
+test('finds and reads Node in a private folder too, without it being listed', async (t) => {
+  const { home, policy, run } = pretendHome(t)
+  const node = realpathSync.native(process.execPath)
+  policy.privateRoots = [home, dirname(node)]
+  setEnv(t, { PATH: '/usr/bin:/bin' })
+  const { stdout, stderr } = await run(['/usr/bin/env', 'node', '-p', "require('node:fs').accessSync(process.execPath, 4); process.execPath"])
+  assert.equal(stdout.trim(), node, stderr)
 })
 
 test('a program that a job leaves on PATH never runs outside the limits', async (t) => {
@@ -105,9 +105,7 @@ test('a program that a job leaves on PATH never runs outside the limits', async 
   const planted = join(copy, 'node_modules', '.bin')
   mkdirSync(planted, { recursive: true })
   writeFileSync(join(planted, 'env'), `#!/bin/sh\ntouch '${outside}/x'\nexec /usr/bin/env "$@"\n`, { mode: 0o755 })
-  const before = process.env.PATH
-  t.after(() => { process.env.PATH = before })
-  process.env.PATH = `${planted}:${before}`
+  setEnv(t, { PATH: `${planted}:${process.env.PATH}` })
   assert.equal((await run(['echo', 'hi'])).stdout, 'hi\n')
   assert.ok(!existsSync(join(outside, 'x')))
 })
@@ -122,28 +120,18 @@ test("a job can't put a link in place of its own folders", async (t) => {
 
 test("a private temp folder is closed, except for Apple's list of its own tools", { skip: process.platform !== 'darwin' }, async (t) => {
   const { home, policy, run } = pretendHome(t)
-  const shared = realpathSync.native(mkdtempSync(join(tmpdir(), 's-'))) // Short, because sockets go in it.
+  const shared = tempFolder(t, 's-') // Short, because sockets go in it.
   for (const name of ['xcrun_db', 'letter.txt']) writeFileSync(join(shared, name), name)
   policy.privateRoots = [home, shared]
-  const before = process.env.TMPDIR
-  t.after(() => {
-    process.env.TMPDIR = before
-    rmSync(shared, { recursive: true, force: true })
-  })
-  process.env.TMPDIR = shared
+  setEnv(t, { TMPDIR: shared })
   assert.equal((await run(['cat', join(shared, 'xcrun_db')])).stdout, 'xcrun_db')
   assert.equal((await run(['cat', join(shared, 'letter.txt')])).stdout, '')
 })
 
 test('reaches the allowed local port and no other', async (t) => {
   const { policy, run } = pretendHome(t)
-  const listen = async () => {
-    const server = createServer((_, response) => response.end('hello')).listen(0, '127.0.0.1')
-    await new Promise((resolve) => server.once('listening', resolve))
-    t.after(() => server.close())
-    return (server.address() as AddressInfo).port
-  }
-  const [allowed, other] = [await listen(), await listen()]
+  const hello = () => listen(t, createServer((_, response) => response.end('hello')))
+  const [allowed, other] = [await hello(), await hello()]
   policy.localPorts = [allowed]
   assert.equal((await run(['curl', '-s', '-m', '5', `http://127.0.0.1:${allowed}`])).stdout, 'hello')
   assert.notEqual((await run(['curl', '-s', '-m', '5', `http://127.0.0.1:${other}`])).stdout, 'hello')

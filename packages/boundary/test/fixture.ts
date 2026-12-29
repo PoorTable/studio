@@ -1,13 +1,15 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import type { TestContext } from 'node:test'
 import { openBoundary, type Boundary, type Policy } from '../src/index.ts'
+import { tempFolder } from './helpers.ts'
 
 /** A pretend home folder in the temp folder, so tests never touch the real one. */
 export function pretendHome(t: TestContext, appName = "it's a [test] app") {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'studio-boundary-')))
+  let opened: Boundary | undefined
+  t.after(() => opened?.close()) // Before its folders are removed.
+  const root = tempFolder(t)
   const home = join(root, 'home')
   const copy = join(home, appName)
   const agentHome = join(home, '.studio', 'agents', 'fake')
@@ -18,11 +20,6 @@ export function pretendHome(t: TestContext, appName = "it's a [test] app") {
   writeFileSync(join(home, 'secret.txt'), 'top secret\n')
   const policy: Policy = { workingCopy: copy, agentHome, tempDir, readable: [], hosts: [], localPorts: [], privateRoots: [home] }
 
-  let opened: Boundary | undefined
-  t.after(async () => {
-    await opened?.close()
-    rmSync(root, { recursive: true, force: true })
-  })
   const open = async () => (opened ??= await openBoundary(policy))
   const run = async (command: string[], env: Record<string, string> = {}) => {
     const boundary = await open()

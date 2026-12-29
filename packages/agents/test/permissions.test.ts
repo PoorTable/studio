@@ -1,7 +1,7 @@
 import type { PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decidePermission } from '../src/index.ts'
+import { decidePermission } from '../src/permissions.ts'
 
 const roots = ['/work/app', '/tmp/j1']
 const ask = (toolCall: Partial<ToolCallUpdate>, kinds: PermissionOptionKind[] = ['allow_always', 'allow_once', 'reject_once']): RequestPermissionRequest => ({

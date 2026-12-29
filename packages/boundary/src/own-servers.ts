@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 
 /** From here up, macOS gives ports out at random. People run their own servers on the ones below. */
 const FIRST_RANDOM_PORT = 49_152
@@ -27,12 +28,8 @@ export function allowOwnServers(command: string, taken: number[]): string {
 
 /** Every port that some program on this Mac listens on, including the system's own. */
 export async function takenPorts(): Promise<number[]> {
-  const listing = await new Promise<string>((resolve, reject) => {
-    execFile('/usr/sbin/netstat', ['-W', '-an', '-p', 'tcp'], { timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-      if (error) reject(new Error("Studio couldn't find out which ports are in use.", { cause: error }))
-      else resolve(stdout)
-    })
-  })
+  const { stdout: listing } = await promisify(execFile)('/usr/sbin/netstat', ['-W', '-an', '-p', 'tcp'], { timeout: 10_000, maxBuffer: 64 * 1024 * 1024 })
+    .catch((cause) => { throw new Error("Studio couldn't find out which ports are in use.", { cause }) })
   // tcp4  0  0  127.0.0.1.5037  *.*  LISTEN
   const ports = listing.split('\n').filter((line) => /\sLISTEN\s*$/.test(line)).map((line) => Number(line.split(/\s+/)[3]?.split('.').at(-1)))
   return [...new Set(ports)]

@@ -1,9 +1,10 @@
+import { isInside } from '@studio/boundary'
 import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, sep } from 'node:path'
-import { closestSafe, nodePaths, studioHome } from './home.ts'
-import type { ModelServer } from './gate.ts'
-import type { Launch, LocalModel } from './run-job.ts'
+import { studioHome } from './home.ts'
+import { serverFor } from './model-servers.ts'
+import type { Launch } from './run-job.ts'
 import { SetupError } from './setup-error.ts'
 
 export type ModelId = 'claude' | 'chatgpt' | 'deepseek' | 'local'
@@ -17,9 +18,13 @@ export interface ModelEntry {
   command: string[]
   install: string
   /** The vendor's own sign-in command, where a plan can be used instead of a key. */
-  signIn: string[] | null
-  /** Where that command saves the sign-in, inside HOME. */
-  signInFile?: string
+  signIn: {
+    command: string[]
+    /** Where it saves the sign-in, inside HOME. */
+    file: string
+    /** Variables that would lead it to the user's own settings and sign-in. */
+    ownVariables: RegExp
+  } | null
   suggestedEnv: string | null
   /** The agent runs a server of its own on this computer, and can't start without it. */
   ownServers?: boolean
@@ -38,7 +43,7 @@ export const MODELS: Record<ModelId, ModelEntry> = {
     id: 'chatgpt', label: 'ChatGPT', company: 'OpenAI',
     command: ['codex-acp'],
     install: 'npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0',
-    signIn: ['codex', 'login'], signInFile: '.codex/auth.json', suggestedEnv: 'OPENAI_API_KEY',
+    signIn: { command: ['codex', 'login'], file: '.codex/auth.json', ownVariables: /^(CODEX|OPENAI)_/ }, suggestedEnv: 'OPENAI_API_KEY',
   },
   deepseek: { id: 'deepseek', label: 'DeepSeek', company: 'DeepSeek', ...OPENCODE, signIn: null, suggestedEnv: 'DEEPSEEK_API_KEY' },
   local: { id: 'local', label: 'Local model', company: null, ...OPENCODE, signIn: null, suggestedEnv: null },
@@ -49,13 +54,12 @@ export interface LaunchOptions {
   passEnv: string[]
   localModel?: string
   env?: NodeJS.ProcessEnv
-  studioHome?: string
 }
 
 /** Works out how to start the agent for a model, or says what is missing. */
 export function launchFor(id: ModelId, options: LaunchOptions): Launch {
   const env = options.env ?? process.env
-  const { command: [name, ...args], install, label, ownServers } = MODELS[id]
+  const { command: [, ...args], ownServers } = MODELS[id]
   const passed = Object.fromEntries(options.passEnv.map((variable) => {
     const value = env[variable]
     // Someone may have typed the key itself, so repeat only what looks like a name.
@@ -66,39 +70,46 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
     return [variable, value]
   }))
   const access = accessFor(id, options.localModel, options.passEnv)
-  const program = findProgram(name!, env.PATH)
-  if (!program) throw new SetupError(`${label} needs a program that isn't installed. Install it with: ${install}`)
+  const program = programFor(id, env)
   return {
+    ...access,
     // The real file, because the sandbox can't follow a link inside a private folder.
     command: [program, ...args],
     env: { ...access.env, ...passed },
     secrets: Object.values(passed),
-    readable: [programFolder(program), ...nodePaths(realpathSync.native(process.execPath), homedir())],
-    hosts: access.hosts.map((host) => `${host}:443`),
-    localModel: access.localModel,
+    readable: [programFolder(program)],
     ownServers,
-    agentHome: join(options.studioHome ?? studioHome(), 'agents', id),
-    agentModel: access.agentModel,
+    agentHome: agentHomeFor(id),
   }
 }
 
-interface Access {
-  hosts: string[]
-  localModel?: LocalModel
-  agentModel?: string
-  env: Record<string, string>
+/** Where a model's agent keeps its own files and its sign-in. */
+export function agentHomeFor(id: ModelId): string {
+  return join(studioHome(), 'agents', id)
 }
 
-const PORTS: Record<ModelServer['kind'], number> = { ollama: 11434, lmstudio: 1234 }
+/** Finds a model's agent, or says how to install it. */
+export function programFor(id: ModelId, env: NodeJS.ProcessEnv = process.env): string {
+  const program = findProgram(MODELS[id].command[0]!, env.PATH)
+  if (!program) throw notInstalled(id)
+  return program
+}
+
+export function notInstalled(id: ModelId): SetupError {
+  const { label, install } = MODELS[id]
+  return new SetupError(`${label} needs a program that isn't installed. Install it with: ${install}`)
+}
+
+type Access = Pick<Launch, 'env' | 'hosts' | 'localModel' | 'agentModel'>
 
 function accessFor(id: ModelId, localModel: string | undefined, passEnv: string[]): Access {
   switch (id) {
     case 'claude':
-      return { hosts: ['api.anthropic.com'], env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } }
+      return { hosts: ['api.anthropic.com:443'], env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } }
     case 'chatgpt': {
       const usesKey = passEnv.includes('OPENAI_API_KEY') || passEnv.includes('CODEX_API_KEY')
       return {
-        hosts: ['chatgpt.com', 'auth.openai.com', 'api.openai.com'],
+        hosts: ['chatgpt.com:443', 'auth.openai.com:443', 'api.openai.com:443'],
         env: {
           // Codex would start a sandbox of its own, which can fail inside this one.
           CODEX_ACP_EXTERNAL_SANDBOX: 'true',
@@ -109,18 +120,17 @@ function accessFor(id: ModelId, localModel: string | undefined, passEnv: string[
       }
     }
     case 'deepseek':
-      return { hosts: ['api.deepseek.com'], agentModel: 'deepseek/deepseek-v4-pro', env: {} }
+      return { hosts: ['api.deepseek.com:443'], agentModel: 'deepseek/deepseek-v4-pro', env: {} }
     case 'local': {
       if (!localModel) throw new SetupError('Say which local model to use, for example: --model qwen3:8b')
-      const kind = localModel.startsWith('lmstudio/') ? 'lmstudio' : 'ollama'
-      const model = kind === 'lmstudio' ? localModel.slice('lmstudio/'.length) : localModel
+      const server = serverFor(localModel)
       return {
         hosts: [],
         localModel: {
-          kind, model, port: PORTS[kind],
-          env: (gateUrl) => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { [kind]: { options: { baseURL: `${gateUrl}/v1` } } } }) }),
+          ...server,
+          env: (gateUrl) => ({ OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { [server.kind]: { options: { baseURL: `${gateUrl}/v1` } } } }) }),
         },
-        agentModel: `${kind}/${model}`,
+        agentModel: `${server.kind}/${server.model}`,
         env: {},
       }
     }
@@ -146,5 +156,6 @@ function programFolder(program: string): string {
   const parts = program.split(sep)
   const packages = parts.indexOf('node_modules')
   const folder = packages === -1 ? dirname(program) : parts.slice(0, packages + 1).join(sep)
-  return closestSafe([folder, program], homedir())
+  // Opening a folder that holds the home folder would open everything.
+  return isInside(homedir(), [folder]) ? program : folder
 }

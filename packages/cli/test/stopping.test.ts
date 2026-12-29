@@ -1,38 +1,36 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { setTimeout as wait } from 'node:timers/promises'
 import { ownTempFolder } from '../../agents/test/own-temp.ts'
-import { computer, DEEPSEEK, fakeOpencode, KEY } from './fixture.ts'
+import { assertStopped } from '../../boundary/test/helpers.ts'
+import { computer, DEEPSEEK, fakeAgent, KEY } from './fixture.ts'
 
 const { studioFolders } = ownTempFolder()
 
 test('Ctrl+C leaves nothing behind', async (t) => {
   const loop = 'while :; do echo x >> "$HOME/beat"; sleep 0.1; done'
-  const { start, home } = computer(t, fakeOpencode([{ run: ['sh', '-c', `(${loop}) >/dev/null 2>&1 &`] }, { hang: true }]))
+  const { start, home } = computer(t, fakeAgent('opencode', [{ run: ['sh', '-c', `(${loop}) >/dev/null 2>&1 &`] }, { waitForCancel: true }]))
   const child = start([...DEEPSEEK, '--yes'], KEY)
   const exited = new Promise<number | null>((done) => child.on('exit', done))
   const beat = join(home, 'agents', 'deepseek', 'beat')
-  for (let i = 0; i < 200 && !existsSync(beat); i++) await wait(50)
-  assert.ok(existsSync(beat), 'the agent never started')
+  await t.waitFor(() => assert.ok(existsSync(beat), 'the agent never started'), { timeout: 15_000 })
   assert.notDeepEqual(studioFolders(), [])
 
   const pressed = performance.now()
   child.kill('SIGINT')
   assert.equal(await exited, 130)
-  assert.ok(performance.now() - pressed < 12_000)
-  const size = statSync(beat).size
-  await wait(500)
-  assert.equal(statSync(beat).size, size, 'the agent is still running')
+  const took = performance.now() - pressed
+  assert.ok(took < 4000, `took ${Math.round(took)} ms, though the agent stopped at once`)
+  await assertStopped(beat)
   assert.deepEqual(studioFolders(), [])
   assert.ok(!existsSync(join(home, 'doctor', 'deepseek.json')), 'an interrupted run is not a result')
 })
 
 test('stops cleanly when nobody reads the output any more, as with `| head`', { timeout: 20_000 }, async (t) => {
-  const { start } = computer(t, fakeOpencode({ 'answer.txt': [{ hang: true }] }))
-  const child = start([...DEEPSEEK, '--yes'], KEY)
+  const { start } = computer(t, fakeAgent('codex-acp', { 'answer.txt': [{ hang: true }] }))
+  const child = start(['doctor', 'chatgpt', '--yes'])
   t.after(() => child.kill())
   const exited = new Promise<number | null>((done) => child.on('exit', done))
   let errors = ''
