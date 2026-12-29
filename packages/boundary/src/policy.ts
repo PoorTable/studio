@@ -2,6 +2,7 @@ import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Door } from './door.ts'
 
 /** What one job may touch. Paths are absolute. */
 export interface Policy {
@@ -30,6 +31,8 @@ export type FullPolicy = Policy & { privateRoots: string[]; serves?: Served }
 /** A server in the job that this computer's browser can open. `serveConfined` sets it up. */
 export interface Served {
   port: number
+  /** On Linux, how the relay inside lets the browser in. */
+  door?: Pick<Door, 'port' | 'password'>
 }
 
 /** Folders that hold people's own files: home folders, attached drives and what other programs keep in the temp folders. */
@@ -54,20 +57,21 @@ const PIN = '.studio-boundary'
 /** On Linux every command starts through this program, also when Studio itself is in a private folder. */
 const LINUX_HELPER = join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/sandbox-runtime'))), '../vendor/seccomp')
 
-/** Runs inside Linux jobs that may reach a port of this computer. */
+/** Runs inside Linux jobs that may reach a port of this computer, or that serve one. */
 export const RELAY = join(import.meta.dirname, 'relay.ts')
+const USED_BY_RELAY = join(import.meta.dirname, 'both-ways.ts')
 
 export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = process.platform): SandboxRuntimeConfig {
-  const { workingCopy, agentHome, tempDir, readable, hosts, localPorts } = policy
+  const { workingCopy, agentHome, tempDir, readable, hosts, localPorts, serves } = policy
   // Linux hides a folder by mounting over it, which needs the folder to be there.
   const privateRoots = policy.privateRoots.filter((path) => platform !== 'linux' || existsSync(path))
   const own = [workingCopy, agentHome, tempDir]
   const onlyHere = platform === 'darwin'
     ? { readable: [], protected: [`/private${SHARED_TEMP}`, join(agentHome, PIN), join(tempDir, PIN)] }
-    : { readable: [LINUX_HELPER, RELAY], protected: [] }
+    : { readable: [LINUX_HELPER, RELAY, USED_BY_RELAY], protected: [] }
   return {
     network: {
-      allowedDomains: [...hosts, ...localPorts.map((port) => `127.0.0.1:${port}`)],
+      allowedDomains: [...hosts, ...[...localPorts, ...(serves?.door ? [serves.door.port] : [])].map((port) => `127.0.0.1:${port}`)],
       deniedDomains: [],
       allowLocalPorts: localPorts,
     },

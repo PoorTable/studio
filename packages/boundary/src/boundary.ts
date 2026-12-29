@@ -11,7 +11,7 @@ import { promisify } from 'node:util'
 import { allowBrowser, allowServer } from './mac-rules.ts'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
 import { isInside, nodePaths } from './paths.ts'
-import { defaultPrivateRoots, literal, RELAY, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
+import { defaultPrivateRoots, literal, RELAY, toSandboxConfig, type FullPolicy, type Policy, type Served } from './policy.ts'
 import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
 
@@ -33,7 +33,10 @@ export interface Boundary {
 
 const GRACE_MS = 5000
 
-/** The sandbox package holds one set of limits per process, so only one boundary can be open. */
+/**
+ * The sandbox package holds one set of limits per process, so only one boundary can be open.
+ * `runConfined` and `serveConfined` use a process of their own for each command.
+ */
 let isOpen = false
 
 /** Says what keeps this computer from confining an agent. No problems means it can. */
@@ -66,12 +69,12 @@ async function tryOut(): Promise<string[]> {
   }
 }
 
-/** Sets the limits for one job. Always `close()` it. */
-export async function openBoundary(requested: Policy): Promise<Boundary> {
+/** Sets the limits for one job. Always `close()` it. `onRefusal` hears of each refusal once, as it happens. */
+export async function openBoundary(requested: Policy & { serves?: Served }, onRefusal?: (refusal: Refusal) => void): Promise<Boundary> {
   if (isOpen) throw new Error('Another job is already running.')
   isOpen = true
   try {
-    return await open(withRealPaths(requested))
+    return await open(withRealPaths(requested), onRefusal)
   } catch (error) {
     await SandboxManager.reset().catch(() => {})
     isOpen = false
@@ -79,10 +82,10 @@ export async function openBoundary(requested: Policy): Promise<Boundary> {
   }
 }
 
-async function open(policy: FullPolicy): Promise<Boundary> {
-  const { workingCopy, agentHome, tempDir } = policy
+async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void): Promise<Boundary> {
+  const { workingCopy, agentHome, tempDir, serves } = policy
   const openedAt = Date.now()
-  const refused = refusalList()
+  const refused = refusalList(onRefusal)
 
   const store = SandboxManager.getSandboxViolationStore()
   store.clear()
@@ -113,12 +116,12 @@ async function open(policy: FullPolicy): Promise<Boundary> {
       // The sandbox sets these itself, so ours go inside it.
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
       // On Linux every job has a network of its own, without the ports of this computer.
-      if (process.platform === 'linux' && policy.localPorts.length > 0) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
+      if (process.platform === 'linux' && (policy.localPorts.length > 0 || serves)) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
       let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash', withSockets)
       // On Linux a job can do all this anyway, in its own network.
       if (process.platform === 'darwin') {
         if (policy.ownServers) line = allowOwnServers(line, await takenPorts())
-        if (policy.serves) line = allowServer(line, policy.serves.port)
+        if (serves) line = allowServer(line, serves.port)
         if (policy.browser) line = allowBrowser(line)
       }
       assertOpen()
@@ -132,6 +135,7 @@ async function open(policy: FullPolicy): Promise<Boundary> {
           HOME: agentHome,
           NODE_USE_ENV_PROXY: '1',
           ...env,
+          ...(serves?.door && { STUDIO_DOOR: [serves.port, serves.door.port, serves.door.password].join(':') }),
         },
       })
       const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
@@ -173,7 +177,7 @@ async function open(policy: FullPolicy): Promise<Boundary> {
 }
 
 /** macOS links `/tmp` and `/var` elsewhere, and the limits apply to where a folder really is. */
-function withRealPaths(policy: Policy): FullPolicy {
+function withRealPaths(policy: Policy & { serves?: Served }): FullPolicy {
   return {
     ...policy,
     workingCopy: real(policy.workingCopy),
