@@ -1,0 +1,14 @@
+# 05 The page
+
+**Why:** it's all the user sees. The screens are approved: open every file in `mockups/project/` (they're HTML) in a browser, at full size, before you write anything, and match them. Read sections 4 and 9 of the design.
+
+**Build** `packages/page`: `servePage(studio: Studio, options?: { port?: number }): Promise<{ url: string; close(): Promise<void> }>`, with `Studio` and `AppState` from `packages/project/src/studio.ts`.
+
+- **Server:** `node:http` only, on `127.0.0.1`. The URL has a one-time key; opening it once sets a strict, HTTP-only cookie and removes the key from the address. Every other request without that cookie is refused. Check `Host` and `Origin`, so that no website can talk to it, not even through a renamed host. Strict Content Security Policy with no inline scripts, `nosniff`, no referrer. JSON bodies are limited in size and checked with zod before they reach `Studio`. State goes to the page with server-sent events.
+- **Page:** Preact 11.3.0 and htm 3.1.1, served from `node_modules`, and our own `.ts` files with their types stripped by `node:module`. No build step, no request to anywhere else, fonts included.
+- **Screens:** Home with the box for a new idea; the strip of apps; an app with the conversation on the left and Brief, Look, Preview and Tests on the right; questions one at a time with choices, own answer and "You decide"; the brief, editable, with its approval; the look with two or three directions shown as live pages in frames, comments and approval; building with parts, checks and preview; tests with requirements, results, screenshots and what wasn't tested; models and settings for each app and the defaults, with the order of models at each stage, the limits and both switches with their explanation; lessons with edit and delete. Always visible: which companies receive the project, and the cost. Every state too: empty, loading, waiting for the user, paused, stuck, limit reached, sign-in needed, lost connection to Studio.
+- **Untrusted text.** Everything from agents and generated projects is shown as text. The preview runs on another port, in a sandboxed frame that can't reach the page.
+- **Works for everyone:** keyboard only, screen reader names, visible focus, contrast, 390 px wide, light and dark if the mockups have both, reduced motion.
+- **A demo without agents:** `node packages/page/demo/main.ts` serves the page with a made-up `Studio` that can show every state. It's for tests, for screenshots in the README and for contributors.
+
+**Tests:** the server's refusals one by one (no key, used key, wrong host, wrong origin, too large, wrong form, path tricks for files); state arrives by event; each action reaches `Studio` with the right values. For the screens, look at them yourself: take screenshots of the demo at 1280 and 390 px, compare them with the mockups, and fix what differs.
