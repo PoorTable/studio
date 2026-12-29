@@ -24,12 +24,22 @@ jobs:
         with:
           node-version: 24.5.0 # The oldest that Studio supports.
           cache: npm
+      - run: npm ci
+      - run: npm run typecheck
       - name: Install what the sandbox needs
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap socat ripgrep
-          # Ubuntu keeps programs from making namespaces of their own, which bubblewrap has to do.
+      - name: Look at Ubuntu's rules
+        run: |
+          cat /etc/apparmor.d/bwrap-userns-restrict
+          ls /etc/apparmor.d/local /etc/apparmor.d | grep -iE "bwrap|userns"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          bwrap --ro-bind / / --unshare-user --unshare-net true; echo "plain bwrap: $?"
+          node packages/cli/src/main.ts doctor; echo "doctor: $?"
+      - name: Let the sandbox work
+        run: |
+          # Ubuntu keeps programs from making namespaces of their own, and takes the rights of those that bubblewrap starts.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: npm ci
-      - run: npm run typecheck
+          sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
       - run: npm test

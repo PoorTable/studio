@@ -143,6 +143,18 @@ test("a local model's agent reaches its model and its own server, and nothing el
   await assert.rejects(fetch(gate), 'the gate is still open after the job')
 })
 
+test('an agent that ignores proxy settings reaches its model too, as OpenCode does for this computer', async (t) => {
+  const port = await listen(t, createServer((request, response) => {
+    request.resume()
+    response.end('hello')
+  }))
+  const chat = `curl -s -m 5 --noproxy '*' -d '{"model":"tiny:1b","messages":[]}' "$GATE/v1/chat/completions" > answer.txt`
+  const { copy, job } = fakeJobs(t)
+  const r = await job([{ run: ['sh', '-c', chat] }], { localModel: { kind: 'ollama', port, model: 'tiny:1b', env: (url) => ({ GATE: url }) } })
+  assert.equal(r.outcome, 'finished', r.detail)
+  assert.equal(readFileSync(join(copy, 'answer.txt'), 'utf8'), 'hello')
+})
+
 test('very long answers keep only the last 200,000 characters', async (t) => {
   const r = await fakeJobs(t).job([{ say: 'a'.repeat(150_000) }, { say: 'b'.repeat(150_000) }])
   assert.equal(r.text.length, 200_000)
