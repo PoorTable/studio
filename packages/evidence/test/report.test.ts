@@ -63,6 +63,7 @@ test('the same input gives the same bytes', async (t) => {
 test('what no machine could check is as visible as the rest, and nothing looks all green', async (t) => {
   const { project } = await example(t, ({ brief, results }) => {
     brief.requirements[1]!.criteria.push({ id: 'R2.2', text: 'The tone feels right', test: 'by-hand' })
+    results[1]!.criteria.push({ id: 'R2.2', outcome: 'not-tested', tests: [], screenshots: [], recording: null })
     results[1]!.checks[7] = { check: 'appearance', outcome: 'not-run', failures: [], ms: 0 }
   })
   await writeReports(project)
@@ -70,9 +71,10 @@ test('what no machine could check is as visible as the rest, and nothing looks a
   assert.doesNotMatch(index, /All \d+ requirements|class="verdict passed"/)
   assert.match(index, /<h2[^>]*>Not tested/)
   const text = words(index)
-  assert.match(text, /R2\.2 The tone feels right .*by hand/)
+  assert.match(index, /<h2[^>]*>By hand/)
+  assert.match(text, /By hand .*R2\.2 The tone feels right Only a person can judge it/)
   assert.match(text, /appearance/i)
-  assert.match(words(read(project, 'studio/evidence/T2/index.html')), /R2\.2 .*Not tested/)
+  assert.match(words(read(project, 'studio/evidence/T2/index.html')), /R2\.2 .*By hand/)
 })
 
 test('a result never outweighs the brief: a by-hand criterion stays not tested', async (t) => {
@@ -81,7 +83,8 @@ test('a result never outweighs the brief: a by-hand criterion stays not tested',
   })
   await writeReports(project)
   assert.doesNotMatch(read(project, INDEX), /class="verdict passed"/)
-  assert.match(words(read(project, INDEX)), /R1\.1 A new habit stays after reopening .*by hand/)
+  assert.match(words(read(project, INDEX)), /R1\.1 A new habit stays after reopening Only a person can judge it/)
+  assert.doesNotMatch(read(project, INDEX), /class="status failed"|class="gaps failed"/)
 })
 
 test('a pass without a test is not tested', async (t) => {
@@ -115,8 +118,9 @@ test('a task without a result, and a requirement without a task, are not tested'
   assert.ok(written.includes(join(project, 'studio/evidence/T2/index.html')))
   const text = words(read(project, INDEX))
   assert.doesNotMatch(read(project, INDEX), /class="verdict passed"/)
-  assert.match(text, /R2\.1 .*T2 has no result yet/)
-  assert.match(text, /R3\.1 .*No task covers it/)
+  assert.match(text, /T2 It has no result yet/)
+  assert.match(text, /R2\.1 .*Nothing has tested it yet/)
+  assert.match(text, /R3\.1 .*Nothing has tested it yet/)
 })
 
 test('a missing screenshot is said, and so is a missing width', async (t) => {
@@ -128,7 +132,7 @@ test('a missing screenshot is said, and so is a missing width', async (t) => {
   assert.doesNotMatch(read(project, INDEX), /class="verdict passed"/)
   const text = words(read(project, INDEX))
   assert.match(text, /R1\.1 shots\/phone\.png is missing/)
-  assert.match(text, /R2 .*no screenshot at 1280 px/i)
+  assert.match(text, /R2 There is no screenshot at 1280 px/)
   assert.doesNotMatch(read(project, T1), /src="\.\/shots\/phone\.png"/)
 })
 
