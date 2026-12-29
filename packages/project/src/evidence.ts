@@ -35,8 +35,9 @@ export const TaskEvidence = z.strictObject({
   costUsd: z.number().nullable(),
   /** Titles of the lessons and guides that the agent was given. */
   hints: z.array(z.string()).default([]),
-  finishedAt: z.string(),
-  /** The text of each criterion when it was tested, by id. Without it nothing counts as proven, because the brief can change. */
+  /** Always later than every earlier result of the project, whatever the clock says, because the newest one counts. */
+  finishedAt: z.iso.datetime(),
+  /** The text of each requirement and criterion when it was tested, by id. Without it nothing counts as proven, because the brief can change. */
   words: z.record(z.string(), z.string()).optional(),
 })
 export type TaskEvidence = z.infer<typeof TaskEvidence>

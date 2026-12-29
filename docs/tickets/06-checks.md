@@ -15,3 +15,7 @@
 **Tests:** a good small feature passes everything; one bad example for each check; the tricks above. Slow ones only with `STUDIO_SLOW=1`; run them before you report.
 
 **Already found out** (29 December): Playwright 1.66.1's headless shell runs inside the limits on macOS with `ownServers`, the new `browser` option of `Policy` and `chromiumSandbox: false`. The browsers' folder (`~/Library/Caches/ms-playwright`) has to be in `readable` and in `PLAYWRIGHT_BROWSERS_PATH`. Six tests took one second, and starting took five, because of `ownServers`. A fixed port that the check knows beforehand would avoid that.
+
+**From ticket 02** (the project's own checks): on an empty site all seven take 21 s together, acceptance 9 to 12 s and accessibility 9 s of it. A copy must not lie below a `node_modules` folder, because Node runs no TypeScript there. It needs its own `.git` folder, or Next can stop with EPERM on one further up. The browser checks use port 3210, which `PORT` changes. They haven't run inside the limits yet.
+
+**From the review of ticket 07:** the result needs a named test for each criterion and a screenshot at 390 and 1280 px for each requirement, or `proofOfRequirement` in `packages/project` won't count it. Failures are never listed for a check that passed.
