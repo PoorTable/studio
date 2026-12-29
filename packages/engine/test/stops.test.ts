@@ -28,7 +28,9 @@ test('goes on from any point where Studio stopped, and loses nothing that was fi
     if (lines === 0 || seen.has(key)) return
     seen.add(key)
     const folder = join(w.root, 'stops', `${stops.length}`)
-    for (const name of ['home', 'projects']) cpSync(join(w.root, name), join(folder, name), { recursive: true, verbatimSymlinks: true })
+    // Previews start beside the steps, and a folder that changes can't be copied. A leftover one is added below.
+    const isStill = (path: string) => !/\/home\/work\/habits\/(?!packages)/.test(path)
+    for (const name of ['home', 'projects']) cpSync(join(w.root, name), join(folder, name), { recursive: true, verbatimSymlinks: true, filter: isStill })
     writeFileSync(join(folder, 'home/apps.json'), JSON.stringify([join(folder, 'projects/habits')]))
     stops.push(folder)
   }
