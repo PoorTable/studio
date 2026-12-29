@@ -178,8 +178,8 @@ test('R2.3: the menu works', async ({ page }) => {
   }))
   await fails('a page that some people can not use', 'accessibility', [/^src\/app\/stats\/page\.tsx:1 \[390 px, 1280 px\] .*\(svg-img-alt\)/], on({ 'src/app/stats/page.tsx': page('<svg role="img" viewBox="0 0 1 1"><path d="M0 0h1v1z" /></svg>') }))
   const quieter = { 'src/features/week/index.ts': week.replace('Nothing ticked in the last seven days.', 'A quiet week.') }
-  const changed = await fails('a finished page that looks different', 'appearance', [/^src\/app\/page\.tsx:1 \[390 px, 1280 px\] \/ looks different after "R1\.1: .*This task plans no change there/], on(quieter))
-  assert.ok(changed.failures.every((failure) => failure.startsWith('src/app/page.tsx:1 ')), changed.failures.join('\n'))
+  const changed = await fails('a finished page that looks different', 'appearance', [/^src\/app\/page\.tsx:1 \[390 px\] \/ looks different after "R1\.\d: .*This task plans no change there/, /^src\/app\/page\.tsx:1 \[1280 px\] /], on(quieter))
+  assert.equal(changed.failures.length, 2, changed.failures.join('\n'))
 
   // The same change is fine when it's planned. So is a page that only looks different on another day.
   await passes('a planned change of a finished page', on(quieter, { task: { ...second, files: ['src/app/page.tsx'] } }))

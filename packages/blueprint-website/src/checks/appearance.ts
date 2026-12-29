@@ -1,17 +1,16 @@
-import { parseAs, TaskEvidence, type CheckRequest } from '@studio/project'
+import { TaskEvidence, type CheckRequest } from '@studio/project'
 import type { ReadTest } from '../../inside/read-tests.ts'
 import { WIDTH_OF } from '../../inside/results.ts'
-import { git, textAt, type Tree } from './git.ts'
-import { byPlace, type Problem } from './judge-browser.ts'
+import { git, textAt, type Entry, type Tree } from './git.ts'
 import { pageFor } from './pages.ts'
-import { differenceIn, readPicture, type Part } from './pictures.ts'
+import { differenceIn, readPicture, type Difference, type Part, type Picture } from './pictures.ts'
 import type { Shot, shotsOf } from './shots.ts'
 
 /** Less than this is a time of day or the like, and not a change of the look. */
 const SAME_ENOUGH = 0.002
 
 type Shots = Awaited<ReturnType<typeof shotsOf>>
-interface Compared { test: ReadTest; project: string; page: string; shot: Shot; accepted: Buffer }
+interface Compared { test: ReadTest; project: string; page: string; shot: Shot }
 
 /**
  * Finished pages that look different, although this task doesn't plan a change there. Dates and other
@@ -26,37 +25,47 @@ export async function appearanceFailures({ request, tree, tests, shots, showBefo
   showBefore(tests: ReadTest[]): Promise<Shots>
 }): Promise<string[]> {
   const planned = plannedPages(request, tree, tests, shots)
-  const all = (await Promise.all(request.finished.map((id) => acceptedPictures(request, tree, id)))).flat().flatMap(({ criterion, project, file }): Omit<Compared, 'accepted'> & { file: string } | [] => {
+  const changed: Compared[] = []
+  for (const { criterion, project, file } of (await Promise.all(request.finished.map((id) => acceptedPictures(request, tree, id)))).flat()) {
     const test = tests.find((each) => each.criterion === criterion)
     const shot = test && shots.get(project, test)
-    const page = shot && (pageFor(shot.seen.path, tree.keys()) ?? shot.seen.path)
-    return test && shot && page && !planned.has(page) ? { test, project, page, shot, file } : []
-  })
-  const changed: Omit<Compared, 'accepted'>[] = []
-  for (const each of all) {
-    const accepted = await git(request.copy, ['cat-file', 'blob', tree.get(each.file)!.hash])
-    if (!accepted.equals(each.shot.bytes) && difference(accepted, undefined, each.shot)) changed.push(each)
+    if (!test || !shot) continue
+    const page = pageFor(shot.seen.path, tree.keys()) ?? shot.seen.path
+    if (planned.has(page)) continue
+    const accepted = file && await git(request.copy, ['cat-file', 'blob', file.hash])
+    if (!accepted || (!accepted.equals(shot.bytes) && difference(accepted, shot))) changed.push({ test, project, page, shot })
   }
   if (changed.length === 0) return []
   const before = await showBefore([...new Set(changed.map(({ test }) => test))])
-  return byPlace(changed.flatMap(({ test, project, page, shot }): Problem[] => {
-    const old = before.get(project, test)
-    const found = old ? difference(old.bytes, old.seen.main, shot) : { share: 1, from: 0, to: 0 }
-    if (!found) return []
-    const where = old ? `, in ${Math.max(1, Math.round(found.share * 100))}% of it, from ${found.from} to ${found.to} px below the top` : ''
-    return [{ place: `${page}:1`, width: project, text: `${shot.seen.path} looks different after "${test.title}"${where}. This task plans no change there. It may change how these look: ${[...planned].join(', ') || 'no finished page'}. Keep the rest as it was.` }]
+  const different = changed.flatMap((each) => {
+    const old = before.get(each.project, each.test)
+    const found = old ? difference(old.bytes, each.shot, old.seen.main) : { share: 1, from: 0, to: each.shot.seen.main?.height ?? 0 }
+    return found ? [{ ...each, ...found }] : []
+  })
+  // One change shows in every picture of its page, so the largest difference speaks for all of them.
+  return [...Map.groupBy(different, ({ page, project }) => `${page} ${project}`).values()].map((group) => {
+    const { page, project, shot, test, share, from, to } = group.reduce((a, b) => (b.share > a.share ? b : a))
+    return `${page}:1 [${project}] ${shot.seen.path} looks different after "${test.title}"${group.length > 1 ? ` and ${group.length - 1} more` : ''}: ${Math.max(1, Math.round(share * 100))}% of the page changed, from ${Math.round(from)} to ${Math.round(to)} px below the top. This task plans no change there. It may change how these look: ${[...planned].join(', ') || 'no finished page'}. Keep the rest as it was.`
+  })
+}
+
+/** The accepted picture of each criterion of a finished task at each width. One without a file has to be looked at again. */
+async function acceptedPictures({ copy, plan }: CheckRequest, tree: Tree, id: string): Promise<{ criterion: string; project: string; file: Entry | undefined }[]> {
+  const folder = `studio/evidence/${id}`
+  const evidence = readEvidence(await textAt(copy, tree, `${folder}/result.json`))
+  const criteria = evidence?.criteria ?? (plan.tasks.find((each) => each.id === id)?.criteria ?? []).map((each) => ({ id: each, screenshots: [] }))
+  return criteria.flatMap(({ id: criterion, screenshots }) => Object.entries(WIDTH_OF).map(([project, width]) => {
+    const file = tree.get(`${folder}/${screenshots.find((each) => each.width === width)?.file}`)
+    return { criterion, project, file: file?.mode.startsWith('100') ? file : undefined }
   }))
 }
 
-/** Pictures of finished tasks as they were accepted. */
-async function acceptedPictures({ copy }: CheckRequest, tree: Tree, id: string): Promise<{ criterion: string; project: string; file: string }[]> {
-  const folder = `studio/evidence/${id}`
-  const text = await textAt(copy, tree, `${folder}/result.json`)
-  const evidence = text === '' ? undefined : parseAs(TaskEvidence, text)
-  return (evidence?.criteria ?? []).flatMap(({ id: criterion, screenshots }) => screenshots.flatMap(({ file, width }) => {
-    const project = Object.keys(WIDTH_OF).find((each) => WIDTH_OF[each] === width)
-    return project && tree.get(`${folder}/${file}`)?.mode.startsWith('100') ? [{ criterion, project, file: `${folder}/${file}` }] : []
-  }))
+function readEvidence(text: string): TaskEvidence | undefined {
+  try {
+    return TaskEvidence.parse(JSON.parse(text))
+  } catch {
+    return undefined
+  }
 }
 
 /** Pages whose look the plan lets this task change: its files, the pages of its named parts, and those its own criteria are about. */
@@ -72,13 +81,19 @@ function plannedPages({ task }: CheckRequest, tree: Tree, tests: ReadTest[], sho
   return planned
 }
 
-/** Only the page's own part counts. Its header and footer are the same everywhere, and can only change as planned. */
-function difference(old: Buffer, oldMain: Part | null | undefined, now: Shot): ReturnType<typeof differenceIn> {
-  const [a, b] = [readPicture(old), readPicture(now.bytes)]
-  const whole = (each: { width: number; height: number }) => ({ x: 0, y: 0, width: each.width, height: each.height })
-  const main = now.seen.main
-  // An accepted picture doesn't say where its own part is. With the same size, it's at the same place.
-  const partOfOld = oldMain ?? (oldMain === undefined && a.width === b.width && a.height === b.height ? main : null)
-  const found = main && partOfOld ? differenceIn(a, partOfOld, b, main) : differenceIn(a, whole(a), b, whole(b))
+/**
+ * With `oldMain`, only the page's own part counts, because a header or footer is on every page and can
+ * only change as planned. Without it, the whole picture does: an accepted one doesn't say where that part is.
+ */
+function difference(old: Buffer, { bytes, seen: { main } }: Shot, oldMain: Part | null = null): Difference | null {
+  let pictures: Picture[]
+  try {
+    pictures = [readPicture(old), readPicture(bytes)]
+  } catch {
+    return { share: 1, from: 0, to: 0 } // Nobody can say that it looks the same.
+  }
+  const [a, b] = pictures as [Picture, Picture]
+  const whole = (each: Picture) => ({ x: 0, y: 0, width: each.width, height: each.height })
+  const found = main && oldMain ? differenceIn(a, oldMain, b, main) : differenceIn(a, whole(a), b, whole(b))
   return found && found.share > SAME_ENOUGH ? found : null
 }
