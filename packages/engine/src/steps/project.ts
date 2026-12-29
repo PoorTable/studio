@@ -82,7 +82,8 @@ export async function report(app: App): Promise<void> {
     // Recordings aren't in Git, but the reports link to those that are there.
     await cp(join(app.folder, EVIDENCE), join(copy, EVIDENCE), { recursive: true, force: false }).catch(() => {})
     await options.report(copy).catch((error: Error) => { problem = error.message })
-    const { files } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
+    const { files, problems, isTooMuch } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
+    if (isTooMuch) problem ??= problems.join(' ')
     const isPage = (path: string) => path.startsWith(`${EVIDENCE}/`) && path.endsWith('.html')
     // The proof itself is saved, and pages can be written again. Old ones must not keep saying that all is well.
     const pages: Files = new Map(problem === null
