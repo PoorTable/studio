@@ -113,12 +113,7 @@ async function realStudio(): Promise<void> {
   await until(async () => assert.match(await text(status), /Studio stopped/))
   await picture(status, 'stopped')
   await until(() => assert.ok(!stillRunning().some((line) => line.includes('codex-acp')), 'the agent is still running'))
-  // Known gap: nobody is left to end what the agent started in the background. It stays confined.
-  const isLeft = await assertStopped(join(agentHome, 'beat')).then(() => false, () => true)
-  if (isLeft) console.log('! What the agent left in the background goes on after the engine was killed')
-  writeFileSync(join(agentHome, 'enough'), '')
-  await until(() => assertStopped(join(agentHome, 'beat')))
-  rmSync(join(agentHome, 'enough'))
+  await until(() => assertStopped(join(agentHome, 'beat'))) // What the agent started in the background as well.
   await status.click('.button')
   const again = await studio.page(await studio.target(isStudio, 'Studio\'s page after a new start'))
   await until(async () => assert.match(await text(again), /page about my cat/i))
