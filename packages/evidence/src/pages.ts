@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { CHECKS } from '@studio/project'
+import { CHECKS, type CheckName } from '@studio/project'
 import { WIDTHS, worst, type Criterion, type Gap, type Proof, type Report, type Requirement, type Status, type Task } from './gather.ts'
 import { address, html, Markup, type Part } from './html.ts'
 import { STYLE } from './style.ts'
@@ -133,6 +133,23 @@ ${recordings(proofs)}
 </section>`
 }
 
+const CHECK_NAMES: Record<CheckName, string> = {
+  scope: 'Changed only what it was allowed to',
+  code: 'The code has no errors',
+  modules: 'The parts are kept apart',
+  design: 'Uses only the approved look',
+  unit: 'Its logic works in small tests',
+  acceptance: 'Does what the brief says, in a browser',
+  accessibility: 'Works for people with disabilities, as far as a machine can tell',
+  appearance: 'Finished pages still look the same',
+}
+
+/** The same on every computer. Anything that isn't a time stays as it is. */
+function time(text: string): string {
+  const at = new Date(text)
+  return Number.isNaN(at.getTime()) ? text : `${at.toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' })} UTC`
+}
+
 function checkRows(task: Task): Part {
   const results = task.evidence!.checks
   return CHECKS.map((check) => {
@@ -140,7 +157,7 @@ function checkRows(task: Task): Part {
     const status: Status = own.some((each) => each.outcome === 'failed') ? 'failed'
       : own.length === 0 || own.some((each) => each.outcome === 'not-run') ? 'not-tested' : 'passed'
     const failures = own.flatMap((each) => each.failures)
-    return html`<tr><th scope="row">${check}</th><td>${chip(status)}${failures.length > 0 && html`<ul>${failures.map((each) => html`<li><code>${each}</code></li>`)}</ul>`}</td></tr>`
+    return html`<tr><th scope="row">${CHECK_NAMES[check]}</th><td>${chip(status)}${failures.length > 0 && html`<ul>${failures.map((each) => html`<li><code>${each}</code></li>`)}</ul>`}</td></tr>`
   })
 }
 
@@ -153,7 +170,7 @@ function howBuilt(task: Task): Part {
 <dt>Commit</dt><dd>${commitOf(task)}${task.saved?.problem && html` <span class="problem">${task.saved.problem}</span>`}</dd>
 <dt>Lessons and guides given</dt><dd>${hints.length > 0 ? html`<ul>${hints.map((each) => html`<li>${each}</li>`)}</ul>` : 'None'}</dd>
 <dt>Cost reported</dt><dd>${costUsd === null ? 'None' : `$${costUsd.toFixed(2)}`}</dd>
-<dt>Finished</dt><dd>${finishedAt}</dd>
+<dt>Finished</dt><dd>${time(finishedAt)}</dd>
 </dl>
 </section>
 <section class="card"><h2>Checks</h2>

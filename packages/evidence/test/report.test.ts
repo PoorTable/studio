@@ -24,7 +24,7 @@ test('a full example: one page for each task, with all the proof', async (t) => 
 
   const page = read(project, T1)
   const text = words(page)
-  for (const each of ['R1', 'Add and remove habits', 'R1.1', 'A new habit stays after reopening', 'R1.1: works in the browser', 'Passed', 'Phone, 390 px', 'Desktop, 1280 px', 'deepseek', 'deepseek-chat', '2 attempts', hash.slice(0, 12), 'Server Actions in Next.js 16']) {
+  for (const each of ['R1', 'Add and remove habits', 'R1.1', 'A new habit stays after reopening', 'R1.1: works in the browser', 'Passed', 'Phone, 390 px', 'Desktop, 1280 px', 'deepseek', 'deepseek-chat', '2 attempts', hash.slice(0, 12), 'Server Actions in Next.js 16', '29 December 2026 at 10:00 UTC', 'Changed only what it was allowed to']) {
     assert.ok(text.includes(each), each)
   }
   assert.ok(page.includes('src="./shots/phone.png"'))

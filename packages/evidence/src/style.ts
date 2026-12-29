@@ -37,7 +37,7 @@ dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;mar
 dt{color:#575752}dd{margin:0}
 table{width:100%;border-collapse:collapse;margin-top:10px}
 th,td{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-top:1px solid #e7e7e2}
-th{font-weight:500;white-space:nowrap;width:1%;padding-right:18px}
+th{font-weight:500;width:60%;padding-right:18px}
 code{font:14px/1.4 ui-monospace,Menlo,monospace}
 @media (max-width:30rem){dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:8px}figure.phone{max-width:none}figure.phone img{margin:0 auto}}
 @page{margin:14mm}
