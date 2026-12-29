@@ -144,11 +144,15 @@ function finishedBefore({ record }: App, id: string): string[] {
   return done.filter((each) => each.task !== id && each.look === record.looks && isCurrent(each)).map(({ task }) => task)
 }
 
-/** Finished criteria that a machine tested as they're written now. Someone may have deleted a test since. */
+/**
+ * Finished criteria that a machine tested as they're written now. Someone may have deleted a test since.
+ * Not those that get new tests in a part that is still open: Studio itself took the old ones out.
+ */
 function stillTested({ record }: App): string[] {
+  const open = new Set(record.tasks.flatMap(({ task, evidence }) => (evidence ? [] : task.criteria)))
   const done = record.tasks.flatMap(({ evidence }) => (evidence?.words ? [evidence.words] : []))
   return record.brief!.requirements.flatMap((requirement) => requirement.criteria
-    .filter(({ id, text, test }) => test === 'browser' && done.some((words) => words[id] === text && words[requirement.id] === requirement.text))
+    .filter(({ id, text, test }) => test === 'browser' && !open.has(id) && done.some((words) => words[id] === text && words[requirement.id] === requirement.text))
     .map(({ id }) => id))
 }
 
