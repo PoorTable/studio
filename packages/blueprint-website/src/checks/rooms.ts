@@ -54,7 +54,8 @@ export async function openRooms(copy: string) {
       if (files) await git(copy, ['checkout-index', '-z', '--stdin', `--prefix=${folder}/`], { index, input: files })
       await Promise.all([
         ...FROM_BLUEPRINT.map((path) => cp(join(STARTER, path), join(folder, path), { recursive: true })),
-        cp(INSIDE, join(folder, '.studio'), { recursive: true }),
+        // The published package also holds some of them as JavaScript, for Studio itself.
+        cp(INSIDE, join(folder, '.studio'), { recursive: true, filter: (path) => !path.endsWith('.js') }),
       ])
       await cp(join(STARTER, 'next.config.ts'), join(folder, '.studio/project.next.config.ts'))
       await cp(join(INSIDE, 'next.config.ts'), join(folder, 'next.config.ts'))

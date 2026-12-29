@@ -2,6 +2,7 @@ import type { SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { beside } from './beside.ts'
 import type { Door } from './door.ts'
 
 /** What one job may touch. Paths are absolute. */
@@ -58,8 +59,8 @@ const PIN = '.studio-boundary'
 const LINUX_HELPER = join(dirname(fileURLToPath(import.meta.resolve('@anthropic-ai/sandbox-runtime'))), '../vendor/seccomp')
 
 /** Runs inside Linux jobs that may reach a port of this computer, or that serve one. */
-export const RELAY = join(import.meta.dirname, 'relay.ts')
-const USED_BY_RELAY = join(import.meta.dirname, 'both-ways.ts')
+export const RELAY = beside('relay')
+const USED_BY_RELAY = beside('both-ways')
 
 export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = process.platform): SandboxRuntimeConfig {
   const { workingCopy, agentHome, tempDir, readable, hosts, localPorts, serves } = policy

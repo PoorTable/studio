@@ -1,13 +1,13 @@
 import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { beside } from './beside.ts'
 import type { Order, Report } from './helper.ts'
 import { endLostJob } from './mac-jobs.ts'
 import type { Refusal } from './refusals.ts'
 import { signal } from './signal.ts'
 import { tail } from './tail.ts'
 
-const HELPER = join(import.meta.dirname, 'helper.ts')
+const HELPER = beside('helper')
 /** Longer than a helper takes to end a stubborn job. */
 const STOP_LIMIT_MS = 10_000
 

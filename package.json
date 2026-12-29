@@ -7,7 +7,9 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "node --test \"packages/*/test/**/*.test.ts\"",
-    "typecheck": "tsc && tsc -p packages/page/browser"
+    "typecheck": "tsc && tsc -p packages/page/browser",
+    "build-package": "node scripts/build-package.ts",
+    "try-package": "node scripts/try-package.ts"
   },
   "devDependencies": {
     "@types/node": "^24",
