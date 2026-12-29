@@ -16,6 +16,7 @@ import { isInside, nodePaths } from './paths.ts'
 import { defaultPrivateRoots, literal, RELAY, toSandboxConfig, type FullPolicy, type Policy, type Served } from './policy.ts'
 import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
+import { signal } from './signal.ts'
 import { withVariables } from './variables.ts'
 
 export interface ConfinedProcess {
@@ -169,9 +170,9 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
             if (!child.pid) return
             if (process.platform !== 'darwin') return await stopGroup(child.pid)
             // The program we started may not be in its sandbox yet. Until we've seen it end, its group is surely its own.
-            const signal = (name: NodeJS.Signals) => child.exitCode === null && child.signalCode === null && signalGroup(child.pid!, name)
-            signal('SIGTERM')
-            await endJob(job, GRACE_MS).finally(() => signal('SIGKILL'))
+            const signalOwn = (name: NodeJS.Signals) => child.exitCode === null && child.signalCode === null && signal(-child.pid!, name)
+            signalOwn('SIGTERM')
+            await endJob(job, GRACE_MS).finally(() => signalOwn('SIGKILL'))
           } finally {
             SandboxManager.cleanupAfterCommand()
             running.delete(confined)
@@ -239,20 +240,11 @@ function jobPath(path: string, { workingCopy, agentHome, tempDir, readable, priv
 
 /** Asks a process group to end, then ends it. On Linux, that ends the whole sandbox. */
 async function stopGroup(group: number): Promise<void> {
-  if (!signalGroup(group, 'SIGTERM')) return
+  if (!signal(-group, 'SIGTERM')) return
   const deadline = performance.now() + GRACE_MS
   while (performance.now() < deadline) {
     await wait(50)
-    if (!signalGroup(group, 0)) return
+    if (!signal(-group, 0)) return
   }
-  signalGroup(group, 'SIGKILL')
-}
-
-function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
-  try {
-    process.kill(-group, signal)
-    return true
-  } catch {
-    return false
-  }
+  signal(-group, 'SIGKILL')
 }

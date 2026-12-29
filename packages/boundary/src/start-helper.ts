@@ -1,10 +1,15 @@
 import { fork } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { Order, Report } from './helper.ts'
+import { endLostJob } from './mac-jobs.ts'
 import type { Refusal } from './refusals.ts'
+import { signal } from './signal.ts'
 
 const HELPER = join(import.meta.dirname, 'helper.ts')
 const OUTPUT_LIMIT = 200_000
+/** Longer than a helper takes to end a stubborn job. */
+const STOP_LIMIT_MS = 10_000
 
 interface HelperJob {
   /** How the command ended, or null when it was stopped. Settles once nothing of it is left. */
@@ -15,8 +20,12 @@ interface HelperJob {
   refusals(): Refusal[]
 }
 
-/** Has a helper process of its own carry out one order. */
-export function startHelper(order: Order, onOutput?: (text: string) => void): HelperJob {
+/**
+ * Has a helper process of its own carry out one order. The helper ends the job. When it can't,
+ * because it hangs or was killed, this process does.
+ */
+export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string) => void): HelperJob {
+  const job = randomUUID()
   const helper = fork(HELPER, {
     // Out of reach of Ctrl+C, which would end it before it has cleaned up. It ends when this process does.
     detached: true,
@@ -40,18 +49,32 @@ export function startHelper(order: Order, onOutput?: (text: string) => void): He
     }
   })
   helper.stderr!.setEncoding('utf8').on('data', (text: string) => { errors = (errors + text).slice(-2000) })
-  const ended = new Promise<number | null>((resolve, reject) => {
+  let deadline: NodeJS.Timeout | undefined
+  let hangs = false
+  helper.on('exit', () => {
+    clearTimeout(deadline)
+    if (!result) signal(-helper.pid!, 'SIGKILL') // What the sandbox package runs next to it.
+  })
+  const closed = new Promise<void>((resolve, reject) => {
     helper.on('error', reject)
-    // After the last message, unlike 'exit'.
-    helper.on('close', () => {
-      if (result && 'ended' in result) resolve(result.ended)
-      else reject(new Error(result?.failed ?? `Studio's helper stopped unexpectedly. ${errors}`))
-    })
+    helper.on('close', () => resolve()) // After the last message, unlike 'exit'.
+  })
+  const ended = closed.then(async () => {
+    if (result && 'ended' in result) return result.ended
+    // On Linux the sandbox ends with the helper.
+    if (process.platform === 'darwin') await endLostJob(job)
+    if (hangs) return null
+    throw new Error(result?.failed ?? `Studio's helper stopped unexpectedly. ${errors}`)
   })
   ended.catch(() => {})
-  const send = (message: Order | 'stop') => {
-    if (helper.connected) helper.send(message, () => {}) // If it has gone, 'close' says so.
+  const stop = () => {
+    if (helper.exitCode !== null || helper.signalCode !== null) return
+    if (helper.connected) helper.send('stop', () => {})
+    deadline ??= setTimeout(() => {
+      hangs = true
+      helper.kill('SIGKILL')
+    }, STOP_LIMIT_MS)
   }
-  send(order)
-  return { ended, stop: () => send('stop'), output: () => output, refusals: () => [...refused] }
+  if (helper.connected) helper.send({ ...order, job } satisfies Order, () => {}) // If it has gone, 'close' says so.
+  return { ended, stop, output: () => output, refusals: () => [...refused] }
 }
