@@ -1,0 +1,25 @@
+/* The box with a tick that checkboxes and lists share. */
+.box {
+  width: var(--icon-medium);
+  height: var(--icon-medium);
+  margin: 0;
+  flex: none;
+  display: grid;
+  place-content: center;
+  border: var(--line-thick) solid var(--color-text-muted);
+  border-radius: var(--radius-small);
+  background: var(--color-background);
+}
+
+.box::after {
+  content: '';
+  width: var(--icon-small);
+  height: var(--icon-small);
+  background: var(--color-on-primary);
+  clip-path: polygon(8% 52%, 22% 38%, 40% 56%, 78% 14%, 92% 28%, 40% 84%);
+  transform: scale(0);
+  transition: transform var(--time-quick);
+}
+
+.ticked, .box:checked { border-color: var(--color-primary); background: var(--color-primary); }
+.ticked::after, .box:checked::after { transform: scale(1); }

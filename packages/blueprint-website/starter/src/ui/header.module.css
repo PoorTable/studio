@@ -1,0 +1,62 @@
+.header { border-bottom: var(--line-header) solid var(--color-border); }
+
+.inside {
+  width: min(100% - 2 * var(--space-4), var(--width-page));
+  margin: 0 auto;
+  padding: var(--space-3) 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+}
+
+/* A long name breaks into lines instead of pushing the menu button down. */
+.home { min-width: 0; min-height: var(--height-control); flex: 1 1 0; display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+
+.button {
+  min-height: var(--height-control);
+  padding: var(--space-2) var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: var(--line-control) solid currentColor;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.button svg { width: var(--icon-small); stroke: currentColor; stroke-width: 2; fill: none; }
+
+.menu { width: 100%; display: none; }
+.menu[data-open] { display: block; }
+.menu ul { padding: var(--space-2) 0 var(--space-4); list-style: none; }
+.menu li { border-top: var(--line-thin) solid var(--color-border); }
+
+.menu a {
+  min-height: var(--height-control);
+  padding: var(--space-3) 0;
+  display: flex;
+  align-items: center;
+  color: inherit;
+  font-size: var(--size-large);
+  text-decoration: none;
+}
+
+.menu a[aria-current] { font-weight: var(--weight-strong); }
+
+@media (min-width: 48rem) {
+  .inside { width: min(100% - 2 * var(--space-6), var(--width-page)); }
+  .home { flex: none; }
+  .button { display: none; }
+  .menu { width: auto; display: block; }
+  .menu ul { padding: 0; display: flex; gap: var(--space-5); }
+  .menu li { border: 0; }
+  .menu a { padding: 0; font-size: var(--size-body); }
+  .menu a[aria-current] { box-shadow: inset 0 calc(-1 * var(--line-thick)) 0 var(--color-primary); }
+}
+
+@media (hover: hover) {
+  .menu a:hover { text-decoration: underline; text-decoration-thickness: var(--line-thick); text-underline-offset: var(--space-1); }
+}

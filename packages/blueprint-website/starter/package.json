@@ -1,0 +1,41 @@
+{
+  "name": "my-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.5" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "tokens": "node scripts/tokens.js",
+    "check": "node --run check:code && node --run check:modules && node --run check:design && node --run check:unit && node --run check:acceptance && node --run check:accessibility && node --run check:appearance",
+    "check:code": "next typegen > /dev/null && node checks/code.ts",
+    "check:modules": "node checks/modules.ts",
+    "check:design": "node checks/design.ts",
+    "check:unit": "vitest run",
+    "check:acceptance": "playwright test tests/acceptance --pass-with-no-tests",
+    "check:accessibility": "CHECK=accessibility playwright test tests/accessibility.spec.ts tests/acceptance",
+    "check:appearance": "playwright test tests/appearance.spec.ts"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@next/eslint-plugin-next": "16.5.3",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "postcss": "8.5.35",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

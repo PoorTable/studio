@@ -1,0 +1,41 @@
+import type { NextConfig } from 'next'
+
+// Next.js sends usage data unless this is set.
+process.env.NEXT_TELEMETRY_DISABLED = '1'
+
+const isDev = process.env.NODE_ENV === 'development'
+
+/** The browser may load and send things here only, so nothing on a page can reach another server. */
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  // Next.js puts small scripts into its pages. In development it also needs eval.
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' blob: data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  // While you build, a page on this computer may show the site in a frame.
+  `frame-ancestors ${isDev ? "'self' http://localhost:* http://127.0.0.1:*" : "'none'"}`,
+].join('; ')
+
+const config: NextConfig = {
+  poweredByHeader: false,
+  devIndicators: false,
+  // AGENTS.md is written by hand, and versions change only when you change them.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'Content-Security-Policy', value: contentSecurityPolicy },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'same-origin' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+      ],
+    }]
+  },
+}
+
+export default config

@@ -1,0 +1,20 @@
+.field { display: flex; flex-direction: column; gap: var(--space-1); }
+.label { font-weight: var(--weight-strong); }
+.hint { color: var(--color-text-muted); font-size: var(--size-small); }
+.error { color: var(--color-danger); font-weight: var(--weight-strong); }
+
+.control {
+  width: 100%;
+  min-height: var(--height-control);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  border: var(--line-control) solid var(--color-text-muted);
+  border-radius: var(--radius-field);
+  background: var(--field-background);
+  color: var(--color-text);
+}
+
+.control[aria-invalid] { border-color: var(--color-danger); box-shadow: inset 0 0 0 var(--line-thin) var(--color-danger); }
+
+textarea.control { resize: vertical; }
+select.control { cursor: pointer; }
