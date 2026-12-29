@@ -61,3 +61,4 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 53. **A user's own edits are kept, checked and proven like any other work.** If they fail the checks, the app says so and waits.
 54. **When a requirement changes only in its words, its finished parts are tested again instead of rebuilt.** If title and text both change, it counts as a new one: new tests, new part.
 55. **At most three apps have a running preview.** Each preview is a fresh copy, so data typed there is gone when the next part is accepted.
+56. **The AI allowance is spent on the shortest way to a working Studio first:** the browser checks, then putting everything together. The reviews of the engine and the checks follow after the allowance resets at 21:20.
