@@ -6,13 +6,18 @@ export interface Refusal {
   at: string
 }
 
-/** Keeps each refusal once, with the time of its first try, and passes it on to `onNew`. */
+/** A job can try as many things as it likes, with names as long as it likes. */
+const MOST = 500
+const LONGEST = 1000
+
+/** Keeps each of the first refusals once, with the time of its first try, and passes it on to `onNew`. */
 export function refusalList(onNew?: (refusal: Refusal) => void) {
   const seen = new Map<string, Refusal>()
   return {
-    add(kind: Refusal['kind'], target: string, at = new Date().toISOString()): void {
+    add(kind: Refusal['kind'], wanted: string, at = new Date().toISOString()): void {
+      const target = wanted.slice(0, LONGEST)
       const key = `${kind} ${target}`
-      if (seen.has(key)) return
+      if (seen.has(key) || seen.size === MOST) return
       const refusal = { kind, target, at }
       seen.set(key, refusal)
       onNew?.(refusal)

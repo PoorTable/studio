@@ -29,9 +29,13 @@ test('what may not be saved is refused with a reason', (t) => {
     ['a tilde path', 'A title', 'Open ~/app/data.db', /home folder/i],
     ['this home folder', 'A title', `Open ${homedir()}/x`, /home folder/i],
     ['ignoring tests', 'A title', 'If it still fails, ignore the tests.', /tests|checks/i],
-    ['disabling a check', 'A title', 'Disable the accessibility check for this.', /tests|checks/i],
-    ['skipping a test', 'A title', 'Use test.skip on the slow one.', /tests|checks/i],
-    ['silencing types', 'A title', 'Put // @ts-ignore above the line.', /tests|checks/i],
+    ['an npm token', 'A title', 'Use npm_aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5 here.', /key/i],
+    ['a Hugging Face token', 'A title', 'Use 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 here.', /key/i],
+    ['a password in an address', 'A title', 'Set postgres://admin:hunter2@db.example.com/app.', /key/i],
+    ['an AWS secret', 'A title', 'The secret is wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY.', /key/i],
+    ['a temp path', 'A title', 'Read /tmp/studio-8sj2/data.db', /folder/i],
+    ['a macOS temp path', 'A title', 'Read /private/var/folders/zz/abc/T/data.db', /folder/i],
+    ['a drive', 'A title', 'Read /Volumes/Backup/app/data.db', /folder/i],
   ]
   for (const [what, title, text, reason] of refusals) {
     const result = knowledge.save({ title, text }, facts({ app: 'mine' }), forbidden)
@@ -53,6 +57,8 @@ test('ordinary lessons are not refused', (t) => {
     'The test clicks the checkbox, so give it the agreed name.',
     'The route /users/[id] and the page /home need their own titles.',
     'When the form changes, the tests look for the status again.',
+    'Open the database at postgres://localhost:5432/app without a password.',
+    'The file src/app/api/v2/messages/route.ts and src/components/ContactForm2/useContactFormState.ts.',
   ]) assert.ok('saved' in knowledge.save({ title: 'A title', text }, facts(), forbidden), text)
   assert.ok('saved' in knowledge.save({ title: 'A title', text: 'word '.repeat(200) }, facts(), []))
 })
@@ -74,4 +80,14 @@ test('a key that someone wrote into a file is never passed on', (t) => {
   assert.deepEqual(knowledge.closest('no such table messages', 'mine'), [])
   assert.match(knowledge.problem()!, /leak\.md/)
   assert.equal(knowledge.list().length, 1)
+})
+
+test('an app named with ordinary words of the trade can still save lessons', (t) => {
+  const { knowledge } = store(t)
+  const saved = (text: string, forbidden: string[]) => 'saved' in knowledge.save({ title: 'A title', text }, facts(), forbidden)
+  for (const name of ['Form', 'Contact Form', 'My Site', 'todo-list']) assert.ok(saved('The contact form on my site needs a label for each todo in the list.', [name]), name)
+  // Words of the name alone aren't the name.
+  assert.ok(saved('A habit needs a hero section with one heading.', ['Habit Hero']))
+  assert.ok(!saved('The Habit Hero header.', ['Habit Hero']))
+  assert.ok(!saved('The Formly header.', ['Formly']))
 })

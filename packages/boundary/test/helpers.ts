@@ -17,8 +17,8 @@ export function tempFolder(t: Cleanup, prefix = 'studio-'): string {
 }
 
 /** Runs a server on this computer until the test ends, and returns its port. */
-export async function listen(t: Cleanup, server: Server & { closeAllConnections?(): void }, port = 0): Promise<number> {
-  await once(server.listen(port, '127.0.0.1'), 'listening')
+export async function listen(t: Cleanup, server: Server & { closeAllConnections?(): void }, port = 0, address = '127.0.0.1'): Promise<number> {
+  await once(server.listen(port, address), 'listening')
   t.after(() => {
     server.close()
     server.closeAllConnections?.()

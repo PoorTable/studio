@@ -82,13 +82,18 @@ export interface Hint {
   kind: 'lesson' | 'guide'
   title: string
   text: string
+  /**
+   * Whether the title may be written where a cloud model can read it later, such as the committed
+   * evidence of an app. False for lessons from a "local only" app.
+   */
+  mayLeave: boolean
 }
 
 export interface Lesson {
   id: string
   title: string
   text: string
-  /** The app it came from, or null when the user wrote it. */
+  /** The app it came from, for good, or null when it's for everyone: `app: everyone` in its file. */
   app: string | null
   job: JobKind
   check: CheckName | null
@@ -119,6 +124,7 @@ export interface Knowledge {
   /** Counts how a job went that was given these hints. */
   used(hints: string[], passed: boolean): void
   save(draft: Pick<Lesson, 'title' | 'text'>, facts: Omit<Lesson, 'id' | 'title' | 'text' | 'at' | 'given' | 'passed'>, forbidden: string[]): { saved: Lesson } | { refused: string }
+  /** Also writes the switches of the apps into their lessons, so call it after a switch changed. */
   list(): Lesson[]
   edit(id: string, changes: Pick<Lesson, 'title' | 'text'>): { saved: Lesson } | { refused: string }
   remove(id: string): void
@@ -126,5 +132,8 @@ export interface Knowledge {
   problem(): string | null
 }
 
-/** The two switches of an app that decide who gets its lessons. Undefined when the app is gone. */
+/**
+ * The two switches of an app that decide who gets its lessons. Undefined when the app is gone. A lesson
+ * then goes where the switches last written into its file allow, and nowhere if none were.
+ */
 export type LessonSwitches = (app: string) => { localOnly: boolean; shareLessons: boolean } | undefined

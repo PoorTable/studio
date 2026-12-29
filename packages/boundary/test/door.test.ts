@@ -73,12 +73,19 @@ test('a WebSocket works both ways', async (t) => {
   assert.equal(await sayTo(url, 'hello there'), 'hello there')
 })
 
-test('nobody else can answer for the job, and the job ends when the door closes', async (t) => {
-  const { url, door, job } = await openSite(t)
-  const stranger = connect(door.port, '127.0.0.1')
-  stranger.on('error', () => {}).write('x'.repeat(door.password.length))
-  await once(stranger, 'close')
-  assert.equal(await (await fetch(url)).text(), 'hello')
+test('nobody else can answer for the job', async (t) => {
+  const port = await freePort()
+  const door = await openDoor(port)
+  t.after(door.close)
+  const stranger = connect(door.port, '127.0.0.1').on('error', () => {})
+  stranger.write('x'.repeat(door.password.length))
+  await Promise.race([once(stranger, 'close'), wait(2000)])
+  assert.ok(stranger.closed, 'a wrong password got in')
+  await assert.rejects(fetch(`http://127.0.0.1:${port}`))
+})
+
+test('the job ends when the door closes', async (t) => {
+  const { door, job } = await openSite(t)
   door.close()
   assert.deepEqual(await once(job, 'exit'), [1, null])
 })
