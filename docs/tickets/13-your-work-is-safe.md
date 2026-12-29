@@ -1,0 +1,11 @@
+# 13 The user's work and computer stay safe
+
+From the review of the engine on 29 December 2026. The most serious come first. Line numbers are from commit bbf646f.
+
+1. **A commit that the user makes while a step runs is lost** (`engine/src/repository.ts:102`, `moveTo`). It takes whatever HEAD is as "before". Compare with the last commit that Studio knows. If HEAD is another one, keep the user's commit and put the work on top, or stop and say so. Give Git the old value when moving the branch, so nothing slips in between. This goes for every step that ends in a commit. Uncommitted edits made during a step must survive as well.
+2. **`studio check` can run a program from a downloaded project** (`engine/src/git.ts:32`). A `.git/config` with a "promisor" remote and an own `uploadpack` does it. Set `GIT_NO_LAZY_FETCH=1` everywhere Studio starts Git (`engine`, `blueprint-website/src/checks/git.ts`, `evidence` has it). Better: one place for the environment that all share. Look for other settings in a project's `.git/config` that start programs, and test each.
+3. **A key in `.env` is committed and shown to cloud agents** (`repository.ts:133`, starter's `gitignore`). The starter ignores `.env*`. When the user's own changes hold a file that looks like it keeps keys (`.env*`, `*.pem`, `*.key`, `id_rsa` and so on), Studio stops, names it and doesn't commit it.
+4. **A job that leaves very many large files makes Studio hang** (`leftovers.ts:10`, `steps/build.ts:75`). Add a limit for the total of about 50 MB. Beyond it nothing is read or committed, and the job counts as failed with a clear reason. Stopping works within seconds, also while Git is busy.
+5. **`studio check` passes when nothing was tested** (`check-project.ts:55`, `cli/src/check.ts:22`). It has to compare the words of each criterion with those that were tested, as `proofOf` does, and it doesn't pass without a plan, without results, or with parts that aren't built.
+6. **A deleted acceptance test isn't noticed after the user's own change** (`steps/check.ts:69`, `checks/run.ts:117`). Every finished criterion that a machine can test needs its test.
+7. **A killed `studio check` leaves its copy in `~/.studio/check`.** Clear old ones at the next start, but never one that is in use.

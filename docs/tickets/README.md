@@ -15,6 +15,9 @@ Design: [`docs/superpowers/specs/2026-12-28-studio-design.md`](../superpowers/sp
 | [09 The badly behaved agent](09-bad-agent.md) | `cli` tests | 08 |
 | [10 Ready to publish](10-publish.md) | root | 08 |
 | [11 Ready for cloud agents](11-cloud-test.md) | `docs`, `cli` | 08 |
+| [12 What the first real model showed](12-first-trials.md) | `engine`, `page`, `cli` | 08 |
+| [13 The user's work and computer stay safe](13-your-work-is-safe.md) | `engine`, `cli` | 12 |
+| [14 No dead ends, and "done" stays true](14-no-dead-ends.md) | `engine`, `page` | 12 |
 
 ## Rules for every ticket
 
