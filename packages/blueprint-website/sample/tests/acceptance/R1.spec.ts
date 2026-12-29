@@ -1,6 +1,6 @@
 import { expect, followMenu, test } from '../support'
 
-test('R1.1 a new habit is on the list and stays there', async ({ page }) => {
+test('R1.1: a new habit is on the list and stays there', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByText('No habits yet')).toBeVisible()
   await page.getByLabel('Name').fill('Water the plants')
@@ -11,7 +11,7 @@ test('R1.1 a new habit is on the list and stays there', async ({ page }) => {
   await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1)
 })
 
-test('R1.2 a habit without a name is not added', async ({ page }) => {
+test('R1.2: a habit without a name is not added', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Add habit' }).click()
   await expect(page.getByRole('alert')).toContainText('One field needs another look')
@@ -20,7 +20,7 @@ test('R1.2 a habit without a name is not added', async ({ page }) => {
   await expect(page.getByLabel('Name')).toBeFocused()
 })
 
-test('R1.3 ticking a habit counts for the week', async ({ page }) => {
+test('R1.3: ticking a habit counts for the week', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Name').fill('Read')
   await page.keyboard.press('Enter')
@@ -31,7 +31,7 @@ test('R1.3 ticking a habit counts for the week', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Read' })).toBeChecked()
 })
 
-test('R1.4 a deleted habit is gone', async ({ page }) => {
+test('R1.4: a deleted habit is gone', async ({ page }) => {
   await page.goto('/')
   await page.getByLabel('Name').fill('Run')
   await page.getByRole('button', { name: 'Add habit' }).click()
