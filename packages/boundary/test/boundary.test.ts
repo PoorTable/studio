@@ -1,6 +1,6 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -126,6 +126,41 @@ test("a private temp folder is closed, except for Apple's list of its own tools"
   setEnv(t, { TMPDIR: shared })
   assert.equal((await run(['cat', join(shared, 'xcrun_db')])).stdout, 'xcrun_db')
   assert.equal((await run(['cat', join(shared, 'letter.txt')])).stdout, '')
+})
+
+test("what other programs keep in the temp folders is closed, and the job's own folders stay open", async (t) => {
+  const { copy, tempDir, policy, run } = pretendHome(t)
+  delete policy.privateRoots // The folders that are closed for real.
+  const letter = join(tempFolder(t), 'letter.txt')
+  writeFileSync(letter, 'private')
+  assert.equal((await run(['cat', letter])).stdout, '')
+  for (const folder of [copy, tempDir]) {
+    assert.equal((await run(['sh', '-c', 'echo mine > "$1/a.txt"; cat "$1/a.txt"', 'sh', folder])).stdout, 'mine\n')
+  }
+})
+
+test("a job can't read the folder that the sandbox package shares between jobs", async (t) => {
+  const { policy, run } = pretendHome(t)
+  delete policy.privateRoots
+  const shared = '/tmp/claude'
+  const isNew = !existsSync(shared)
+  mkdirSync(shared, { recursive: true })
+  const letter = join(shared, `studio-test-${process.pid}.txt`)
+  t.after(() => {
+    rmSync(letter, { force: true })
+    if (isNew) rmdirSync(shared)
+  })
+  writeFileSync(letter, 'private')
+  assert.equal((await run(['cat', letter])).stdout, '')
+})
+
+test("the network still works when Studio's own temp folder is private", async (t) => {
+  const { home, policy, run } = pretendHome(t)
+  const shared = tempFolder(t, 's-') // Short, because sockets go in it.
+  policy.privateRoots = [home, shared]
+  policy.localPorts = [await listen(t, createServer((_, response) => response.end('hello')))]
+  setEnv(t, { TMPDIR: shared })
+  assert.equal((await run(['curl', '-s', '-m', '5', `http://127.0.0.1:${policy.localPorts[0]}`])).stdout, 'hello')
 })
 
 test('reaches the allowed local port and no other, also when Studio is installed in a private folder', async (t) => {

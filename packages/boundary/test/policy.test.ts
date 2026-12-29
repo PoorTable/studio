@@ -51,8 +51,8 @@ test('network is the named hosts and local ports only', () => {
 
 test('private roots', () => {
   assert.deepEqual(defaultPrivateRoots('/Users/a', 'darwin'), ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders'])
-  assert.deepEqual(defaultPrivateRoots('/home/a', 'linux'), ['/home', '/mnt', '/media'])
-  assert.deepEqual(defaultPrivateRoots('/root', 'linux'), ['/root', '/mnt', '/media'])
+  assert.deepEqual(defaultPrivateRoots('/home/a', 'linux'), ['/home', '/mnt', '/media', '/tmp', '/var/tmp', '/run/user'])
+  assert.deepEqual(defaultPrivateRoots('/root', 'linux'), ['/root', '/mnt', '/media', '/tmp', '/var/tmp', '/run/user'])
 })
 
 test('quoting survives spaces, apostrophes and dollar signs', () => {
