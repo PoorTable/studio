@@ -63,14 +63,20 @@ export function migrate(db: DatabaseSync): void {
   for (const { name, sql } of migrationFiles()) {
     if (done.get(name) === sql) continue
     if (done.has(name)) throw new Error(`${name} has changed since it ran. Undo that and add a new file with the next number.`)
+    // Otherwise DROP TABLE, which is part of making a table anew, would delete the rows of other tables that belong to it.
+    db.exec('PRAGMA foreign_keys = OFF')
     db.exec('BEGIN IMMEDIATE')
     try {
       db.exec(sql)
+      const [lost] = db.prepare('PRAGMA foreign_key_check').all()
+      if (lost) throw new Error(`rows in ${lost.table} belong to rows in ${lost.parent} that are gone. Delete them too.`)
       db.prepare('INSERT INTO migrations (name, sql) VALUES (?, ?)').run(name, sql)
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
       throw new Error(`${name} doesn't work: ${(error as Error).message}`, { cause: error })
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON')
     }
   }
 }
