@@ -11,6 +11,7 @@ import { missingProof, provenCriteria, type Results } from '../proof.ts'
 import { taskOf, unitOf, type TaskRecord } from '../record.ts'
 import type { Files } from '../repository.ts'
 import { requirementOf } from '../rules.ts'
+import { LOCK_FILE } from '../workshop.ts'
 
 const LARGEST_PICTURE = 5 * 1024 * 1024
 const PICTURES = ['.png', '.jpg', '.jpeg', '.webp']
@@ -36,6 +37,8 @@ export async function checkWork(app: App, id: string): Promise<void> {
   const { options: { blueprint }, repository } = app
   const own = taskOf(app.record, id)
   const { task } = own
+  const problem = await packagesProblem(app, own.work!)
+  if (problem) return app.append({ is: 'work-refused', task: id, checks: [], problems: inShort([problem], ''), ms: 0 })
   await inCheckCopy(app, own, own.work!, 'work', async (request, commit) => {
     const startedAt = performance.now()
     const results = await runChecks(app, request)
@@ -75,6 +78,19 @@ export async function checkChanges(app: App): Promise<void> {
   })
 }
 
+/** The project's own packages could be installed, so if those of the work can't, the work is wrong. */
+async function packagesProblem({ repository, workshop, signal }: App, { base, commit }: { base: string; commit: string }): Promise<string | null> {
+  const [before, after] = [await repository.tree(base), await repository.tree(commit)]
+  if (before.get(LOCK_FILE)?.hash === after.get(LOCK_FILE)?.hash) return null
+  try {
+    await workshop.packagesFor(commit, signal)
+    return null
+  } catch (error) {
+    signal.throwIfAborted()
+    return `The packages of this part can't be installed: ${(error as Error).message}`
+  }
+}
+
 async function runChecks(app: App, request: CheckRequest): Promise<Results> {
   const shown: Results['checks'] = []
   app.showChecks([])
@@ -92,7 +108,7 @@ async function inCheckCopy(app: App, { task }: TaskRecord, draft: { base: string
   const base = record.commit!
   const commit = await repository.onto(base, draft, `${task.id}/${what}`)
   if (!commit) return app.append({ is: 'dropped', task: task.id, what })
-  const copy = await workshop.copy('check', commit, { history: 2, packages: true, signal })
+  const copy = await workshop.copy('check', commit, { history: 2, packages: commit, signal })
   const evidence = await workshop.fresh('evidence')
   try {
     signal.throwIfAborted() // Checks that start after a stop would never hear of it.

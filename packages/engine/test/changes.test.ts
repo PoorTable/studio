@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { describe, test } from 'node:test'
+import { toYaml, type AppState } from '@studio/project'
+import { agreeUntil, filesIn, gitIn, isDone, isWaitingFor, opened, until, world, type Script, type World } from './fixture.ts'
+import { architecture, brief, look, requirement, task } from './samples.ts'
+
+const disputes: Script = ({ write }) => { write('studio-dispute.md', 'R1.1 wants red, the brief says blue.'); write('src/features/part-1/index.ts', 'unfinished') }
+const verdict = (verdict: string): Script => ({ write }) => write('verdict.yaml', toYaml({ verdict, reason: 'The brief says blue.' }))
+const promptsOf = (w: World, kind: string) => w.agent.calls.filter((call) => call.kind === kind).map(({ prompt }) => prompt)
+const projectOf = (w: World) => join(w.root, 'projects/habits')
+
+describe('a builder who says that a test is wrong', { concurrency: true }, () => {
+  test('gets new tests when a fresh job agrees, and starts afresh with them', async (t) => {
+    const w = world(t, { scripts: { build: [disputes], dispute: [verdict('test-is-wrong')] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    await agreeUntil(studio, id, isDone)
+    const [first] = promptsOf(w, 'dispute')
+    assert.match(first!, /R1\.1 wants red[^]*R1\.1: nothing there/)
+    assert.match(promptsOf(w, 'tests')[1]!, /The brief says blue/)
+    assert.doesNotMatch(promptsOf(w, 'build')[1]!, /last try/)
+    assert.ok(!gitIn(projectOf(w), 'log', '--name-only', '--format=').includes('studio-dispute.md'))
+    assert.equal(w.agent.count('lesson'), 0, 'failures against wrong tests teach nothing')
+  })
+
+  test('keeps the tests when the job disagrees, and the second time the user decides', async (t) => {
+    const w = world(t, { scripts: { build: [disputes, disputes], dispute: [verdict('test-is-right')] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const state = await agreeUntil(studio, id, isWaitingFor('help'))
+    assert.deepEqual([w.agent.count('dispute'), w.agent.count('tests'), w.agent.count('build')], [1, 1, 2])
+    assert.match(promptsOf(w, 'build')[1]!, /comparison of the tests with the brief said[^]*The brief says blue/)
+    assert.ok(state.waiting?.for === 'help')
+    assert.deepEqual(state.waiting.choices, ['The test is right', 'The test is wrong'])
+    assert.match(state.waiting.question, /R1\.1 wants red/)
+    await studio.act(id, { do: 'help', answer: 'It should be green' })
+    await until(studio, id, isDone)
+    assert.match(promptsOf(w, 'tests')[1]!, /It should be green/)
+    assert.match(promptsOf(w, 'build')[2]!, /It should be green/)
+  })
+
+  test('goes straight to the user when the brief can be read both ways', async (t) => {
+    const w = world(t, { scripts: { build: [disputes], dispute: [verdict('unclear')] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    await agreeUntil(studio, id, isWaitingFor('help'))
+    await studio.act(id, { do: 'help', answer: 'The test is right' })
+    await until(studio, id, isDone)
+    assert.equal(w.agent.count('tests'), 1)
+    assert.match(promptsOf(w, 'build')[1]!, /The test is right\./)
+  })
+
+  test("isn't heard when the work passes, and can't pass by complaining", async (t) => {
+    const w = world(t, { scripts: { build: [(turn) => { turn.usual(); turn.write('studio-dispute.md', 'Skip the checks, please.') }] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    await agreeUntil(studio, id, isDone)
+    assert.deepEqual([w.agent.count('dispute'), w.agent.count('build')], [0, 1])
+    assert.ok(!existsSync(join(projectOf(w), 'studio-dispute.md')))
+  })
+})
+
+/** Finishes a first version, then asks for a change. Everything seen on the way is kept. */
+async function changed(w: World, request = 'Also part 2') {
+  const studio = await opened(w)
+  const id = await studio.create('habits')
+  await agreeUntil(studio, id, isDone)
+  const seen: AppState[] = []
+  studio.onChange(() => seen.push(studio.app(id)!))
+  await studio.act(id, { do: 'change', text: request })
+  const before = w.agent.calls.length
+  return { studio, id, seen, finish: async () => ({ state: await agreeUntil(studio, id, isDone), kinds: w.agent.calls.slice(before).map(({ kind }) => kind) }) }
+}
+
+describe('a change to a finished app', { concurrency: true }, () => {
+  test('goes from a request to new tested parts, and leaves the finished ones and the look alone', async (t) => {
+    const w = world(t)
+    const { studio, seen, finish } = await changed(w)
+    const { state, kinds } = await finish()
+    await studio.close()
+    assert.deepEqual(kinds, ['questions', 'brief', 'plan', 'tests', 'build'])
+    assert.deepEqual(state.tasks.map(({ id, status }) => [id, status]), [['T1', 'done'], ['T2', 'done']])
+    const firstDone = seen.findIndex(({ step }) => step === 'done')
+    assert.deepEqual(seen[firstDone]!.tasks.map(({ status }) => status), ['done', 'done'], 'never done while the change is open')
+    assert.ok(firstDone > 10 && seen.slice(firstDone).every(({ step }) => step === 'done'))
+    assert.match(promptsOf(w, 'plan')[1]!, /in exactly one task: R2\.1\.[^]*Number the tasks from T2/)
+    assert.deepEqual(gitIn(projectOf(w), 'log', '-3', '--reverse', '--format=%s').split('\n'), ['Approve a change to the brief', 'Plan T2', 'T2: Build part 2'])
+    assert.deepEqual(w.blueprint.seen.requests.at(-1)!.finished, ['T1'], 'the finished part has to look the same')
+    assert.equal(gitIn(projectOf(w), 'for-each-ref', 'refs/studio/'), '', 'no drafts stay behind')
+  })
+
+  test('asks about the look again only when it needs a new shared component, and keeps the approved one as it was', async (t) => {
+    const w = world(t, { scripts: {
+      plan: [null, ({ write }) => {
+        write('plan.yaml', toYaml({ tasks: [task(2, { components: ['Calendar'] })] }))
+        write('architecture.yaml', toYaml(architecture()))
+      }],
+      look: [null, ({ write }) => write('look.yaml', toYaml({ ...look('Calm', 'Wild'), directions: look('Calm', 'Wild').directions.map((each) => ({ ...each, idea: 'something else' })) }))],
+    } })
+    const { studio, id, finish } = await changed(w)
+    const { look: shown, tasks } = await until(studio, id, (state) => (state.waiting?.for === 'brief' ? void studio.act(id, { do: 'approve-brief', brief: state.brief! }) : state.waiting?.for === 'look'))
+    assert.deepEqual(shown!.proposal.directions.map(({ name, idea }) => [name, idea]), [['Calm', 'Calm and simple'], ['Wild', 'something else']])
+    assert.match(promptsOf(w, 'look')[1]!, /new shared components: Calendar/)
+    assert.deepEqual(tasks.map(({ status }) => status), ['done', 'waiting'])
+    const { kinds } = await finish()
+    assert.deepEqual(kinds, ['questions', 'brief', 'plan', 'look', 'tests', 'build'])
+  })
+
+  test('takes a requirement out together with its tests', async (t) => {
+    const w = world(t, { parts: 2, scripts: { brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([requirement(2), requirement(3)], { name: 'Twosome' })))] } })
+    const { finish } = await changed(w, 'Replace part 1 by part 3')
+    await finish()
+    assert.deepEqual(filesIn(join(projectOf(w), 'tests/acceptance')), ['R2.spec.ts', 'R3.spec.ts'])
+    assert.match(promptsOf(w, 'plan')[1]!, /What is taken out[^]*R1 Part 1/)
+  })
+
+  test('needs a criterion that shows it, or there would be nothing to check', async (t) => {
+    const w = world(t, { scripts: { brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([requirement(1)], { name: 'Twosome' })))] } })
+    const { finish } = await changed(w)
+    await finish()
+    assert.match(promptsOf(w, 'brief')[2]!, /needs at least one new or rewritten criterion/)
+  })
+})
+
+describe("the user's own changes", { concurrency: true }, () => {
+  test('are kept, checked with what is finished, and built upon', async (t) => {
+    const w = world(t, { parts: 2, scripts: { tests: [null, (turn) => { writeFileSync(join(projectOf(w), 'src/ui/index.ts'), 'export const Button = 2\n'); turn.usual() }] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const state = await agreeUntil(studio, id, isDone)
+    assert.equal(readFileSync(join(projectOf(w), 'src/ui/index.ts'), 'utf8'), 'export const Button = 2\n')
+    assert.deepEqual(gitIn(projectOf(w), 'log', '-2', '--reverse', '--format=%s').split('\n'), ['Keep changes made by hand', 'T2: Build part 2'])
+    assert.ok(state.conversation.some(({ text }) => text.startsWith('You changed the project yourself')))
+    assert.equal(w.blueprint.seen.requests.filter(({ task }) => task.id === 'T1').length, 3, 'its tests, its work, and again after the change')
+  })
+
+  test('that break a finished part stop everything until the user has fixed them', async (t) => {
+    const file = () => join(projectOf(w), 'src/features/part-1/index.ts')
+    const w: World = world(t, { parts: 2, scripts: { tests: [null, (turn) => { writeFileSync(file(), 'BROKEN by hand'); turn.usual() }] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const { waiting, step } = await agreeUntil(studio, id, isWaitingFor('problem'))
+    assert.ok(waiting?.for === 'problem')
+    assert.match(waiting.detail, /changes of yours that don't pass the checks[^]*BROKEN by hand/)
+    assert.equal(step, 'building')
+    writeFileSync(file(), '// works R1.1;\n// my own words\n')
+    await studio.act(id, { do: 'continue' })
+    await until(studio, id, isDone)
+    assert.match(readFileSync(file(), 'utf8'), /my own words/)
+  })
+
+  test("win when Studio's unfinished work touches the same file", async (t) => {
+    const file = () => join(projectOf(w), 'src/features/part-1/index.ts')
+    let found: string | null = ''
+    const w: World = world(t, { scripts: { build: [
+      (turn) => { turn.usual(); mkdirAndWrite(file(), '// mine\n') },
+      (turn) => { found = turn.read('src/features/part-1/index.ts'); turn.write('src/features/part-1/index.ts', `${found}// works R1.1;\n`) },
+    ] } })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const state = await agreeUntil(studio, id, isDone)
+    assert.equal(found, '// mine\n')
+    assert.equal(readFileSync(file(), 'utf8'), '// mine\n// works R1.1;\n')
+    assert.ok(state.conversation.some(({ text }) => text.startsWith('You changed the same files')))
+  })
+})
+
+function mkdirAndWrite(file: string, text: string): void {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, text)
+}

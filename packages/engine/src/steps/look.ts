@@ -3,24 +3,35 @@ import type { App } from '../app.ts'
 import { example, parseFile, type WritingJob } from '../writing.ts'
 import { answersPart } from './shared.ts'
 
-export const LOOK_EXAMPLE = {
-  directions: [
-    {
-      name: 'Morning paper', idea: 'Calm and typographic, like a well-set newspaper', productName: 'Cantabile', voice: ['warm', 'to the point'],
-      colors: {
-        background: '#fbf9f4', surface: '#ffffff', text: '#1d1a16', 'text-muted': '#5a534a', border: '#d9d2c5', primary: '#7a2e1d', 'on-primary': '#ffffff',
-        accent: '#2f5d50', 'on-accent': '#ffffff', danger: '#a11b1b', 'on-danger': '#ffffff', success: '#246238', focus: '#1f5fbf',
+/** Complete and usable as it is, because small models keep to an example word by word. */
+export function lookExample(fonts: { name: string }[]): Look {
+  const [heading, body] = [fonts[0]!.name, fonts.at(-1)!.name]
+  return {
+    directions: [
+      {
+        name: 'Morning paper', idea: 'Calm and typographic, like a well-set newspaper', productName: 'Cantabile', voice: ['warm', 'to the point'],
+        colors: {
+          background: '#fbf9f4', surface: '#ffffff', text: '#1d1a16', 'text-muted': '#5a534a', border: '#d9d2c5', primary: '#7a2e1d', 'on-primary': '#ffffff',
+          accent: '#2f5d50', 'on-accent': '#ffffff', danger: '#a11b1b', 'on-danger': '#ffffff', success: '#246238', focus: '#1f5fbf',
+        },
+        fonts: { heading, body }, corners: 'sharp', density: 'airy',
       },
-      fonts: { heading: 'one name from the list', body: 'one name from the list' }, corners: 'sharp', density: 'airy',
-    },
-    { '…': 'one or two more directions with all the same fields' },
-  ],
-  screen: [
-    { part: 'header', links: ['Home', 'Rehearsals'] },
-    { part: 'hero', title: 'Sing with us', text: 'Every Tuesday at seven.', button: 'Write to us' },
-    { part: 'list', title: 'Next rehearsals', items: [{ title: 'Tuesday 12 January', note: 'Parish hall' }] },
-    { part: 'footer', text: 'Cantabile choir' },
-  ],
+      {
+        name: 'Evening stage', idea: 'Dark and close, like the hall before a concert', productName: 'Cantabile', voice: ['lively'],
+        colors: {
+          background: '#14121c', surface: '#1f1c2a', text: '#f5f2ff', 'text-muted': '#c0b9d6', border: '#3a3550', primary: '#ffc857', 'on-primary': '#1d1700',
+          accent: '#9ad1ff', 'on-accent': '#06263d', danger: '#ff9b9b', 'on-danger': '#3a0000', success: '#8fe0a8', focus: '#ffc857',
+        },
+        fonts: { heading: body, body }, corners: 'round', density: 'normal',
+      },
+    ],
+    screen: [
+      { part: 'header', links: ['Home', 'Rehearsals'] },
+      { part: 'hero', title: 'Sing with us', text: 'Every Tuesday at seven.', button: 'Write to us' },
+      { part: 'list', title: 'Next rehearsals', items: [{ title: 'Tuesday 12 January', note: 'Parish hall' }] },
+      { part: 'footer', text: 'Cantabile choir' },
+    ],
+  }
 }
 
 const PARTS = `\`screen\` is the most important page of the product with real words, made of 2 to 8 of these parts:
@@ -58,7 +69,7 @@ export async function lookJob({ record, options }: App): Promise<WritingJob> {
         ].join('\n'),
       },
     ],
-    files: [{ path: 'look.yaml', form: `${example(LOOK_EXAMPLE)}\n\n${PARTS}` }],
+    files: [{ path: 'look.yaml', form: `In this form. This example is about something else:\n\n${example(lookExample(fonts))}\n\n${PARTS}` }],
     commit: null,
     async use([text]) {
       const written = parseFile(Look, text!, 'look.yaml')

@@ -48,7 +48,9 @@ export async function build(app: App, step: JobStep): Promise<void> {
   const prompt = compose(intro(options.blueprint.label), [...await partsFor(app, own, tests, last, draft !== null), hintPart(hints)], limit)
   if ('needs' in prompt) return app.append(tooSmall(step, prompt.needs, limit))
 
-  const copy = await workshop.copy('job', draft ?? tests, { head: tests, packages: true, signal: app.signal })
+  // The last try may have asked for packages that can't be installed.
+  const packages = draft && await workshop.hasPackages(draft) ? draft : tests
+  const copy = await workshop.copy('job', draft ?? tests, { head: tests, packages, signal: app.signal })
   const rules = await workshop.fresh('rules')
   try {
     const ended = await hire(app, step, copy, prompt.text)

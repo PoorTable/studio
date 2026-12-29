@@ -46,7 +46,7 @@ export async function runWritingJob(app: App, step: JobStep, job: WritingJob): P
   ], limit)
   if ('needs' in prompt) return app.append(tooSmall(step, prompt.needs, limit))
 
-  const copy = job.commit ? await app.workshop.copy('job', job.commit, { packages: job.packages, signal: app.signal }) : await app.workshop.fresh('job')
+  const copy = job.commit ? await app.workshop.copy('job', job.commit, { packages: job.packages ? job.commit : undefined, signal: app.signal }) : await app.workshop.fresh('job')
   try {
     if (last?.draft && isSameModel(last.model, step.model)) await putDraft(copy, job, last.draft)
     const ended = await hire(app, step, copy, prompt.text)

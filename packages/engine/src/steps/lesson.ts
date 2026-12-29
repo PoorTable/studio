@@ -6,6 +6,9 @@ import { example, parseFile, type WritingJob } from '../writing.ts'
 
 export const LESSON_EXAMPLE = { title: 'A form that saves needs its own error text', text: 'When a server action refuses a form, return the message and show it next to the field. Throwing an error shows the general error page instead, and tests that look for the message fail.' }
 
+/** Enough to see what went wrong, also for a model that takes in little. */
+const LONGEST_FAILURE = 3000
+
 /** Writes down what fixed a failure, for the next task in any app. Finished work never depends on it. */
 export async function lessonJob({ record, options, repository }: App): Promise<WritingJob> {
   const { problems, failed, passed, check, model } = record.lesson!.fixed
@@ -16,7 +19,7 @@ export async function lessonJob({ record, options, repository }: App): Promise<W
   return {
     intro: `A part of a product (${options.blueprint.label}) first failed a check and then passed it. Write down what others can learn from this for a different product.`,
     parts: [
-      { title: 'What failed', from: 'the checks', text: problems.join('\n'), must: true },
+      { title: 'What failed', from: 'the checks', text: problems.join('\n').slice(0, LONGEST_FAILURE), must: true },
       { title: 'Lessons that exist', from: 'earlier work', text: closest.map(({ id, title, text }) => `${id}: ${title}\n${text}`).join('\n\n') },
       { title: 'What was changed until it passed', from: 'an agent', text: await repository.difference(failed, passed) },
     ],

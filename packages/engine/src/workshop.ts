@@ -7,7 +7,7 @@ import type { Repository } from './repository.ts'
 
 export type Workshop = ReturnType<typeof openWorkshop>
 
-const LOCK_FILE = 'package-lock.json'
+export const LOCK_FILE = 'package-lock.json'
 const PACKAGES = 'node_modules'
 
 /**
@@ -26,11 +26,11 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
     return path
   }
 
-  /** Files of a commit, with their own Git. `head` and `history` as in `copyTo`. */
-  async function copy(name: string, commit: string, options: { history?: number | null; head?: string; packages?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+  /** Files of a commit, with their own Git. `head` and `history` as in `copyTo`. `packages` names the commit whose packages it gets. */
+  async function copy(name: string, commit: string, options: { history?: number | null; head?: string; packages?: string; signal?: AbortSignal } = {}): Promise<string> {
     return filled(name, async (path) => {
       await repository.copyTo(path, commit, { history: options.history === undefined ? 1 : options.history, head: options.head })
-      if (options.packages) await clone(await packagesFor(commit, options.signal), join(path, PACKAGES))
+      if (options.packages) await clone(await packagesFor(options.packages, options.signal), join(path, PACKAGES))
       options.signal?.throwIfAborted()
       return path
     })
@@ -63,6 +63,10 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
     })
   }
 
+  async function hasPackages(commit: string): Promise<boolean> {
+    return existsSync(join(store, await keyOf(commit)))
+  }
+
   async function keyOf(commit: string): Promise<string> {
     return (await repository.tree(commit)).get(LOCK_FILE)?.hash ?? 'none'
   }
@@ -87,7 +91,7 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
     for (const name of await readdir(folder).catch(() => [])) if (name !== 'packages') await removeFolder(join(folder, name))
   }
 
-  return { fresh, copy, packagesFor, equipProject, clear, remove: removeFolder }
+  return { fresh, copy, packagesFor, hasPackages, equipProject, clear, remove: removeFolder }
 }
 
 /** Shares the space on the disk where the system can. Links between packages stay as they are. */

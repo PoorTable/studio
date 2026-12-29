@@ -3,6 +3,7 @@ import { cp } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { App } from '../app.ts'
 import { readOwn, readResult } from '../leftovers.ts'
+import { isDone } from '../next.ts'
 import type { Files } from '../repository.ts'
 
 /** Makes the project from the starter. Its folder stays as it is until the commit is in the journal. */
@@ -24,6 +25,12 @@ export async function save(app: App): Promise<void> {
   await app.repository.moveTo(commit)
   await app.workshop.equipProject(commit, app.signal)
   app.append({ is: 'moved', commit })
+  await forgetDrafts(app)
+}
+
+/** Refused and unfinished work would stay in the user's repository for ever. */
+async function forgetDrafts({ record, repository }: App): Promise<void> {
+  if (isDone(record)) await repository.forgetDrafts().catch(() => {}) // Only tidying, so the next time is soon enough.
 }
 
 export async function saveBrief(app: App): Promise<void> {
@@ -59,7 +66,10 @@ export async function applyLook(app: App): Promise<void> {
 export async function report(app: App): Promise<void> {
   const { record, repository, workshop, options } = app
   const base = record.commit!
-  if (!options.report) return app.append({ is: 'reported', commit: null, problem: null })
+  if (!options.report) {
+    app.append({ is: 'reported', commit: null, problem: null })
+    return forgetDrafts(app)
+  }
   const copy = await workshop.copy('report', base, { history: null })
   try {
     // Recordings aren't in Git, but the reports link to those that are there.
@@ -75,6 +85,7 @@ export async function report(app: App): Promise<void> {
   } finally {
     await workshop.remove(copy)
   }
+  await forgetDrafts(app)
 }
 
 const EVIDENCE = 'studio/evidence'

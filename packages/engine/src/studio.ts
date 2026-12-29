@@ -112,12 +112,12 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
     async setDefaults(settings) {
       writeJson(defaultsFile, usable(settings))
     },
-    async create(idea) {
+    async create(idea, settings) {
       if (isClosing) throw new ActionError('Studio is stopping.')
-      const words = text(idea)
-      const folder = newFolder(options.projects, words, apps)
+      const first = { is: 'created' as const, idea: text(idea), settings: usable(settings ?? defaults()) }
+      const folder = newFolder(options.projects, first.idea, apps)
       const id = basename(folder)
-      const app = openApp(folder, { is: 'created', id, idea: words, settings: defaults() }, surroundings)
+      const app = openApp(folder, { ...first, id }, surroundings)
       writeJson(listFile, [...readJson<string[]>(listFile, []), folder])
       apps.set(id, app)
       changed(id)

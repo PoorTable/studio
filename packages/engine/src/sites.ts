@@ -70,7 +70,7 @@ export function openSites(blueprint: Blueprint, on: { change(id: string): void; 
     let copy: string | undefined
     let site: RunningSite | undefined
     try {
-      copy = await workshop.copy(kind, commit, { packages: true, signal })
+      copy = await workshop.copy(kind, commit, { packages: commit, signal })
       const paths = kind === 'look' ? await blueprint.addLookPages(copy, look!.proposal) : []
       site = await blueprint.serve(copy, 'dev', signal)
       await assertAnswers(`${site.url}${paths[0] ?? '/'}`, signal)

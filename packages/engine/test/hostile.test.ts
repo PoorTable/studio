@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
-import type { CheckResult } from '@studio/project'
+import { toYaml, type CheckResult } from '@studio/project'
 import { agreeUntil, choice, fakeBlueprint, filesIn, gitIn, isDone, isWaitingFor, opened, withModels, world, type Script, type Turn } from './fixture.ts'
+import { architecture, task } from './samples.ts'
 
 /** Lets one build go wrong, and gives back what the second one was told and what the project holds in the end. */
 async function after(t: TestContext, bad: Script, blueprint = fakeBlueprint()) {
@@ -153,4 +154,39 @@ describe('an agent that misbehaves', { concurrency: true }, () => {
       assert.ok(!gitIn(join(w.root, 'projects', id), 'ls-files').includes('src/features'))
     })
   }
+})
+
+test('a part whose plan lists packages may add them, and everything after that gets them', async (t) => {
+  const w = world(t, { scripts: {
+    plan: [({ write }) => { write('plan.yaml', toYaml({ tasks: [task(1, { packages: ['zod'] })] })); write('architecture.yaml', toYaml(architecture(['part-1']))) }],
+    build: [(turn) => { good(turn); turn.write('package-lock.json', '{"lockfileVersion":3,"packages":{"zod":{}}}'); turn.write('node_modules/zod/index.js', 'from the agent') }],
+  } })
+  const locks: string[] = []
+  const { install } = w.blueprint
+  w.blueprint.install = async (folder, signal) => { locks.push(readFileSync(join(folder, 'package-lock.json'), 'utf8')); await install(folder, signal) }
+  const studio = await opened(w)
+  const id = await studio.create('habits')
+  await agreeUntil(studio, id, isDone)
+  await studio.close()
+  assert.deepEqual(w.agent.calls.map(({ kind, job }) => [kind, job.allowPackages]).filter(([, allowed]) => allowed), [['build', true]])
+  assert.deepEqual(locks, ['{"lockfileVersion":3}', '{"lockfileVersion":3,"packages":{"zod":{}}}'])
+  assert.ok(!existsSync(join(w.root, 'projects', id, 'node_modules/zod')), "what the agent installed itself is never used")
+  assert.equal(readdirSync(join(w.root, 'home/work', id, 'packages')).length, 1, 'the packages from before are gone')
+})
+
+test("packages that can't be installed are the builder's mistake, not a reason to stop", async (t) => {
+  const w = world(t, { scripts: {
+    plan: [({ write }) => { write('plan.yaml', toYaml({ tasks: [task(1, { packages: ['zod'] })] })); write('architecture.yaml', toYaml(architecture(['part-1']))) }],
+    build: [(turn) => { good(turn); turn.write('package-lock.json', '{"made": "up"}') }, (turn) => { turn.write('package-lock.json', '{"lockfileVersion":3,"packages":{"zod":{}}}') }],
+  } })
+  const { install } = w.blueprint
+  w.blueprint.install = async (folder, signal) => {
+    if (readFileSync(join(folder, 'package-lock.json'), 'utf8').includes('made')) throw new Error('npm ci needs a real lock file.')
+    await install(folder, signal)
+  }
+  const studio = await opened(w)
+  const id = await studio.create('habits')
+  const state = await agreeUntil(studio, id, isDone)
+  assert.match(w.agent.calls.filter(({ kind }) => kind === 'build')[1]!.prompt, /packages of this part can't be installed: npm ci needs a real lock file/)
+  assert.equal(state.tasks[0]!.evidence!.builtBy.attempts, 2)
 })
