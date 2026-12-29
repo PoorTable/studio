@@ -11,7 +11,7 @@ const verdict = (verdict: string): Script => ({ write }) => write('verdict.yaml'
 const promptsOf = (w: World, kind: string) => w.agent.calls.filter((call) => call.kind === kind).map(({ prompt }) => prompt)
 const projectOf = (w: World) => join(w.root, 'projects/habits')
 
-describe('a builder who says that a test is wrong', { concurrency: true }, () => {
+describe('a builder who says that a test is wrong', { concurrency: 3 }, () => {
   test('gets new tests when a fresh job agrees, and starts afresh with them', async (t) => {
     const w = world(t, { scripts: { build: [disputes], dispute: [verdict('test-is-wrong')] } })
     const studio = await opened(w)
@@ -74,7 +74,7 @@ async function changed(w: World, request = 'Also part 2') {
   return { studio, id, seen, finish: async () => ({ state: await agreeUntil(studio, id, isDone), kinds: w.agent.calls.slice(before).map(({ kind }) => kind) }) }
 }
 
-describe('a change to a finished app', { concurrency: true }, () => {
+describe('a change to a finished app', { concurrency: 3 }, () => {
   test('goes from a request to new tested parts, and leaves the finished ones and the look alone', async (t) => {
     const w = world(t)
     const { studio, seen, finish } = await changed(w)
@@ -124,7 +124,7 @@ describe('a change to a finished app', { concurrency: true }, () => {
   })
 })
 
-describe("the user's own changes", { concurrency: true }, () => {
+describe("the user's own changes", { concurrency: 3 }, () => {
   test('are kept, checked with what is finished, and built upon', async (t) => {
     const w = world(t, { parts: 2, scripts: { tests: [null, (turn) => { writeFileSync(join(projectOf(w), 'src/ui/index.ts'), 'export const Button = 2\n'); turn.usual() }] } })
     const studio = await opened(w)

@@ -11,7 +11,7 @@ const broken: Script = ({ write }) => write('src/features/part-1/index.ts', 'BRO
 const endless: Script = ({ job }) => new Promise((resolve) => job.signal.addEventListener('abort', () => resolve({ outcome: 'cancelled', costUsd: 0.5 }), { once: true }))
 const isBuilding = (w: World) => () => w.agent.count('build') === 1
 
-describe('"local only"', { concurrency: true }, () => {
+describe('"local only"', { concurrency: 3 }, () => {
   test('never uses a cloud model, not even when the local one fails at everything', async (t) => {
     const fail: Script = () => ({ outcome: 'crashed', detail: 'out of memory' })
     const w = world(t, { scripts: { build: [fail, fail, fail] } })
@@ -74,7 +74,7 @@ describe('"local only"', { concurrency: true }, () => {
   })
 })
 
-describe('limits', { concurrency: true }, () => {
+describe('limits', { concurrency: 3 }, () => {
   test('a cost limit pauses before the next job, with finished work saved, and continuing allows the same again', async (t) => {
     const w = world(t, { parts: 2 })
     const studio = await opened(w)
@@ -109,7 +109,7 @@ describe('limits', { concurrency: true }, () => {
   })
 })
 
-describe('stopping', { concurrency: true }, () => {
+describe('stopping', { concurrency: 3 }, () => {
   test('a pause ends the job at once, counts its cost and not the attempt, and continuing starts it again', async (t) => {
     const w = world(t, { scripts: { build: [endless] } })
     const studio = await opened(w)

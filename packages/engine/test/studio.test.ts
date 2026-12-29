@@ -9,7 +9,7 @@ import { agreeUntil, choice, fakeBlueprint, gitIn, isDone, isWaitingFor, opened,
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 
-describe('Studio', { concurrency: true }, () => {
+describe('Studio', { concurrency: 3 }, () => {
   test('a new app starts with its own settings, so "local only" holds from the very first question', async (t) => {
     const w = world(t)
     const studio = await opened(w)

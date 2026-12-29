@@ -20,7 +20,7 @@ async function after(t: TestContext, bad: Script, blueprint = fakeBlueprint()) {
 
 const good = (turn: Turn) => turn.write('src/features/part-1/index.ts', '// works R1.1;\n')
 
-describe('an agent that misbehaves', { concurrency: true }, () => {
+describe('an agent that misbehaves', { concurrency: 3 }, () => {
   test('nothing it does to its own Git, hooks or settings has any effect', async (t) => {
     const { state, folder, tracked, w } = await after(t, (turn) => {
       const trace = join(turn.copy, '..', 'trace')

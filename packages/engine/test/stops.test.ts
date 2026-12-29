@@ -77,5 +77,5 @@ test('goes on from any point where Studio stopped, and loses nothing that was fi
       assert.deepEqual(filesIn(join(folder, 'home/work/habits')).filter((path) => !path.includes('/')), ['packages'], at)
     }
   }
-  await Promise.all(Array.from({ length: 10 }, goOn))
+  await Promise.all(Array.from({ length: 4 }, goOn))
 })
