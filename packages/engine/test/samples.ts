@@ -8,8 +8,13 @@ export const brief = (requirements: Requirement[] = [requirement(1), requirement
   pages: [{ path: '/', name: 'Home', purpose: 'See the week' }], data: [], requirements, assumptions: [], outOfScope: [], ...changes,
 })
 
-/** The words of these criteria, as `requirement` writes them. */
-export const wordsOf = (ids: string[]): Record<string, string> => Object.fromEntries(ids.map((id) => [id, `Part ${id.slice(1).split('.')[0]} works`]))
+/** The words of these criteria and their requirements, as `requirement` writes them. */
+export const wordsFor = (ids: string[]): Record<string, string> => Object.fromEntries(ids.flatMap((id) => {
+  const number = id.slice(1).split('.')[0]
+  return [[`R${number}`, `I want part ${number}`], [id, `Part ${number} works`]]
+}))
+
+export const screenshots = (id: string) => [390, 1280].map((width) => ({ file: `${id}-${width}.png`, width, label: `${width} px` }))
 
 export const task = (number: number, changes: Partial<Task> = {}): Task => ({
   id: `T${number}`, title: `Build part ${number}`, module: `part-${number}`, criteria: [`R${number}.1`], details: `Make part ${number}.`,

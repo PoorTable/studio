@@ -10,7 +10,7 @@ const broken: Script = ({ write }) => write('src/features/part-1/index.ts', '// 
 const says = (outcome: 'crashed' | 'agent-error' | 'needs-sign-in' | 'timed-out', detail: string): Script => () => ({ outcome, detail })
 const resultOf = (root: string, id: string, task: string): TaskEvidence => JSON.parse(readFileSync(join(root, 'projects', id, 'studio/evidence', task, 'result.json'), 'utf8'))
 
-describe('when something goes wrong', { concurrency: 3 }, () => {
+describe('when something goes wrong', { concurrency: 2 }, () => {
   test('a refused build is tried again with the exact failures and the files it left, and teaches something', async (t) => {
     let found = ''
     const w = world(t, { scripts: { build: [broken, ({ read, usual, copy }) => { found = `${read('src/features/part-1/index.ts')}|${gitIn(copy, 'status', '--porcelain')}`; usual() }] } })

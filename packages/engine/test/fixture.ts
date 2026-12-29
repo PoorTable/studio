@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { tempFolder } from '../../boundary/test/helpers.ts'
 import { openStudio, type AgentJob, type Engine, type Options } from '../src/index.ts'
-import { architecture, brief, look, requirement, settings } from './samples.ts'
+import { architecture, brief, look, requirement, screenshots, settings } from './samples.ts'
 
 type Kind = 'questions' | 'brief' | 'look' | 'plan' | 'tests' | 'build' | 'lesson' | 'dispute'
 
@@ -89,13 +89,13 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
         check('scope', changed.filter((path) => !allowed.some((each) => path.startsWith(each))).map((path) => `${path} belongs to nobody`))
         check('code', feature(request).split('\n').flatMap((line, index) => (line.includes('BROKEN') ? [`src/features/${request.task.module}/index.ts:${index + 1} ${line}`] : [])))
         for (const name of ['modules', 'design', 'unit'] as const) check(name, [])
-        const works = (id: string) => feature(request).includes(`works ${id};`)
+        const works = (id: string) => [feature(request), get(request.copy, `src/features/part-${/\d+/.exec(id)![0]}/index.ts`)].some((text) => text?.includes(`works ${id};`))
         check('acceptance', request.task.criteria.filter((id) => !works(id)).map((id) => `${id}: nothing there`))
         for (const name of ['accessibility', 'appearance'] as const) check(name, [])
         const criteria = request.task.criteria.map((id) => {
-          put(request.evidence, `${id}-390.png`, 'picture')
+          for (const { file } of screenshots(id)) put(request.evidence, file, 'picture')
           put(request.evidence, `${id}.webm`, 'film')
-          return { id, outcome: works(id) ? 'passed' as const : 'failed' as const, tests: [`${id}: it works`], screenshots: [{ file: `${id}-390.png`, width: 390, label: 'phone' }], recording: `${id}.webm` }
+          return { id, outcome: works(id) ? 'passed' as const : 'failed' as const, tests: [`${id}: it works`], screenshots: screenshots(id), recording: `${id}.webm` }
         })
         return { checks, criteria }
       },

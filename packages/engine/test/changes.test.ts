@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
-import { parseAs, proofOf, TaskEvidence, toYaml, type AppState } from '@studio/project'
+import { parseAs, proofOf, proofOfRequirement, TaskEvidence, toYaml, type AppState } from '@studio/project'
 import { agreeUntil, filesIn, gitIn, isDone, isWaitingFor, opened, until, world, type Script, type World } from './fixture.ts'
 import { architecture, brief, look, requirement, task } from './samples.ts'
 
@@ -11,7 +11,7 @@ const verdict = (verdict: string): Script => ({ write }) => write('verdict.yaml'
 const promptsOf = (w: World, kind: string) => w.agent.calls.filter((call) => call.kind === kind).map(({ prompt }) => prompt)
 const projectOf = (w: World) => join(w.root, 'projects/habits')
 
-describe('a builder who says that a test is wrong', { concurrency: 3 }, () => {
+describe('a builder who says that a test is wrong', { concurrency: 2 }, () => {
   test('gets new tests when a fresh job agrees, and starts afresh with them', async (t) => {
     const w = world(t, { scripts: { build: [disputes], dispute: [verdict('test-is-wrong')] } })
     const studio = await opened(w)
@@ -74,7 +74,7 @@ async function changed(w: World, request = 'Also part 2') {
   return { studio, id, seen, finish: async () => ({ state: await agreeUntil(studio, id, isDone), kinds: w.agent.calls.slice(before).map(({ kind }) => kind) }) }
 }
 
-describe('a change to a finished app', { concurrency: 3 }, () => {
+describe('a change to a finished app', { concurrency: 2 }, () => {
   test('goes from a request to new tested parts, and leaves the finished ones and the look alone', async (t) => {
     const w = world(t)
     const { studio, seen, finish } = await changed(w)
@@ -134,12 +134,30 @@ describe('a change to a finished app', { concurrency: 3 }, () => {
       const { state, kinds } = await finish()
       assert.deepEqual(kinds, ['questions', 'brief', 'plan', 'tests', 'build', 'build'], 'what was there before is not enough')
       assert.ok(seen.slice(0, seen.findIndex(({ tasks }) => tasks[1]?.status === 'done')).every(({ step }) => step !== 'done'))
-      assert.deepEqual(state.tasks.map(({ evidence }) => evidence!.words), [{ 'R1.1': 'Part 1 works' }, { 'R1.1': words }])
+      assert.deepEqual(state.tasks.map(({ evidence }) => evidence!.words), [{ R1: 'I want part 1', 'R1.1': 'Part 1 works' }, { R1: requirements[0]!.text, 'R1.1': words }])
       const saved = parseAs(TaskEvidence, readFileSync(join(projectOf(w), 'studio/evidence/T2/result.json'), 'utf8'))
       assert.equal(proofOf({ id: 'R1.1', text: words, test: 'browser' }, [saved]).outcome, 'passed')
       assert.match(promptsOf(w, 'tests')[1]!, new RegExp(words))
     })
   }
+
+  test('tests a finished criterion again when only the description around it changed, without building or rewriting anything for it', async (t) => {
+    const again = { ...requirement(1), text: 'I want part 1 on every page' }
+    const w = world(t, { scripts: {
+      brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([again, requirement(2)], { name: 'Twosome' })))],
+      build: [null, (turn) => { turn.usual(); turn.write('tests/acceptance/R1.spec.ts', '// easier') }],
+    } })
+    const { finish } = await changed(w)
+    const { state, kinds } = await finish()
+    assert.deepEqual(kinds, ['questions', 'brief', 'plan', 'tests', 'build', 'build'])
+    assert.match(promptsOf(w, 'plan')[1]!, /in exactly one task: R2\.1\. The/)
+    assert.match(promptsOf(w, 'build')[2]!, /tests\/acceptance\/R1\.spec\.ts was changed/)
+    const { criteria, words } = state.tasks[1]!.evidence!
+    assert.deepEqual(criteria.map(({ id, outcome }) => [id, outcome]), [['R1.1', 'passed'], ['R2.1', 'passed']])
+    assert.deepEqual([words!.R1, words!['R1.1']], ['I want part 1 on every page', 'Part 1 works'])
+    assert.equal(proofOfRequirement(again, state.tasks.flatMap(({ evidence }) => evidence ?? [])).outcome, 'passed')
+    assert.deepEqual(w.blueprint.seen.requests.slice(-2).map(({ task }) => task.criteria), [['R2.1'], ['R2.1', 'R1.1']], 'only new tests have to fail first')
+  })
 
   test('needs a criterion that shows it, or there would be nothing to check', async (t) => {
     const w = world(t, { scripts: { brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([requirement(1)], { name: 'Twosome' })))] } })
@@ -149,7 +167,7 @@ describe('a change to a finished app', { concurrency: 3 }, () => {
   })
 })
 
-describe("the user's own changes", { concurrency: 3 }, () => {
+describe("the user's own changes", { concurrency: 2 }, () => {
   test('are kept, checked with what is finished, and built upon', async (t) => {
     const w = world(t, { parts: 2, scripts: { tests: [null, (turn) => { writeFileSync(join(projectOf(w), 'src/ui/index.ts'), 'export const Button = 2\n'); turn.usual() }] } })
     const studio = await opened(w)

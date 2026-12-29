@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { tempFolder } from '../../boundary/test/helpers.ts'
+import { setEnv, tempFolder } from '../../boundary/test/helpers.ts'
 import { openRepository, type Files } from '../src/repository.ts'
 
 const text = (files: Record<string, string | null>): Files => new Map(Object.entries(files).map(([path, content]) => [path, content === null ? null : Buffer.from(content)]))
@@ -141,4 +141,17 @@ test("no hook and no monitor of the project's own runs", async (t) => {
   await repository.changedByUser(next)
   await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
   assert.equal(existsSync(trace) ? read('.git/trace') : '', '')
+})
+
+test("never runs a program from the project, although `npm run` puts those first", async (t) => {
+  const { folder, repository, first } = await project(t)
+  const own = join(folder, 'node_modules/.bin')
+  const trace = join(folder, '..', 'trace')
+  mkdirSync(own, { recursive: true })
+  for (const name of ['git', 'git-upload-pack', 'sh']) writeFileSync(join(own, name), `#!/bin/sh\necho ${name} >> '${trace}'\nexit 1\n`, { mode: 0o755 })
+  setEnv(t, { PATH: `${own}:node_modules/.bin:${process.env.PATH}` })
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Change it', name: 'work' })
+  await repository.moveTo(next)
+  await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
+  assert.ok(!existsSync(trace))
 })

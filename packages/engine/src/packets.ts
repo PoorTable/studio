@@ -67,3 +67,16 @@ function markFor(texts: string): string {
 export function clean(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/[^\P{Cc}\n\t]/gu, '')
 }
+
+const MOST_PROBLEMS = 40
+const LONGEST_PROBLEM = 2000
+
+/** The exact words, cut only where a tool printed far too much. */
+export function inShort(problems: string[], otherwise = ''): string[] {
+  if (problems.length === 0) return otherwise ? [otherwise] : []
+  const kept = problems.slice(0, MOST_PROBLEMS).map((problem) => {
+    const text = clean(problem)
+    return text.length > LONGEST_PROBLEM ? `${text.slice(0, LONGEST_PROBLEM)}… (cut)` : text
+  })
+  return problems.length > MOST_PROBLEMS ? [...kept, `And ${problems.length - MOST_PROBLEMS} more.`] : kept
+}

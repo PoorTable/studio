@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { ActionError, type Action } from '@studio/project'
@@ -9,7 +9,7 @@ import { agreeUntil, choice, fakeBlueprint, gitIn, isDone, isWaitingFor, opened,
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 
-describe('Studio', { concurrency: 3 }, () => {
+describe('Studio', { concurrency: 2 }, () => {
   test('a new app starts with its own settings, so "local only" holds from the very first question', async (t) => {
     const w = world(t)
     const studio = await opened(w)
@@ -163,6 +163,20 @@ describe('Studio', { concurrency: 3 }, () => {
 
     renameSync(join(w.root, 'moved'), join(w.root, 'projects/moved-away'))
     assert.equal((await opened(w)).apps().length, 3, 'an app that was away is back')
+  })
+
+  test('never gives an app the id of another one, also when that one’s folder is gone', async (t) => {
+    const w = world(t)
+    const first = await opened(w)
+    assert.equal(await first.create('habits'), 'habits')
+    await first.close()
+    rmSync(join(w.root, 'projects/habits'), { recursive: true })
+    const second = await opened(w)
+    assert.deepEqual(second.apps(), [])
+    assert.equal(await second.create('habits'), 'habits-2')
+    await second.close()
+    rmSync(join(w.root, 'projects'), { recursive: true })
+    assert.equal(await (await opened(w)).create('habits'), 'habits-3')
   })
 
   test('actions that don’t fit the moment change nothing', async (t) => {

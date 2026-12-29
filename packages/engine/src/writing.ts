@@ -7,7 +7,7 @@ import { countHints, hintPart } from './hints.ts'
 import { hire, tried } from './hire.ts'
 import { readPlain } from './leftovers.ts'
 import type { JobStep } from './next.ts'
-import { compose, packetLimit, type Part } from './packets.ts'
+import { compose, inShort, packetLimit, type Part } from './packets.ts'
 import { isSameModel, type Try } from './policy.ts'
 import { unitOf } from './record.ts'
 
@@ -28,8 +28,8 @@ export interface WritingJob {
 
 export interface Refusal { problems: string[] }
 
-const LARGEST_FILE = 256 * 1024
-const MOST_PROBLEMS = 20
+/** `parseAs` reads no more than this either. */
+const LARGEST_FILE = 1024 * 1024
 
 const RULES = `Work only in the current folder. Studio reads only the files named under “What to write” and checks them itself. Everything else that you change or say is ignored. Nobody can answer questions, so decide yourself.`
 
@@ -59,7 +59,7 @@ export async function runWritingJob(app: App, step: JobStep, job: WritingJob): P
     const isUsable = Array.isArray(used)
     if (!isUsable || !job.confirmedLater) countHints(app, hints, isUsable)
     if (isUsable) return app.append(tried(step, ended, { hints }), ...used)
-    app.append(tried(step, { ...ended, outcome: 'failed', problems: used.problems.slice(0, MOST_PROBLEMS) }, { draft: JSON.stringify(texts), hints }))
+    app.append(tried(step, { ...ended, outcome: 'failed', problems: inShort(used.problems) }, { draft: JSON.stringify(texts), hints }))
   } finally {
     await app.workshop.remove(copy)
   }
@@ -98,8 +98,16 @@ async function orProblems<T>(work: () => Promise<T>): Promise<T | Refusal> {
   try {
     return await work()
   } catch (error) {
-    if (error instanceof FormatError) return { problems: error.problems }
+    if (error instanceof Unreadable) return { problems: error.problems }
     throw error
+  }
+}
+
+class Unreadable extends Error {
+  readonly problems: string[]
+  constructor(problems: string[]) {
+    super(problems.join('\n'))
+    this.problems = problems
   }
 }
 
@@ -108,7 +116,7 @@ export function parseFile<T extends Parameters<typeof parseAs>[0]>(schema: T, te
   try {
     return parseAs(schema, text)
   } catch (error) {
-    if (error instanceof FormatError) throw new FormatError(error.problems.map((problem) => `${name}: ${problem}`))
+    if (error instanceof FormatError) throw new Unreadable(error.problems.map((problem) => `${name}: ${problem}`))
     throw error
   }
 }

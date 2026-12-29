@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { agreeUntil, choice, fakeBlueprint, filesIn, isDone, isWaitingFor, opened, until, withModels, world, type Script, type World } from './fixture.ts'
+import { agreeUntil, choice, fakeBlueprint, filesIn, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script, type World } from './fixture.ts'
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 const broken: Script = ({ write }) => write('src/features/part-1/index.ts', 'BROKEN')
@@ -11,7 +11,7 @@ const broken: Script = ({ write }) => write('src/features/part-1/index.ts', 'BRO
 const endless: Script = ({ job }) => new Promise((resolve) => job.signal.addEventListener('abort', () => resolve({ outcome: 'cancelled', costUsd: 0.5 }), { once: true }))
 const isBuilding = (w: World) => () => w.agent.count('build') === 1
 
-describe('"local only"', { concurrency: 3 }, () => {
+describe('"local only"', { concurrency: 2 }, () => {
   test('never uses a cloud model, not even when the local one fails at everything', async (t) => {
     const fail: Script = () => ({ outcome: 'crashed', detail: 'out of memory' })
     const w = world(t, { scripts: { build: [fail, fail, fail] } })
@@ -25,6 +25,9 @@ describe('"local only"', { concurrency: 3 }, () => {
     await studio.act(id, { do: 'help', answer: 'Try again' })
     await until(studio, id, isDone)
     assert.deepEqual([...new Set(w.agent.calls.map(({ model }) => model))], ['tiny'])
+    // Results are committed, and a cloud model may work on the project later.
+    assert.deepEqual(studio.app(id)!.tasks[0]!.evidence!.hints, [])
+    assert.ok(!gitIn(join(w.root, 'projects', id), 'ls-files').split('\n').some((path) => readFileSync(join(w.root, 'projects', id, path), 'utf8').includes('How forms work')))
   })
 
   test('waits when no local model is chosen', async (t) => {
@@ -74,7 +77,7 @@ describe('"local only"', { concurrency: 3 }, () => {
   })
 })
 
-describe('limits', { concurrency: 3 }, () => {
+describe('limits', { concurrency: 2 }, () => {
   test('a cost limit pauses before the next job, with finished work saved, and continuing allows the same again', async (t) => {
     const w = world(t, { parts: 2 })
     const studio = await opened(w)
@@ -109,7 +112,7 @@ describe('limits', { concurrency: 3 }, () => {
   })
 })
 
-describe('stopping', { concurrency: 3 }, () => {
+describe('stopping', { concurrency: 2 }, () => {
   test('a pause ends the job at once, counts its cost and not the attempt, and continuing starts it again', async (t) => {
     const w = world(t, { scripts: { build: [endless] } })
     const studio = await opened(w)

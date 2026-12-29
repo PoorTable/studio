@@ -4,7 +4,7 @@ import type { Happening } from '../events.ts'
 import type { JobStep } from '../next.ts'
 import { TEST_IS_RIGHT, TEST_IS_WRONG, taskOf } from '../record.ts'
 import { example, parseFile, type WritingJob } from '../writing.ts'
-import { requirementsWith } from './shared.ts'
+import { requirementsWith } from '../rules.ts'
 import { testFiles } from './tests.ts'
 
 export const VERDICT_EXAMPLE = { verdict: 'test-is-wrong', reason: 'The brief wants the newest message first. The test expects the oldest first.' }

@@ -26,11 +26,11 @@ test('goes from an idea to a finished product, with proof for every part', async
   assert.match(gitIn(folder, 'log', '-1', '--format=%b'), /R2\.1/)
   assert.equal(gitIn(folder, 'status', '--porcelain'), '')
   assert.deepEqual(gitIn(folder, 'show', '--name-only', '--format=', 'HEAD').split('\n'), [
-    'src/features/part-2/index.ts', 'studio/evidence/T2/R2.1-390.png', 'studio/evidence/T2/result.json', 'tests/acceptance/R2.spec.ts',
+    'src/features/part-2/index.ts', 'studio/evidence/T2/R2.1-1280.png', 'studio/evidence/T2/R2.1-390.png', 'studio/evidence/T2/result.json', 'tests/acceptance/R2.spec.ts',
   ])
   const evidence = parseAs(TaskEvidence, readFileSync(join(folder, 'studio/evidence/T1/result.json'), 'utf8'))
   assert.deepEqual([evidence.builtBy, evidence.criteria[0]!.outcome, evidence.hints, evidence.costUsd?.toFixed(1)], [{ model: 'red', agentModel: null, attempts: 1 }, 'passed', ['How forms work'], '0.2'])
-  assert.deepEqual(evidence.words, { 'R1.1': 'Part 1 works' })
+  assert.deepEqual(evidence.words, { R1: 'I want part 1', 'R1.1': 'Part 1 works' })
   assert.ok(existsSync(join(folder, 'studio/evidence/T1/R1.1.webm')), 'the recording stays here')
   const saved = parseAs(Brief, readFileSync(join(folder, 'studio/brief.yaml'), 'utf8'))
   assert.deepEqual([saved.name, saved.idea, saved.assumptions], ['Twosome', 'A habit tracker for couples', ['Who will use it? Both of us']])
@@ -53,6 +53,16 @@ test('a part that only a person can judge gets no tests, is built and checked, a
   const state = await agreeUntil(studio, id, isDone)
   assert.deepEqual([w.agent.count('tests'), w.agent.count('build')], [1, 2])
   const { criteria, words } = state.tasks[1]!.evidence!
-  assert.deepEqual([criteria.map(({ outcome }) => outcome), words], [['not-tested'], { 'R2.1': 'It feels calm' }])
+  assert.deepEqual([criteria.map(({ outcome }) => outcome), words], [['not-tested'], { R2: 'I want part 2', 'R2.1': 'It feels calm' }])
   assert.match(state.conversation.at(-1)!.text, /look at it yourself:\n- It feels calm/)
+})
+
+test('each result is newer than the ones before it, also when the clock is set back', async (t) => {
+  let time = Date.parse('2027-01-01T10:00:00Z')
+  const w = world(t, { parts: 3, now: () => new Date(time -= 60_000) })
+  const studio = await opened(w)
+  const id = await studio.create('habits')
+  const { tasks } = await agreeUntil(studio, id, isDone)
+  const times = tasks.map(({ evidence }) => Date.parse(evidence!.finishedAt))
+  assert.deepEqual([times[1]! - times[0]!, times[2]! - times[1]!], [1, 1])
 })

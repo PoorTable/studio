@@ -121,7 +121,7 @@ async function ignoring(repository: Repository, base: string, tree: Tree, rules:
     // A rule such as `.next/` is only about folders, so Git has to see one.
     for (const { path, isFolder } of usable) if (isFolder) await mkdir(join(rules, path), { recursive: true })
     const input = usable.map(({ path }) => path).join('\0')
-    const place = { gitDir: repository.place.gitDir, workTree: rules }
+    const place = { ...repository.place, workTree: rules }
     return new Set(parts(await git(place, ['check-ignore', '-z', '--no-index', '--stdin'], { input, allow: [1] })))
   }
 }

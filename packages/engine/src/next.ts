@@ -48,8 +48,8 @@ export function nextStep(record: AppRecord, isCloud: IsCloud): Step | null {
   const task = nextTask(record)
   if (task) return taskStep(task, job, needsTests(record.brief!, task.task))
   if (record.tasks.some(({ evidence }) => evidence === null)) return null // Stuck, and the user knows.
-  const open = unproven(record.brief!, record.tasks)
-  if (open.length > 0) return note({ is: 'held', for: 'problem', unit: null, detail: `Every part is built, but nothing shows that ${open.join(', ')} works, so Studio doesn't call this finished.` })
+  const open = unproven(record.brief!.requirements, record.tasks)
+  if (open.length > 0) return note({ is: 'held', for: 'problem', unit: null, detail: `Every part is built, but not everything is shown to work, so Studio doesn't call this finished:\n${open.join('\n')}` })
   return record.reported ? null : { do: 'report' }
 }
 
@@ -63,7 +63,7 @@ export function isDone(record: AppRecord): boolean {
   return record.brief !== null && record.planned && record.reported && !record.lookWanted && !record.lesson && !record.unchecked
     && record.commit === record.moved
     && record.tasks.length > 0 && record.tasks.every(({ evidence }) => evidence !== null)
-    && unproven(record.brief, record.tasks).length === 0
+    && unproven(record.brief.requirements, record.tasks).length === 0
 }
 
 /** Stays with the task it was on, else takes the first that can start. */

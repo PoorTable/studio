@@ -29,6 +29,7 @@ export async function openStudio(given: Options): Promise<Engine> {
 }
 
 async function open(options: Options, unlock: () => void): Promise<Engine> {
+  // The list keeps apps whose folder is gone. It's in Studio's own folder, where no project can take it away.
   const [listFile, defaultsFile] = [join(options.home, 'apps.json'), join(options.home, 'defaults.json')]
 
   const apps = new Map<string, RunningApp>()
@@ -115,10 +116,11 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
     async create(idea, settings) {
       if (isClosing) throw new ActionError('Studio is stopping.')
       const first = { is: 'created' as const, idea: text(idea), settings: usable(settings ?? defaults()) }
-      const folder = newFolder(options.projects, first.idea, apps)
+      const listed: string[] = readJson(listFile, [])
+      const folder = newFolder(options.projects, first.idea, new Set([...listed.map((each) => basename(each)), ...apps.keys()]))
       const id = basename(folder)
+      writeJson(listFile, [...listed, folder]) // First, so that the name is taken whatever happens next.
       const app = openApp(folder, { ...first, id }, surroundings)
-      writeJson(listFile, [...readJson<string[]>(listFile, []), folder])
       apps.set(id, app)
       changed(id)
       return id
@@ -171,13 +173,16 @@ function firstReady(models: ModelInfo[]): Settings {
 
 const SMALL_WORDS = new Set(['a', 'an', 'the', 'for', 'of', 'to', 'and', 'or', 'with', 'my', 'our', 'in', 'on', 'that', 'where', 'i', 'we', 'want', 'site', 'website', 'app', 'page'])
 
-/** A new folder with a name that says what it is, such as `habit-tracker-couples`. */
-function newFolder(projects: string, idea: string, apps: Map<string, unknown>): string {
+/**
+ * A new folder with a name that says what it is, such as `habit-tracker-couples`. No name is used twice,
+ * also when its folder is gone, because lessons that are private to an app are kept by this name.
+ */
+function newFolder(projects: string, idea: string, used: Set<string>): string {
   const words = idea.normalize('NFKD').toLowerCase().match(/[a-z0-9]+/g)?.filter((word) => !SMALL_WORDS.has(word)) ?? []
   const name = words.slice(0, 3).join('-').slice(0, 40).replace(/-$/, '') || 'app'
   for (let number = 1; ; number++) {
     const id = number === 1 ? name : `${name}-${number}`
-    if (apps.has(id)) continue
+    if (used.has(id)) continue
     try {
       mkdirSync(join(projects, id))
       return join(projects, id)
@@ -192,7 +197,7 @@ function readJson<T>(file: string, otherwise: T): T {
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
-    throw new Error(`${file} is damaged: ${(error as Error).message}. Repair or delete it, then start Studio again.`)
+    throw new Error(`${file} is damaged: ${(error as Error).message}. Repair it, then start Studio again.`)
   }
 }
 

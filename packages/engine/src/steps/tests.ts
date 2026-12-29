@@ -5,9 +5,9 @@ import type { JobStep } from '../next.ts'
 import type { Options } from '../options.ts'
 import { taskOf } from '../record.ts'
 import type { Files } from '../repository.ts'
-import { requirementOf, wordsOf } from '../rules.ts'
+import { requirementOf, requirementsWith, wordsOf } from '../rules.ts'
 import { limitFor, type WritingJob } from '../writing.ts'
-import { notesPart, requirementsWith } from './shared.ts'
+import { notesPart } from './shared.ts'
 
 /** The files with a task's own tests. Nobody but the tests job may change them. */
 export function testFiles({ blueprint }: Options, criteria: string[]): string[] {

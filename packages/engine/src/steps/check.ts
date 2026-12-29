@@ -5,12 +5,12 @@ import type { App } from '../app.ts'
 import type { Fixed } from '../events.ts'
 import { countHints } from '../hints.ts'
 import { readPlain } from '../leftovers.ts'
-import { clean } from '../packets.ts'
+import { inShort } from '../packets.ts'
 import type { Try } from '../policy.ts'
-import { missingProof, provenCriteria, type Results } from '../proof.ts'
+import { missingProof, provenCriteria, unproven, type Results } from '../proof.ts'
 import { taskOf, unitOf, type TaskRecord } from '../record.ts'
 import type { Files } from '../repository.ts'
-import { requirementOf, wordsOf } from '../rules.ts'
+import { requirementOf, requirementsWith, wordsOf } from '../rules.ts'
 import { LOCK_FILE } from '../workshop.ts'
 
 const LARGEST_PICTURE = 5 * 1024 * 1024
@@ -34,32 +34,45 @@ export async function confirmTests(app: App, id: string): Promise<void> {
 
 /** Runs every check on finished work. Only what passes them all becomes part of the project. */
 export async function checkWork(app: App, id: string): Promise<void> {
-  const { repository } = app
+  const { repository, options } = app
   const own = taskOf(app.record, id)
   const { task } = own
   const problem = await packagesProblem(app, own.work!)
-  if (problem) return app.append({ is: 'work-refused', task: id, checks: [], problems: inShort([problem], ''), ms: 0 })
-  await inCheckCopy(app, own, own.work!, 'work', async (request, commit) => {
+  if (problem) return app.append({ is: 'work-refused', task: id, checks: [], problems: inShort([problem]), ms: 0 })
+  await inCheckCopy(app, own, own.work!, 'work', async (given, commit) => {
+    const request = { ...given, task: { ...task, criteria: [...task.criteria, ...own.retests] } }
+    const { brief, evidence: folder } = request
     const startedAt = performance.now()
     const results = await runChecks(app, request)
-    const ms = Math.round(performance.now() - startedAt)
-    const problems = missingProof(task, request.brief, results)
     const last = lastTry(app, 'build', id)!
-    countHints(app, last.hints, problems.length === 0)
-    if (problems.length > 0) return app.append({ is: 'work-refused', task: id, checks: results.checks, problems: inShort(problems, ''), ms })
-
-    const { criteria, files } = await collectEvidence(app, id, request.evidence, provenCriteria(task, request.brief, results.criteria))
-    const evidence: TaskEvidence = {
-      task: id, title: task.title, module: task.module, criteria, checks: results.checks,
-      builtBy: { model: last.model.model, agentModel: last.model.localModel, attempts: own.builds },
-      costUsd: own.costUsd, hints: last.hints.map(({ title }) => title), finishedAt: app.now().toISOString(),
-      words: own.tests?.words ?? wordsOf(request.brief, task.criteria),
+    let problems = missingProof(request.task, brief, results)
+    const found = problems.length === 0 ? await collectEvidence(id, folder, provenCriteria(request.task, brief, results.criteria)) : null
+    const evidence: TaskEvidence | null = found && {
+      task: id, title: task.title, module: task.module, criteria: found.criteria, checks: results.checks,
+      builtBy: { model: last.model.model, agentModel: last.model.localModel, attempts: own.builds }, costUsd: own.costUsd,
+      // Committed, so a cloud model may read it later. What a local model was given may be private.
+      hints: options.isCloud(last.model) ? last.hints.map(({ title }) => title) : [],
+      finishedAt: afterAllOthers(app), words: { ...wordsOf(brief, own.retests), ...(own.tests?.words ?? wordsOf(brief, task.criteria)) },
     }
+    // The same rule as for the whole app, or one could be built completely and never be done.
+    if (evidence) problems = unproven(requirementsWith(brief, request.task.criteria), [{ evidence }])
+    const ms = Math.round(performance.now() - startedAt)
+    countHints(app, last.hints, problems.length === 0)
+    if (!found || !evidence || problems.length > 0) return app.append({ is: 'work-refused', task: id, checks: results.checks, problems: inShort(problems), ms })
+
+    const { files, recordings } = found
+    for (const file of recordings) await keepRecording(app, id, folder, file)
     files.set(`studio/evidence/${id}/result.json`, Buffer.from(`${JSON.stringify(evidence, null, 2)}\n`))
     const work = await repository.write({ parent: commit, files, message: 'Evidence', name: `${id}/evidence` })
     const accepted = await repository.squash(work, request.base, `${id}: ${task.title}\n\nMakes these true: ${task.criteria.join(', ')}`)
     app.append({ is: 'task-done', task: id, evidence, commit: accepted, fixed: await whatFixedIt(app, own, commit, last), ms })
   })
+}
+
+/** The newest result counts, so a clock that was set back must not make an old one the newest. */
+function afterAllOthers({ record, now }: App): string {
+  const others = record.tasks.flatMap(({ evidence }) => (evidence ? [Date.parse(evidence.finishedAt)] : []))
+  return new Date(Math.max(now().getTime(), ...others.map((time) => time + 1))).toISOString()
 }
 
 /** Runs the checks on the user's own changes, with the part that was finished last. */
@@ -71,7 +84,7 @@ export async function checkChanges(app: App): Promise<void> {
     const results = await runChecks(app, request)
     const problems = missingProof(last.task, request.brief, results)
     const ms = Math.round(performance.now() - startedAt)
-    app.append({ is: 'adopted-checked', problems: inShort(problems, ''), ms })
+    app.append({ is: 'adopted-checked', problems: inShort(problems), ms })
     if (problems.length > 0) {
       const detail = `The project has changes of yours that don't pass the checks:\n${problems.slice(0, 5).join('\n')}\nFix them in ${app.folder}, then continue. Or continue without fixing them, and Studio's own parts may fail because of them.`
       app.append({ is: 'held', for: 'problem', unit: null, detail })
@@ -129,8 +142,9 @@ function finishedBefore({ record }: App, id: string): string[] {
 }
 
 /** Generated code ran while these files were written, so they are read as carefully as an agent's. */
-async function collectEvidence(app: App, id: string, folder: string, criteria: CriterionResult[]): Promise<{ criteria: CriterionResult[]; files: Files }> {
+async function collectEvidence(id: string, folder: string, criteria: CriterionResult[]): Promise<{ criteria: CriterionResult[]; files: Files; recordings: string[] }> {
   const files: Files = new Map()
+  const recordings: string[] = []
   const kept: CriterionResult[] = []
   for (const criterion of criteria) {
     const screenshots = []
@@ -140,20 +154,19 @@ async function collectEvidence(app: App, id: string, folder: string, criteria: C
       files.set(`studio/evidence/${id}/${screenshot.file}`, bytes)
       screenshots.push(screenshot)
     }
-    kept.push({ ...criterion, screenshots, recording: await keepRecording(app, id, folder, criterion.recording) })
+    const file = criterion.recording
+    const recording = file && isKind(file, RECORDINGS) && !(await readPlain(folder, file, LARGEST_RECORDING)).problem ? file : null
+    if (recording) recordings.push(recording)
+    kept.push({ ...criterion, screenshots, recording })
   }
-  return { criteria: kept, files }
+  return { criteria: kept, files, recordings }
 }
 
 /** Recordings are too large for Git. They stay next to the rest of the evidence on this computer. */
-async function keepRecording(app: App, id: string, folder: string, file: string | null): Promise<string | null> {
-  if (!file || !isKind(file, RECORDINGS)) return null
-  const { problem } = await readPlain(folder, file, LARGEST_RECORDING)
-  if (problem) return null
+async function keepRecording(app: App, id: string, folder: string, file: string): Promise<void> {
   const target = join(app.folder, 'studio/evidence', id, file)
   await mkdir(dirname(target), { recursive: true })
   await copyFile(join(folder, file), target)
-  return file
 }
 
 /** An ordinary relative path to a file of this kind. */
@@ -171,17 +184,4 @@ async function whatFixedIt({ repository }: App, { refused, work }: TaskRecord, p
 
 function lastTry({ record }: App, job: 'tests' | 'build', task: string): Try | undefined {
   return record.tries[unitOf(job, task)]?.findLast(({ outcome }) => outcome === 'ok')
-}
-
-const MOST_PROBLEMS = 40
-const LONGEST_PROBLEM = 2000
-
-/** The exact words, cut only where a tool printed far too much. */
-function inShort(problems: string[], otherwise: string): string[] {
-  if (problems.length === 0) return otherwise ? [otherwise] : []
-  const kept = problems.slice(0, MOST_PROBLEMS).map((problem) => {
-    const text = clean(problem)
-    return text.length > LONGEST_PROBLEM ? `${text.slice(0, LONGEST_PROBLEM)}… (cut)` : text
-  })
-  return problems.length > MOST_PROBLEMS ? [...kept, `And ${problems.length - MOST_PROBLEMS} more.`] : kept
 }

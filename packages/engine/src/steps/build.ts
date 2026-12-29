@@ -4,12 +4,13 @@ import { hintPart, hintsFor } from '../hints.ts'
 import { hire, tried } from '../hire.ts'
 import { blobHash, readResult } from '../leftovers.ts'
 import type { JobStep } from '../next.ts'
-import { compose, type Part } from '../packets.ts'
+import { compose, inShort, type Part } from '../packets.ts'
 import { isSameModel, type Try } from '../policy.ts'
 import { taskOf, type TaskRecord } from '../record.ts'
 import type { Files, Tree } from '../repository.ts'
+import { requirementsWith } from '../rules.ts'
 import { lastFailure, limitFor, problemPart, tooSmall } from '../writing.ts'
-import { componentsPart, notesPart, requirementsWith } from './shared.ts'
+import { componentsPart, notesPart } from './shared.ts'
 import { testFiles } from './tests.ts'
 
 /** Where the builder may say that a test is wrong. Never becomes part of the project. */
@@ -65,14 +66,14 @@ export async function build(app: App, step: JobStep): Promise<void> {
     files.delete(DISPUTE)
     const [before, withTests] = [await repository.tree(base), await repository.tree(tests)]
     const closed = [
-      ...testFiles(options, task.criteria), ...(task.packages.length > 0 ? [] : PACKAGE_FILES),
+      ...testFiles(options, [...task.criteria, ...own.retests]), ...(task.packages.length > 0 ? [] : PACKAGE_FILES),
       ...[...files.keys()].filter((path) => path.startsWith(STUDIO)),
     ]
     problems.push(...putBack(files, before, withTests, closed))
     if (problems.length === 0 && dispute == null && isSameAs(files, before, withTests)) problems.push("Nothing was changed, so the part isn't built.")
 
     const commit = await repository.write({ parent: base, files, message: `Work on ${task.id}`, name: `${task.id}/work` })
-    if (problems.length > 0) return app.append(tried(step, { ...ended, outcome: 'failed', problems: problems.slice(0, 30) }, { hints, draft: commit }))
+    if (problems.length > 0) return app.append(tried(step, { ...ended, outcome: 'failed', problems: inShort(problems) }, { hints, draft: commit }))
     app.append(
       tried(step, ended, { hints, draft: commit }),
       { is: 'work-drafted', task: task.id, base, commit, dispute: Buffer.isBuffer(dispute) ? dispute.toString('utf8').trim().slice(0, 4000) || null : null },

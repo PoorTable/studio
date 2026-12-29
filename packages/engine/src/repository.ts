@@ -26,10 +26,10 @@ const EXCLUDED = '/.studio/\n/studio/evidence/**/*.webm\n/studio/evidence/**/*.m
  * so a stop in between loses nothing. `refs/studio/` keeps what isn't part of the branch yet.
  */
 export function openRepository(folder: string) {
-  const place = { gitDir: join(folder, '.git'), workTree: folder }
+  const place = { outside: folder, gitDir: join(folder, '.git'), workTree: folder }
 
   async function create(): Promise<void> {
-    if (!existsSync(join(place.gitDir, 'HEAD'))) await git(null, ['init', '--quiet', '--template=', '--object-format=sha1', '-b', 'main', folder])
+    if (!existsSync(join(place.gitDir, 'HEAD'))) await git({ outside: folder }, ['init', '--quiet', '--template=', '--object-format=sha1', '-b', 'main', folder])
     await mkdir(join(place.gitDir, 'info'), { recursive: true })
     await writeFile(join(place.gitDir, 'info/exclude'), EXCLUDED)
   }
@@ -149,8 +149,8 @@ export function openRepository(folder: string) {
    * With `head`, the files are those of `commit`, and Git shows them as changes since `head`.
    */
   async function copyTo(target: string, commit: string, { history, head }: { history: number | null; head?: string }): Promise<void> {
-    const copy = { gitDir: join(target, '.git'), workTree: target }
-    await git(null, ['init', '--quiet', '--template=', '--object-format=sha1', '-b', 'main', target])
+    const copy = { outside: folder, gitDir: join(target, '.git'), workTree: target }
+    await git({ outside: folder }, ['init', '--quiet', '--template=', '--object-format=sha1', '-b', 'main', target])
     await git(copy, ['fetch', '--quiet', '--no-tags', ...(history ? [`--depth=${history}`] : []), folder, commit, ...(head ? [head] : [])])
     await git(copy, ['checkout', '--quiet', '-B', 'main', commit])
     if (head) await git(copy, ['reset', '--quiet', '--mixed', head])

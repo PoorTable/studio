@@ -1,4 +1,4 @@
-import { toYaml, type Brief, type Requirement } from '@studio/project'
+import { toYaml } from '@studio/project'
 import type { Part } from '../packets.ts'
 import type { AppRecord, TaskRecord } from '../record.ts'
 
@@ -19,14 +19,6 @@ export function answersPart({ questions }: AppRecord): Part {
     title: 'What was asked, and the answers', from: 'the user', must: true,
     text: questions.filter(({ open }) => !open).map(({ question, answer }) => `${question.topic}: ${question.question}\n${answer ?? `You decide. (Studio takes: ${question.suggestion})`}`).join('\n\n'),
   }
-}
-
-/** The requirements that hold these criteria, without the others. */
-export function requirementsWith(brief: Brief, criteria: string[]): Requirement[] {
-  return brief.requirements.flatMap((requirement) => {
-    const own = requirement.criteria.filter(({ id }) => criteria.includes(id))
-    return own.length > 0 ? [{ ...requirement, criteria: own }] : []
-  })
 }
 
 export function componentsPart(components: { name: string; use: string }[]): Part {

@@ -2,9 +2,9 @@ import { Architecture, Plan, toYaml } from '@studio/project'
 import type { App } from '../app.ts'
 import { hintsFor } from '../hints.ts'
 import type { JobStep } from '../next.ts'
-import { openCriteria, planProblems } from '../rules.ts'
+import { openCriteria, planProblems, requirementsWith } from '../rules.ts'
 import { example, limitFor, parseFile, type WritingJob } from '../writing.ts'
-import { componentsPart, requirementsWith } from './shared.ts'
+import { componentsPart } from './shared.ts'
 
 export const PLAN_EXAMPLE = {
   tasks: [{

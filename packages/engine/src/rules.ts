@@ -71,9 +71,28 @@ export function planProblems({ tasks }: Plan, { modules }: Architecture, context
 
 const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@\d[\w.+-]*)?$/
 
-/** The texts of these criteria, by id. */
+/**
+ * Finished criteria of requirements whose description changed. Nothing has to be built for them, but
+ * they were proven under other words, so they are tested again.
+ */
+export function describedAgain(before: Brief | null, brief: Brief): string[] {
+  const open = new Set(openCriteria(before, brief).map(({ id }) => id))
+  return brief.requirements
+    .filter(({ id, text }) => before?.requirements.some((old) => old.id === id && old.text !== text))
+    .flatMap(({ criteria }) => criteria.map(({ id }) => id)).filter((id) => !open.has(id))
+}
+
+/** The requirements that hold these criteria, without the others. */
+export function requirementsWith(brief: Brief, criteria: string[]): Requirement[] {
+  return brief.requirements.flatMap((requirement) => {
+    const own = requirement.criteria.filter(({ id }) => criteria.includes(id))
+    return own.length > 0 ? [{ ...requirement, criteria: own }] : []
+  })
+}
+
+/** The texts of these criteria and of their requirements, by id. */
 export function wordsOf(brief: Brief, criteria: string[]): Record<string, string> {
-  return Object.fromEntries(brief.requirements.flatMap((each) => each.criteria).filter(({ id }) => criteria.includes(id)).map(({ id, text }) => [id, text]))
+  return Object.fromEntries(requirementsWith(brief, criteria).flatMap((each) => [each, ...each.criteria]).map(({ id, text }) => [id, text]))
 }
 
 /** Whether a browser can test anything about a task. The rest is for a person to judge. */

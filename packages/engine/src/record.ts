@@ -2,12 +2,15 @@ import type { Architecture, Brief, CheckResult, Direction, JobKind, Look, Messag
 import { said } from './conversation.ts'
 import type { AskedAbout, Event, Fixed, OpenQuestion } from './events.ts'
 import { isSameModel, type Try } from './policy.ts'
+import { describedAgain } from './rules.ts'
 
 /** Work that waits outside the project's branch, as one commit on top of `base`. */
 export interface Draft { base: string; commit: string }
 
 export interface TaskRecord {
   task: Task
+  /** Finished criteria that this task only has to test again. */
+  retests: string[]
   tests: Draft & { words: Record<string, string> } | null
   /** Whether the tests were seen to fail for the right reason. */
   testsConfirmed: boolean
@@ -163,7 +166,9 @@ export function apply(record: AppRecord, event: Event): void {
       Object.assign(record, { architecture: event.architecture, plan: event.plan, planned: true, current: null })
       // A change keeps the approved look, unless it adds something to it.
       if (record.request !== null) record.lookWanted = added.some(({ components }) => components.length > 0)
-      record.tasks.push(...added.map(newTask))
+      // Tested with the last task, when nothing else changes any more.
+      const retests = describedAgain(record.before, record.brief!)
+      record.tasks.push(...added.map((each, index) => newTask(each, index === added.length - 1 ? retests : [])))
       break
     }
 
@@ -222,9 +227,9 @@ export function taskOf(record: AppRecord, id: string): TaskRecord {
   return task
 }
 
-function newTask(task: Task): TaskRecord {
+function newTask(task: Task, retests: string[]): TaskRecord {
   return {
-    task, tests: null, testsConfirmed: false, work: null, dispute: null, compared: false, notes: [], stuck: null, checks: [], refused: null,
+    task, retests, tests: null, testsConfirmed: false, work: null, dispute: null, compared: false, notes: [], stuck: null, checks: [], refused: null,
     builds: 0, model: null, attempt: 0, costUsd: null, evidence: null, look: 0,
   }
 }
