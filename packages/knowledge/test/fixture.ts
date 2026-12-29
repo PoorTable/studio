@@ -42,6 +42,7 @@ export function save(knowledge: Knowledge, draft = table, changes: Partial<Facts
 export function writeLesson(folder: string, id: string, head: string, text: string): string {
   mkdirSync(join(folder, 'lessons'), { recursive: true })
   const file = join(folder, 'lessons', `${id}.md`)
+  if (!head.startsWith('{') && !/^app:/m.test(head)) head += '\napp: everyone'
   writeFileSync(file, `---\n${head}\n---\n${text}\n`)
   return file
 }

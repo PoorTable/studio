@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Guide, Search } from '@studio/project'
-import { open, save, search, store, table } from './fixture.ts'
+import { open, save, search, store, table, writeLesson } from './fixture.ts'
 
 test('who gets a lesson follows the switches at the time of the search', (t) => {
   const apps = { mine: { ...open }, theirs: { ...open } }
@@ -16,16 +18,64 @@ test('who gets a lesson follows the switches at the time of the search', (t) => 
   assert.equal(found(), 0)
   assert.equal(found({ cloud: false }), 0)
   assert.equal(found({ app: 'theirs' }), 1)
-  delete (apps as Record<string, unknown>).theirs
-  assert.equal(found({ cloud: true }), 0)
-  assert.equal(found({ cloud: false }), 1)
 })
 
-test('lessons written by the user go to all', (t) => {
-  const { knowledge } = store(t)
+test('when its app is gone, a lesson goes where the last known switches allow', (t) => {
+  const apps: Record<string, typeof open> = { open: { ...open }, local: { ...open }, shy: { ...open } }
+  const { knowledge, folder } = store(t, { apps })
+  const of = (app: string) => save(knowledge, { title: `${app}: no such table messages`, text: table.text }, { app }).id
+  const [shared, local, shy] = [of('open'), of('local'), of('shy')]
+  assert.match(readFileSync(join(folder, 'lessons', `${local}.md`), 'utf8'), /\nlocalOnly: false\nshareLessons: true\n/)
+  // The switches change after the lessons were written, and the files follow.
+  apps.local!.localOnly = true
+  apps.shy!.shareLessons = false
+  knowledge.list()
+  assert.match(readFileSync(join(folder, 'lessons', `${local}.md`), 'utf8'), /localOnly: true/)
+  for (const app of Object.keys(apps)) delete apps[app]
+  const found = (cloud: boolean) => knowledge.find(search({ cloud })).map((hint) => hint.id).sort()
+  assert.deepEqual(found(true), [shared])
+  assert.deepEqual(found(false), [shared, local].sort())
+  assert.ok(!found(false).includes(shy))
+})
+
+test('a lesson of a gone app whose switches were never known goes nowhere', (t) => {
+  const { knowledge, folder } = store(t)
+  save(knowledge, table, { app: 'gone' })
+  writeLesson(folder, 'half', 'title: No such table messages\napp: gone\nlocalOnly: false', table.text)
+  for (const cloud of [true, false]) assert.deepEqual(knowledge.find(search({ cloud, app: 'gone' })), [])
+  assert.equal(knowledge.list().length, 2)
+})
+
+test('a lesson without a valid app is skipped and listed with the reason', (t) => {
+  const { knowledge, folder } = store(t)
+  mkdirSync(join(folder, 'lessons'))
+  for (const [name, app] of [['missing', ''], ['empty', 'app:\n'], ['blank', "app: ''\n"], ['number', 'app: 7\n']]) {
+    writeFileSync(join(folder, 'lessons', `${name}.md`), `---\ntitle: No such table messages\n${app}---\n${table.text}\n`)
+  }
+  assert.deepEqual(knowledge.find(search()), [])
+  assert.deepEqual(knowledge.list(), [])
+  for (const name of ['missing', 'empty', 'blank', 'number']) assert.match(knowledge.problem()!, new RegExp(`${name}\\.md \\(.*app`))
+})
+
+test('writing the switches keeps what someone wrote in the file', (t) => {
+  const apps = { theirs: { localOnly: true, shareLessons: true } }
+  const { knowledge, folder } = store(t, { apps })
+  const file = writeLesson(folder, 'mine', '# my note\ntitle: No such table messages\napp: theirs', table.text)
+  knowledge.list()
+  const written = readFileSync(file, 'utf8')
+  assert.match(written, /# my note/)
+  assert.match(written, /localOnly: true/)
+  assert.ok(written.endsWith(`---\n${table.text}\n`))
+})
+
+test('a hint says whether its title may be seen by a cloud model', (t) => {
+  const apps = { mine: { ...open }, secret: { localOnly: true, shareLessons: true } }
+  const guide: Guide = { id: 'guide', ...table, library: 'next', major: 16, source: 'docs' }
+  const { knowledge } = store(t, { apps, guides: [guide] })
+  save(knowledge, table, { app: 'secret' })
   save(knowledge, table, { app: null })
-  assert.equal(knowledge.find(search({ cloud: true })).length, 1)
-  assert.equal(knowledge.find(search({ cloud: false })).length, 1)
+  const leaves = knowledge.find(search({ cloud: false })).map((hint) => [hint.kind, hint.mayLeave]).sort()
+  assert.deepEqual(leaves, [['guide', true], ['lesson', false], ['lesson', true]])
 })
 
 test('the closest lessons keep to the same switches', (t) => {
@@ -35,11 +85,11 @@ test('the closest lessons keep to the same switches', (t) => {
   const secret = of('secret', 'One')
   const shy = of('shy', 'Two')
   const user = of(null, 'Three')
-  const gone = of('gone', 'Four')
+  of('gone', 'Four')
   const near = (app: string) => knowledge.closest('SqliteError: no such table: messages', app).map((lesson) => lesson.id).sort()
   // An app that isn't local only may be writing its lesson with a cloud model.
   assert.deepEqual(near('mine'), [user])
-  assert.deepEqual(near('secret').sort(), [secret, user, gone].sort())
+  assert.deepEqual(near('secret'), [secret, user].sort())
   assert.ok(near('shy').includes(shy))
 })
 
