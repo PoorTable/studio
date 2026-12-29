@@ -7,6 +7,8 @@ import type { Policy } from './policy.ts'
 import type { Refusal } from './refusals.ts'
 
 export interface Order {
+  /** A unique name for what this starts. */
+  job: string
   policy: Policy
   command: string[]
   env: Record<string, string>
@@ -15,6 +17,8 @@ export interface Order {
 }
 
 export type Report =
+  /** Nobody else can answer on the port now. Only on Linux. */
+  | { door: 'open' }
   | { output: string }
   | { refused: Refusal }
   /** How the command ended. Null when it was stopped. */
@@ -50,13 +54,14 @@ try {
 }
 process.exit()
 
-async function carryOut({ policy, command, env, port }: Order): Promise<number | null> {
+async function carryOut({ job, policy, command, env, port }: Order): Promise<number | null> {
   const door = port !== undefined && process.platform === 'linux' ? await openDoor(port) : undefined
   try {
+    if (door) await report({ door: 'open' })
     const boundary = await openBoundary({ ...policy, ...(port !== undefined && { serves: { port, door } }) }, (refused) => void report({ refused }))
     try {
       if (isStopped) return null
-      const child = await boundary.start(command, env)
+      const child = await boundary.start(command, env, job)
       child.stdin.end()
       const heard = Promise.all([child.stdout, child.stderr].map(async (channel) => {
         for await (const output of channel.setEncoding('utf8')) await report({ output })

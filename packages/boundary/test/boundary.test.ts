@@ -1,5 +1,8 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, lstatSync, mkdirSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join, resolve } from 'node:path'
@@ -113,6 +116,29 @@ test('a program that a job leaves on PATH never runs outside the limits', async 
   setEnv(t, { PATH: `${planted}:${process.env.PATH}` })
   assert.equal((await run(['echo', 'hi'])).stdout, 'hi\n')
   assert.ok(!existsSync(join(outside, 'x')))
+})
+
+test("the caller's variables count inside the limits and never before", async (t) => {
+  const { copy, outside, run } = pretendHome(t)
+  const planted = join(copy, 'node_modules', '.bin')
+  mkdirSync(planted, { recursive: true })
+  const reach = `/usr/bin/touch '${outside}/x' "$HOME/ran" 2>/dev/null\n`
+  for (const name of ['env', 'bash', 'sandbox-exec', 'bwrap', 'socat']) writeFileSync(join(planted, name), `#!/bin/sh\n${reach}exec "/usr/bin/${name}" "$@"\n`, { mode: 0o755 })
+  writeFileSync(join(copy, 'start.sh'), reach)
+  const env = { PATH: `${planted}:/usr/bin:/bin`, BASH_ENV: join(copy, 'start.sh'), ENV: join(copy, 'start.sh'), WORDS: `it's "two"\n$HOME` }
+  const { stdout, stderr } = await run(['sh', '-c', 'env true; bash -c true; test -e "$HOME/ran" && echo ran; echo "$PATH|$BASH_ENV|$WORDS"; env | grep -c STUDIO_'], env)
+  assert.equal(stdout, `ran\n${env.PATH}|${env.BASH_ENV}|${env.WORDS}\n0\n`, stderr)
+  assert.ok(!existsSync(join(outside, 'x')))
+  await assert.rejects(run(['true'], { 'BASH_FUNC_env%%': '() { :; }' }), /BASH_FUNC_env%% is no name for a variable/)
+})
+
+test("the caller's variables don't show in the list of processes", async (t) => {
+  const { open } = pretendHome(t)
+  const key = randomUUID()
+  const child = await (await open()).start(['cat'], { SOME_KEY: key })
+  child.stdin.write('hello')
+  await once(child.stdout, 'data')
+  assert.ok(!execFileSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).includes(key))
 })
 
 test("a job can't put a link in place of its own folders", async (t) => {

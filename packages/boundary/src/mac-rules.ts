@@ -19,9 +19,9 @@ export function allowServer(command: string, port: number): string {
 }
 
 /**
- * Lets the job run Chromium. The browser hands its child processes their ports under this name,
- * and what answers there only serves processes that the browser started. Without it, the browser
- * stops at once. Other names stay closed.
+ * Lets the job run Chromium. The browser hands its child processes their ports under this name, and
+ * stops at once without it. Other names stay closed. A real browser only answers processes that it
+ * started, but two jobs with this rule could agree on such a name and talk to each other.
  */
 export function allowBrowser(command: string): string {
   return addRules(command, ['(allow mach-register mach-lookup (global-name-prefix "org.chromium.Chromium.MachPortRendezvousServer."))'])

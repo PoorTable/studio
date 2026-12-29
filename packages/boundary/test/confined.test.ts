@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { networkInterfaces } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { runConfined, serveConfined, type Policy } from '../src/index.ts'
@@ -19,6 +18,12 @@ async function serve(t: TestContext, policy: Policy, ...more: string[]) {
   const server = await serveConfined(policy, (port) => [...site(port), ...more])
   t.after(() => server.stop())
   return server
+}
+
+/** Fails when this server starts, and stops it then. */
+async function assertRefused(starting: ReturnType<typeof serveConfined>, why: RegExp) {
+  starting.then((server) => server.stop(), () => {})
+  await assert.rejects(starting, why)
 }
 
 test('says how a command ended and what it printed', async (t) => {
@@ -110,6 +115,15 @@ test('refusals come back', async (t) => {
   assert.deepEqual(refusals.filter(({ kind }) => kind === 'network').map(({ target }) => target), ['example.com:443'])
 })
 
+test('refused files come back as well', { skip: process.platform !== 'darwin' && 'only macOS reports these' }, async (t) => {
+  const { policy, home } = pretendHome(t)
+  const secret = join(home, 'secret.txt')
+  // They come from the system log, which arrives a moment later and skips some when the computer is busy.
+  const server = await serveConfined(policy, (port) => ['sh', '-c', '(while :; do cat "$0"; sleep 0.2; done) & exec "$@"', secret, ...site(port)])
+  t.after(() => server.stop())
+  await t.waitFor(() => assert.ok(server.refusals().some(({ kind, target }) => kind === 'file' && target === secret)), { timeout: 30_000 })
+})
+
 test('the browser of this computer reaches a confined server, also over a WebSocket', async (t) => {
   const { policy } = pretendHome(t)
   const { url, stop, ended } = await serve(t, policy)
@@ -141,10 +155,14 @@ test('a server is limited like any other job, and other jobs do not reach it', a
 
 test('a server that ends says so, with what it printed', async (t) => {
   const { policy } = pretendHome(t)
-  const { url, ended } = await serve(t, policy)
+  const { url, ended, stop } = await serve(t, policy)
   await assert.rejects(fetch(`${url}/end`))
   assert.match(await ended, /good bye/)
   await assert.rejects(fetch(url))
+  const timers = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length
+  const before = timers()
+  await stop()
+  assert.equal(timers(), before, 'it keeps Studio waiting for something that has ended')
 })
 
 test('a server that ends too soon or never answers is an error, with what it printed', async (t) => {
@@ -170,10 +188,37 @@ test('a server can be cancelled while it starts and later', async (t) => {
   await assert.rejects(fetch(url))
 })
 
-const cannotTry = process.platform !== 'darwin' ? 'on Linux nothing outside the job can reach it'
-  : Object.values(networkInterfaces()).flat().every((address) => address!.internal) && 'this computer is in no network'
-test('a server that other computers could reach is refused', { skip: cannotTry }, async (t) => {
-  await assert.rejects(serve(t, pretendHome(t).policy, '0.0.0.0'), /has to listen on 127\.0\.0\.1/)
+const onlyMac = { skip: process.platform !== 'darwin' && 'on Linux nothing outside the job can reach it' }
+test('a server that other computers could reach is refused', onlyMac, async (t) => {
+  await assertRefused(serveConfined(pretendHome(t).policy, (port) => [...site(port), '0.0.0.0']), /has to listen on 127\.0\.0\.1/)
+  const both = `${SITE}; require('node:net').createServer().listen({ port: process.argv[1], host: '::', ipv6Only: true })`
+  await assertRefused(serveConfined(pretendHome(t).policy, (port) => [process.execPath, '-e', both, String(port)]), /has to listen on 127\.0\.0\.1/)
+})
+
+test("another program's answer never counts as the server's", async (t) => {
+  const { policy, copy } = pretendHome(t)
+  await assertRefused(serveConfined(policy, (port) => {
+    void listen(t, createServer((_, response) => response.end('fake')), port)
+    return ['sh', '-c', LOOP]
+  }), /another program|EADDRINUSE/i)
+  await assertStopped(join(copy, 'beat'))
+})
+
+test('a job that is cancelled right away never starts', async (t) => {
+  const { policy, copy } = pretendHome(t)
+  for (const start of [
+    (signal: AbortSignal) => runConfined(policy, ['touch', 'beat'], { signal }),
+    (signal: AbortSignal) => serveConfined(policy, (port) => ['sh', '-c', `touch beat; exec "$@"`, 'sh', ...site(port)], { signal }).then(async (server) => {
+      await server.stop()
+      return 'it started'
+    }),
+  ]) {
+    const cancel = new AbortController()
+    const result = start(cancel.signal)
+    cancel.abort(new Error('enough'))
+    await assert.rejects(result, /enough/)
+    assert.ok(!existsSync(join(copy, 'beat')))
+  }
 })
 
 test('everything ends when Studio is killed', async (t) => {
