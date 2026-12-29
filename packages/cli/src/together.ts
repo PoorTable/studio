@@ -3,16 +3,13 @@ import { websiteBlueprint } from '@studio/blueprint-website'
 import { openStudio, type AgentJob, type Engine } from '@studio/engine'
 import { writeReports } from '@studio/evidence'
 import { openKnowledge } from '@studio/knowledge'
-import type { Checks, ModelChoice } from '@studio/project'
+import type { ModelChoice } from '@studio/project'
 import { explain } from './fit.ts'
 import { modelList } from './models.ts'
 
-const notYet = async () => { throw new Error("Studio can't check websites yet.") }
-const checks: Checks = { run: notYet, confirmFailing: notYet, testFile: (requirement) => `tests/acceptance/${requirement}.spec.ts`, names: [] }
-
 /** The engine with every real part. It goes on with the apps at once. */
 export async function openRealStudio(home: string, projects: string): Promise<Engine> {
-  const blueprint = { ...websiteBlueprint({ home }), checks }
+  const blueprint = websiteBlueprint({ home })
   let studio: Engine | undefined
   const knowledge = openKnowledge({ folder: home, guides: blueprint.guides, switches: (id) => studio?.switches(id) })
   studio = await openStudio({

@@ -11,6 +11,9 @@ import { isSame } from '../rules.ts'
 export async function prepare(app: App): Promise<void> {
   const { repository, workshop, options, signal } = app
   const startedAt = performance.now()
+  // Now, while the user is there, and before any work on the project is paid.
+  const missing = options.blueprint.checks.missing()
+  if (missing) throw new Error(missing)
   await repository.create()
   const place = await workshop.fresh('starter')
   await options.blueprint.create(place, basename(app.folder))

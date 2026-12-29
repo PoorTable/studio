@@ -167,7 +167,7 @@ export function openRepository(folder: string) {
     if (names.length > 0) await git(place, ['update-ref', '--stdin'], { input: names.map((name) => `delete ${name}\n`).join('') })
   }
 
-  return { folder, place, create, tree, read, write, squash, parentOf, moveTo, changedByUser, onto, copyTo, difference, forgetDrafts }
+  return { folder, place, create, tree, read, write, squash, parentOf, head, moveTo, changedByUser, onto, copyTo, difference, forgetDrafts }
 }
 
 const UNFINISHED = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase' }

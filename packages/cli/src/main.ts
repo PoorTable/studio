@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 import { agentHomeFor, createAgentHome, launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
+import { websiteBlueprint } from '@studio/blueprint-website'
 import { checkBoundary, type Refusal } from '@studio/boundary'
 import { spawn } from 'node:child_process'
 import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
+import { check } from './check.ts'
 import { KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
 import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
 import { saveFit } from './models.ts'
 import { open } from './open.ts'
 
-const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
+const EXIT = { checkFailed: 1, fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
 
 const USAGE = `Studio turns an idea into a tested website, with AI agents that you choose.
 
@@ -55,6 +57,11 @@ async function main(args: string[]): Promise<number> {
     case 'help':
       console.log(USAGE)
       return 0
+    case 'check': {
+      if (id !== undefined) throw new SetupError('studio check takes no name. Go to the folder of the app, then run it there.')
+      const passed = (await canConfine()) ? await check() : undefined
+      return passed === undefined ? EXIT.setupProblem : passed === null ? EXIT.interrupted : passed ? 0 : EXIT.checkFailed
+    }
     case 'doctor':
       return id === undefined ? listModels() : doctor(modelId(id), options)
     case 'signin':
@@ -113,6 +120,7 @@ async function listModels(): Promise<number> {
     }
     console.log(`${label} (${id})\n  ${company ? `Sends your project's text to ${company}.` : 'Everything stays on this computer.'}\n  ${state}\n  Try it: ${tryCommand(id)}\n`)
   }
+  console.log(`Browser for the checks\n  ${websiteBlueprint({ home: studioHome() }).checks.missing() ?? 'ready'}\n`)
   return (await canConfine()) ? 0 : EXIT.setupProblem
 }
 

@@ -73,6 +73,7 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
     },
     checks: {
       names: CHECKS,
+      missing: () => null,
       testFile: (id) => `tests/acceptance/${id}.spec.ts`,
       async confirmFailing(request) {
         seen.requests.push(request)

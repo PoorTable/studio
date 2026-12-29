@@ -27,11 +27,12 @@ export function computer(t: TestContext, programs: Record<string, Program> = {})
     chmodSync(join(bin, name), 0o755)
   }
   const home = join(root, 'studio')
-  const start = (args: string[], env: Record<string, string> = {}) => spawn(process.execPath, [MAIN, ...args], {
+  const start = (args: string[], env: Record<string, string> = {}, cwd?: string) => spawn(process.execPath, [MAIN, ...args], {
+    cwd,
     env: { PATH: `${bin}:${resolve(process.execPath, '..')}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, STUDIO_HOME: home, ...env },
   })
-  const studio = async (args: string[], { input = '', env = {} }: { input?: string; env?: Record<string, string> } = {}) => {
-    const child = start(args, env)
+  const studio = async (args: string[], { input = '', env = {}, cwd }: { input?: string; env?: Record<string, string>; cwd?: string } = {}) => {
+    const child = start(args, env, cwd)
     child.stdin.end(input)
     const [stdout, stderr, code] = await Promise.all([text(child.stdout), text(child.stderr), new Promise<number | null>((done) => child.on('exit', done))])
     return { stdout, stderr, code }

@@ -14,7 +14,7 @@ const PATIENCE_MS = 1500
 /** See `Checks` in `packages/project`. */
 export const confirmFailing: Checks['confirmFailing'] = async (request, signal) => {
   signal?.throwIfAborted()
-  assertBrowser()
+  assertBrowser(request.copy)
   const refused = (problems: string[]) => ({ ok: problems.length === 0, problems: shortList(problems) })
   const outside = await scopeProblems(request, 'tests')
   if (outside.length > 0) return refused(outside)
