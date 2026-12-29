@@ -22,6 +22,12 @@ npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0
 npm install -g @opencode/cli@2.6.7
 ```
 
+Studio's checks need Playwright's browser, about 90 MB:
+
+```bash
+npx --yes playwright@1.66.1 install chromium-headless-shell
+```
+
 See what's ready. This calls no model:
 
 ```bash
@@ -89,6 +95,25 @@ node packages/cli/src/main.ts doctor chatgpt --pass-env OPENAI_API_KEY
 ```bash
 node packages/cli/src/main.ts doctor deepseek --pass-env DEEPSEEK_API_KEY
 ```
+
+## 5. Build a first real app
+
+Start with something small, such as "A one-page site for my bakery with opening hours and today's bread". Use the terminal that has the key:
+
+```bash
+node packages/cli/src/main.ts
+```
+
+1. **Models:** pick the model for all steps and give the name of the variable, such as `ANTHROPIC_API_KEY`, not the key. Set a low limit for cost, such as $5, and one hour.
+2. **Your idea:** write it on the start page and answer the questions.
+3. **Brief:** read it before you approve it. Everything after this is built and tested against it.
+4. **Look:** pick one of the three.
+5. **Building:** you can close the page. Studio goes on as long as the terminal is open. Ctrl+C stops it, and `studio` picks the app up again later.
+6. **Done:** the Tests tab has the proof. Your app lies in `~/Studio`.
+
+**What it costs isn't known yet**, because nobody has built a real app with a cloud model so far. Studio adds up what the agents report after each job and stops before the next one when your limit is reached. If an agent reports nothing, the header says so, and only the vendor's page tells you.
+
+**Good to note down for the first runs:** which step failed, how many tries it took, what it cost, and whether you'd have accepted the site yourself. The app's `studio/evidence/index.html` and `.studio/journal.jsonl` hold the rest.
 
 ## What is sent
 
