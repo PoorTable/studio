@@ -1,5 +1,7 @@
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, realpathSync } from 'node:fs'
 import { mkdtempDisposable } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -7,7 +9,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { text } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
-import { promisify } from 'node:util'
+import { endJob, markJob, processesOf } from './mac-jobs.ts'
 import { allowBrowser, allowServer } from './mac-rules.ts'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
 import { isInside, nodePaths } from './paths.ts'
@@ -16,6 +18,7 @@ import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
 
 export interface ConfinedProcess {
+  pid: number
   stdin: Writable
   stdout: Readable
   stderr: Readable
@@ -25,7 +28,8 @@ export interface ConfinedProcess {
 }
 
 export interface Boundary {
-  start(command: string[], env: Record<string, string>): Promise<ConfinedProcess>
+  /** `job` is any unique name for what this starts. */
+  start(command: string[], env: Record<string, string>, job?: string): Promise<ConfinedProcess>
   refusals(): Refusal[]
   /** Stops every process, then lifts the limits. */
   close(): Promise<void>
@@ -49,7 +53,7 @@ export async function checkBoundary(): Promise<{ problems: string[]; warnings: s
   if (problems.length > 0 && process.platform === 'linux') {
     problems.push('To install what is missing: sudo apt-get install bubblewrap socat ripgrep')
   }
-  if (problems.length === 0 && process.platform === 'linux' && !isOpen) problems.push(...await tryOut())
+  if (problems.length === 0 && !isOpen) problems.push(...await tryOut())
   return { problems, warnings }
 }
 
@@ -60,10 +64,17 @@ async function tryOut(): Promise<string[]> {
     workingCopy: folder.path, agentHome: folder.path, tempDir: folder.path, readable: [], hosts: [], localPorts: [],
   })
   try {
-    const { exited, stderr } = await boundary.start(['true'], {})
-    const [{ code }, said] = await Promise.all([exited, text(stderr)])
-    if (code === 0) return []
-    return [`The sandbox can't start on this computer. It said: ${said.trim()}`, "On Ubuntu, AppArmor's rules cause this. docs/linux.md says how to allow it."]
+    const job = randomUUID()
+    const { pid, stdin, stdout, stderr, exited } = await boundary.start(['cat'], {}, job)
+    const said = text(stderr)
+    stdin.on('error', () => {}).write('hello') // It may have ended already.
+    await Promise.race([once(stdout, 'data'), exited])
+    const own = process.platform === 'darwin' ? await processesOf(job, [pid, process.pid]) : [pid]
+    stdin.end()
+    if ((await exited).code !== 0) {
+      return [`The sandbox can't start on this computer. It said: ${(await said).trim()}`, ...(process.platform === 'linux' ? ["On Ubuntu, AppArmor's rules cause this. docs/linux.md says how to allow it."] : [])]
+    }
+    return own.join() === String(pid) ? [] : ["Studio can't tell an agent's programs from yours on this version of macOS, so it couldn't stop them."]
   } finally {
     await boundary.close()
   }
@@ -84,7 +95,6 @@ export async function openBoundary(requested: Policy & { serves?: Served }, onRe
 
 async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void): Promise<Boundary> {
   const { workingCopy, agentHome, tempDir, serves } = policy
-  const openedAt = Date.now()
   const refused = refusalList(onRefusal)
 
   const store = SandboxManager.getSandboxViolationStore()
@@ -111,15 +121,16 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
   }
 
   return {
-    async start(command, env) {
+    async start(command, env, job = randomUUID()) {
       assertOpen()
       // The sandbox sets these itself, so ours go inside it.
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
       // On Linux every job has a network of its own, without the ports of this computer.
       if (process.platform === 'linux' && (policy.localPorts.length > 0 || serves)) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
       let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash', withSockets)
-      // On Linux a job can do all this anyway, in its own network.
       if (process.platform === 'darwin') {
+        line = markJob(line, job)
+        // On Linux a job can do all this anyway, in its own network.
         if (policy.ownServers) line = allowOwnServers(line, await takenPorts())
         if (serves) line = allowServer(line, serves.port)
         if (policy.browser) line = allowBrowser(line)
@@ -146,15 +157,24 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
         child.once('error', reject)
       })
       const confined: ConfinedProcess = {
+        pid: child.pid!,
         stdin: child.stdin,
         stdout: child.stdout,
         stderr: child.stderr,
         exited,
         async stop() {
-          if (child.pid) await stopGroup(child.pid)
-          await stopStragglers([workingCopy, agentHome, tempDir], openedAt)
-          SandboxManager.cleanupAfterCommand()
-          running.delete(confined)
+          try {
+            if (!child.pid) return
+            if (process.platform !== 'darwin') return await stopGroup(child.pid)
+            // The program we started may not be in its sandbox yet. Until we've seen it end, its group is surely its own.
+            const signal = (name: NodeJS.Signals) => child.exitCode === null && child.signalCode === null && signalGroup(child.pid!, name)
+            signal('SIGTERM')
+            await endJob(job, GRACE_MS)
+            signal('SIGKILL')
+          } finally {
+            SandboxManager.cleanupAfterCommand()
+            running.delete(confined)
+          }
         },
       }
       running.add(confined)
@@ -215,7 +235,7 @@ function jobPath(path: string, { workingCopy, agentHome, tempDir, readable, priv
   return [...new Set(folders)].join(':')
 }
 
-/** Asks a process group to end, then ends it. */
+/** Asks a process group to end, then ends it. On Linux, that ends the whole sandbox. */
 async function stopGroup(group: number): Promise<void> {
   if (!signalGroup(group, 'SIGTERM')) return
   const deadline = performance.now() + GRACE_MS
@@ -233,56 +253,4 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
   } catch {
     return false
   }
-}
-
-/**
- * Ends processes that left their group, which agents do when they start a server.
- * They're found by the folder they run in. On Linux the sandbox ends them itself.
- *
- * People may work in the same folder, so this spares whatever is older than the job or runs in a
- * terminal. A job can't get a terminal.
- */
-async function stopStragglers(folders: string[], since: number): Promise<void> {
-  if (process.platform !== 'darwin') return
-  for (let round = 0; round < 5; round++) {
-    const found = await withoutTerminal(await processesIn(folders), since)
-    if (found.length === 0) return
-    for (const pid of found) {
-      try {
-        process.kill(pid, 'SIGKILL')
-      } catch {
-        // It ended by itself.
-      }
-    }
-    await wait(50)
-  }
-}
-
-async function processesIn(folders: string[]): Promise<number[]> {
-  const { stdout: listing } = await promisify(execFile)('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-u', String(process.getuid!()), '-Fpn'],
-    // Without a UTF-8 locale it prints é as \xc3\xa9.
-    { maxBuffer: 64 * 1024 * 1024, env: { LC_ALL: 'en_US.UTF-8' } })
-    // It exits with 1 when it can't look at some process, and still prints the rest.
-    .catch((error: { stdout: string }) => error)
-  const found: number[] = []
-  let pid = 0
-  for (const line of listing.split('\n')) {
-    if (line.startsWith('p')) pid = Number(line.slice(1))
-    const folder = line.startsWith('n') ? line.slice(1) : undefined
-    if (folder && pid !== process.pid && isInside(folder, folders)) found.push(pid)
-  }
-  return found
-}
-
-/** Those of these processes that have no terminal and started since then. */
-async function withoutTerminal(pids: number[], since: number): Promise<number[]> {
-  if (pids.length === 0) return []
-  const { stdout: listing } = await promisify(execFile)('/bin/ps', ['-o', 'pid=,tty=,lstart=', '-p', pids.join()], { env: { LC_ALL: 'C', TZ: 'UTC' } })
-    // It exits with 1 when one of them has ended.
-    .catch((error: { stdout: string }) => error)
-  // 41502 ??  Tue Dec 29 10:43:02 2026
-  return listing.split('\n').flatMap((line) => {
-    const [, pid, terminal, started] = /^\s*(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line) ?? []
-    return terminal === '??' && Date.parse(`${started} UTC`) >= Math.floor(since / 1000) * 1000 ? [Number(pid)] : []
-  })
 }

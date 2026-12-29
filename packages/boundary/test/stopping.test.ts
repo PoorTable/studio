@@ -34,6 +34,19 @@ test('stop ends a server that moved to its own process group', async (t) => {
   await assertStopped(beat)
 })
 
+test('stop ends a program that also left the folder', async (t) => {
+  // Writes through a file that is already open, so only its sandbox still says where it belongs.
+  const leave = `
+    const beat = require('node:fs').openSync('beat', 'a')
+    process.chdir('/')
+    setInterval(() => require('node:fs').writeSync(beat, 'x'), 50)`
+  const start = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(leave)}], { detached: true, stdio: 'ignore' }).unref()`
+  const { child, beat } = await startBeating(t, [process.execPath, '-e', start])
+  assert.equal((await child.exited).code, 0)
+  await child.stop()
+  await assertStopped(beat)
+})
+
 test('stop finds leftovers in a folder with accented letters', async (t) => {
   const { child, beat } = await startBeating(t, [process.execPath, '-e', LEAVE_GROUP], 'café ünï')
   await child.stop()
@@ -66,20 +79,29 @@ test('closing while a program is starting leaves nothing running', async (t) => 
 
 test("stop leaves the user's own programs in the same folder alone", async (t) => {
   const { copy, open } = pretendHome(t)
-  const own = (command: string, args: string[], cwd: string) => {
-    const program = spawn(command, args, { cwd, stdio: 'ignore', detached: true })
+  const own = () => {
+    const program = spawn('sleep', ['60'], { cwd: copy, stdio: 'ignore', detached: true })
     t.after(() => program.kill('SIGKILL'))
     return program
   }
-  const editor = own('sleep', ['60'], copy) // Has no terminal, but started before the job.
-  await wait(1100) // Start times are whole seconds.
-  const child = await (await open()).start(['true'], {})
-  // Opened later, in a terminal, which `script` makes on macOS. Linux only stops what is in the sandbox.
-  const terminal = process.platform === 'darwin'
-    ? own('script', ['-q', '/dev/null', 'sh', '-c', 'cd "$1" && exec sleep 60', 'sh', copy], '/')
-    : own('sleep', ['60'], copy)
-  await wait(300)
+  const before = own()
+  const boundary = await open()
+  const child = await boundary.start(['sh', '-c', LOOP], {})
+  await t.waitFor(() => assert.ok(existsSync(join(copy, 'beat'))), { timeout: 10_000 })
+  const later = own() // As an editor starts its language server.
   await child.stop()
-  await wait(300)
-  assert.deepEqual([editor.exitCode ?? editor.signalCode, terminal.exitCode ?? terminal.signalCode], [null, null])
+  await assertStopped(join(copy, 'beat'))
+  assert.deepEqual([before, later].map(({ exitCode, signalCode }) => exitCode ?? signalCode), [null, null])
+})
+
+test('stop ends one program of a boundary and leaves the others', async (t) => {
+  const { copy, open } = pretendHome(t)
+  const boundary = await open()
+  const first = await boundary.start(['sh', '-c', LOOP], {})
+  const second = await boundary.start(['cat'], {})
+  await t.waitFor(() => assert.ok(existsSync(join(copy, 'beat'))), { timeout: 10_000 })
+  await first.stop()
+  await assertStopped(join(copy, 'beat'))
+  second.stdin.end()
+  assert.equal((await second.exited).code, 0)
 })
