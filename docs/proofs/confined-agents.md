@@ -55,4 +55,21 @@ The same attempt was repeated on this branch against the real Ollama. Sent strai
 - LM Studio itself. Its gate and its advice are only tested against a stand-in server.
 - the one-page site (task 8, step 3)
 - the escape attempts of task 7, step 3, with a real agent
-- Linux. OpenCode's habit of skipping the proxy probably cuts it off from Ollama there, because a job has a network of its own.
+- any real agent or model on Linux. There, only Studio's own tests have run, with a stand-in agent.
+
+## Linux, 29 December 2026
+
+**Setup:** GitHub's Ubuntu 26.04 machine, Node 24.5.0, bubblewrap 0.11.1. The tests run there with every push (`.github/workflows/test.yml`). No key, no AI model.
+
+**Result:** 122 tests pass and none fail. 4 are skipped, because they are about macOS only. The first run had 45 failures, from these causes:
+
+1. **Ubuntu keeps the sandbox from starting.** Studio found no problem, and then every job crashed. It now tries the sandbox first, says what is wrong and points to [the guide](../linux.md). The guide's rule for `bubblewrap` is narrower than switching the protection off for the whole system, and the tests run with it.
+2. **Agents that skip the proxy couldn't reach a local model.** OpenCode is one. On Linux a job has a network of its own, where the gate's port doesn't exist. A small relay (`packages/boundary/src/relay.ts`) now runs inside the job and passes that one port on through the sandbox's proxy, which still decides.
+3. **A job couldn't reach its own server through the proxy.** With the relay, local addresses no longer go through it.
+4. **Two tests passed on more text than Linux allows in one variable.** Only the tests did that.
+
+**What is different from macOS:**
+
+- A program that closes its output but keeps running isn't noticed. The sandbox's own processes keep the channel open, so the job ends at its time limit.
+- `/tmp` is readable for jobs, so a job can read what other programs leave there for everyone.
+- Studio can't list which files a job was refused, because Linux doesn't report them.

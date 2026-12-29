@@ -53,6 +53,7 @@ package.json, tsconfig.json, LICENSE, .gitignore, .github/workflows/test.yml
 packages/boundary/src/
   policy.ts       what a job may touch, and its translation to sandbox settings
   quote.ts        safe shell quoting
+  relay.ts        passes a local port on into a Linux job
   paths.ts        whether a path is in a folder, and what Node needs
   own-servers.ts  the macOS rules for a job that runs a server of its own
   refusals.ts     the list of what a job wasn't allowed to do
@@ -221,11 +222,11 @@ test('a second boundary is refused while one is open', async () => {
   - Resolve every policy path with `realpathSync` first; macOS links `/tmp` to `/private/tmp`.
   - `SandboxManager.initialize(config, ask, true)`. `ask({ host, port })` records a network refusal and returns `false`.
   - Start with `spawn(await SandboxManager.wrapWithSandbox(inner), { shell: '/bin/bash', detached: true, cwd: workingCopy, env })`, where `env` is exactly `PATH`, `LANG`, `HOME` (the agent home), `NODE_USE_ENV_PROXY=1` and the caller's variables.
-  - `inner` is `shellQuote(['env', 'TMPDIR=<tempDir>', ...command])`, because the sandbox otherwise points `TMPDIR` at a shared folder. **On Linux only**, also add `NO_PROXY=` and `no_proxy=`: the sandbox has its own network there, so a local model is reachable only through the proxy.
+  - `inner` is `shellQuote(['env', 'TMPDIR=<tempDir>', ...command])`, because the sandbox otherwise points `TMPDIR` at a shared folder. **On Linux only**, when the job may use a port of this computer, start the command through `relay.ts`: the sandbox has its own network there, and agents such as OpenCode skip the proxy for local addresses.
   - Read file refusals from `getSandboxViolationStore()`, matching `/deny\S*\s+file-\S+\s+(.+)$/`. Linux reports none; there, the failed write is the only sign.
   - `stop()` signals the whole process group: `SIGTERM`, then `SIGKILL` after 5 seconds. That isn't enough on macOS: a server started in its own group survives it (tried on this Mac). So then also end each of the user's processes whose current folder is inside `workingCopy` or `tempDir`, found with `lsof -a -d cwd -u <uid> -Fpn` (about 0.4 s). On Linux the sandbox's own process namespace ends them. Call `cleanupAfterCommand()` afterwards.
   - Known limit: on macOS a process that leaves its group *and* changes folder isn't found. It stays confined and loses its network, but could still write to the working copy.
-  - `checkBoundary()` uses `isSupportedPlatform()` and `checkDependencies()`. On Linux, a missing tool adds `sudo apt-get install bubblewrap socat ripgrep` to its problem text.
+  - `checkBoundary()` uses `isSupportedPlatform()` and `checkDependencies()`. On Linux, a missing tool adds `sudo apt-get install bubblewrap socat ripgrep` to its problem text. If all are there, it runs `true` inside the limits, because Ubuntu has the tools and still blocks them.
 
 - [ ] **Step 4: Run** the tests again. Expected: 12 pass. Don't loosen a test to make it pass; if the package can't do something, stop and report it.
 - [ ] **Step 5: Commit** `confine processes with the operating system`
@@ -433,16 +434,16 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 
 ### Task 6: The same tests on macOS and Linux
 
-**Files:** Create `.github/workflows/test.yml`
+**Files:** Create `.github/workflows/test.yml`, `docs/linux.md`, `packages/boundary/linux/studio-bwrap`, `packages/boundary/src/relay.ts`
 
-**Check first on Linux** (found in the review of tasks 1–5, not run there yet):
-- Jobs start when Studio itself is installed under `/home`. `policy.ts` opens the sandbox package's helper folder for this.
-- OpenCode never uses a proxy for 127.0.0.1, and on Linux a job has a network of its own, so it probably can't reach the gate to a local model there.
-- `/tmp` is still readable for jobs. Hiding it also hides the sandbox package's sockets, so open those before adding `/tmp` to the private folders.
+**Found in the review of tasks 1–5:**
+- Jobs start when Studio itself is installed under `/home`. Tested.
+- OpenCode never uses a proxy for 127.0.0.1, and on Linux a job has a network of its own. The relay solves this. Tested with `curl`, not with OpenCode itself.
+- **Open:** `/tmp` is still readable for jobs. Hiding it also hides the sandbox package's sockets, so open those before adding `/tmp` to the private folders.
 
-- [ ] **Step 1: Write the workflow.** Matrix of `macos-latest` and `ubuntu-latest`, Node 24. On Ubuntu first run `sudo apt-get install -y bubblewrap socat ripgrep` and `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Then `npm ci`, `npm run typecheck`, `npm test`. No secrets.
-- [ ] **Step 2: Commit** `test on macOS and Linux`
-- [ ] **Step 3: Ask the user** whether to put the repository on GitHub, and whether public or private. Linux is unproven until this runs, because this Mac has no Linux to test on. If they say no, write "Linux: not tested" in `docs/proofs/confined-agents.md`.
+- [x] **Step 1: Write the workflow.** `ubuntu-latest` only for now, Node 24.5.0. The user agreed to leave macOS out, because it uses up GitHub's free minutes much faster and is tested on this Mac. Install `bubblewrap socat ripgrep`, check that Studio reports Ubuntu's block, allow the sandbox as `docs/linux.md` says. Then `npm test`. No secrets.
+- [x] **Step 2: Commit**
+- [x] **Step 3: Ask the user** (yes, private; results are in `docs/proofs/confined-agents.md`) whether to put the repository on GitHub, and whether public or private. Linux is unproven until this runs, because this Mac has no Linux to test on. If they say no, write "Linux: not tested" in `docs/proofs/confined-agents.md`.
 
 ---
 

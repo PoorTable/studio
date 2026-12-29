@@ -2,7 +2,7 @@ import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import assert from 'node:assert/strict'
 import { existsSync, lstatSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { checkBoundary, openBoundary } from '../src/index.ts'
@@ -128,8 +128,9 @@ test("a private temp folder is closed, except for Apple's list of its own tools"
   assert.equal((await run(['cat', join(shared, 'letter.txt')])).stdout, '')
 })
 
-test('reaches the allowed local port and no other', async (t) => {
-  const { policy, run } = pretendHome(t)
+test('reaches the allowed local port and no other, also when Studio is installed in a private folder', async (t) => {
+  const { home, policy, run } = pretendHome(t)
+  policy.privateRoots = [home, resolve(import.meta.dirname, '../../..')]
   const hello = () => listen(t, createServer((_, response) => response.end('hello')))
   const [allowed, other] = [await hello(), await hello()]
   policy.localPorts = [allowed]

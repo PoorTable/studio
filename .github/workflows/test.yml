@@ -44,3 +44,10 @@ jobs:
           sudo apparmor_parser -r /etc/apparmor.d/studio-bwrap
           node packages/cli/src/main.ts doctor
       - run: npm test
+      - name: Undo it, as docs/linux.md says
+        run: |
+          sudo apparmor_parser -R /etc/apparmor.d/studio-bwrap
+          sudo rm /etc/apparmor.d/studio-bwrap /etc/apparmor.d/disable/bwrap-userns-restrict
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          code=0; node packages/cli/src/main.ts doctor || code=$?
+          test $code -eq 2
