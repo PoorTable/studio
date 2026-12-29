@@ -7,4 +7,4 @@
 }
 
 .box { composes: box from './tick.module.css'; appearance: none; cursor: pointer; }
-.error { color: var(--color-danger); font-weight: var(--weight-strong); }
+.error { display: block;  color: var(--color-danger); font-weight: var(--weight-strong); }

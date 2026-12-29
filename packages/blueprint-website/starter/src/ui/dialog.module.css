@@ -12,7 +12,7 @@
 .dialog::backdrop { background: var(--color-background); opacity: 0.85; }
 .dialog[open] { display: flex; flex-direction: column; gap: var(--space-5); }
 .top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
-.title { font-size: var(--size-heading); }
+.title { padding-top: var(--space-1); font-size: var(--size-subheading); }
 
 .close {
   width: var(--height-control);

@@ -17,4 +17,19 @@
 .control[aria-invalid] { border-color: var(--color-danger); box-shadow: inset 0 0 0 var(--line-thin) var(--color-danger); }
 
 textarea.control { resize: vertical; }
-select.control { cursor: pointer; }
+
+.select { position: relative; display: block; }
+.select .control { padding-right: var(--space-7); appearance: none; cursor: pointer; }
+
+.select::after {
+  content: '';
+  position: absolute;
+  right: var(--space-4);
+  bottom: calc(var(--height-control) / 2);
+  width: var(--icon-small);
+  height: var(--icon-small);
+  background: currentColor;
+  clip-path: polygon(10% 32%, 22% 20%, 50% 50%, 78% 20%, 90% 32%, 50% 74%);
+  transform: translateY(50%);
+  pointer-events: none;
+}

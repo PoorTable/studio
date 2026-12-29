@@ -35,7 +35,7 @@ const DENSITY = {
  */
 const SHAPES = {
   sharp: {
-    radius: { small: 0, control: 0, field: 0, card: 0, row: 0 },
+    radius: { small: 0, tick: 0, control: 0, field: 0, card: 0, row: 0 },
     line: { card: 0, 'card-top': 2, row: 1, control: 1, header: 2 },
     fill: { card: 'background', field: 'background', hero: 'background', title: 'background', side: 'background', button: 'primary' },
     inset: { card: 0, row: 0, 'row-gap': 0 },
@@ -43,7 +43,7 @@ const SHAPES = {
     display: 1.3, art: 0, beside: false, sectionTitle: 15, shadow: 0,
   },
   soft: {
-    radius: { small: 6, control: 9, field: 9, card: 16, row: 0 },
+    radius: { small: 6, tick: 6, control: 9, field: 9, card: 16, row: 0 },
     line: { card: 1, 'card-top': 1, row: 1, control: 1, header: 1 },
     fill: { card: 'surface', field: 'surface', hero: 'surface', title: 'surface', side: 'surface', button: 'primary' },
     inset: { card: 5, row: 5, 'row-gap': 0 },
@@ -51,7 +51,7 @@ const SHAPES = {
     display: 1, art: 20, beside: false, sectionTitle: 72, shadow: 0.06,
   },
   round: {
-    radius: { small: 999, control: 999, field: 18, card: 32, row: 24 },
+    radius: { small: 999, tick: 8, control: 999, field: 18, card: 32, row: 24 },
     line: { card: 0, 'card-top': 0, row: 0, control: 2, header: 0 },
     fill: { card: 'surface', field: 'surface', hero: 'background', title: 'primary', side: 'accent', button: 'on-accent' },
     inset: { card: 6, row: 5, 'row-gap': 2 },
