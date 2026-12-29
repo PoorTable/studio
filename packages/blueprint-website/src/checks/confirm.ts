@@ -1,15 +1,16 @@
 import type { Checks } from '@studio/project'
-import { assertBrowser, runBrowser } from './browser.ts'
+import { WIDTH_OF } from '../../inside/results.ts'
+import { assertBrowser, runBrowser, type Ran } from './browser.ts'
 import { shortList } from './failures.ts'
+import { judgeMissing } from './judge-missing.ts'
 import { openRooms } from './rooms.ts'
 import { reasonsNotBuilt, testableCriteria, withoutTest } from './run.ts'
 import { scopeProblems } from './scope.ts'
 import { openSite } from './site.ts'
 import { runStatic } from './static.ts'
-import { judgeMissing } from './judge-missing.ts'
 
 /** Nothing is built, so what a test looks for isn't there, however long it waits. */
-const PATIENCE_MS = 1500
+const PATIENCE_MS = 1000
 
 /** See `Checks` in `packages/project`. */
 export const confirmFailing: Checks['confirmFailing'] = async (request, signal) => {
@@ -35,8 +36,16 @@ export const confirmFailing: Checks['confirmFailing'] = async (request, signal) 
     if (own.length === 0) return refused([])
     const broken = await site.then(() => [], reasonsNotBuilt)
     if (broken.length > 0) return refused(broken.map((reason) => `The project didn't work before these tests: ${reason}`))
-    const ran = await runBrowser(copy, await rooms.open('browser'), await site, { tests: own, isRecording: false, pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, stop)
-    return refused(judgeMissing(own, ran))
+    /** Waiting for what isn't there takes most of the time, so a test that failed at one width doesn't run at the other. */
+    let left = own
+    const runs: Ran[] = []
+    for (const project of Object.keys(WIDTH_OF)) {
+      if (left.length === 0) break
+      const ran = await runBrowser(copy, await rooms.open(`browser-${runs.length}`), await site, { tests: left, projects: [project], pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, stop)
+      runs.push(ran)
+      left = left.filter(({ file, title }) => ran.result?.tests.some((each) => each.file === file && each.title === title && each.status === 'passed'))
+    }
+    return refused(judgeMissing(own, runs))
   } finally {
     over.abort(new Error('The round is over.'))
     await site.then((each) => each.stop(), () => {})

@@ -28,7 +28,8 @@ export async function runStatic({ copy, base, task }: CheckRequest, rooms: Rooms
     await writeFile(file, await git(copy, ['cat-file', 'blob', hash]))
   }
   const { result, timedOut, output } = await runIn(room, ['node', '.studio/static.ts', before, ...task.criteria], { timeLimitMs: TIME_LIMIT_MS, signal })
-  if (!result) throw new Error(timedOut ? "Reading the project's code took longer than 3 minutes. Try again when the computer has less to do." : `Studio's own checks stopped: ${output.slice(-1000)}`)
+  // A file can be written so that reading it never ends or breaks the reader.
+  if (!result) return { code: [timedOut ? 'Reading the code took longer than 3 minutes. Write it more simply.' : `Reading the code stopped with an error. Write it more simply. ${output.slice(-300)}`], modules: [], design: [], tests: [], testProblems: ["The tests couldn't be read. Write them more simply."] }
   const { code, modules, design, tests } = result as { code: Lines; modules: Lines; design: Lines; tests: { tests: ReadTest[]; problems: { file: string; line: number; text: string }[] } }
   return {
     code: failuresIn(code), modules: failuresIn(modules), design: failuresIn(design), tests: tests.tests,

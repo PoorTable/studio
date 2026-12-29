@@ -1,6 +1,6 @@
 import type { Checks, CheckRequest, CriterionResult } from '@studio/project'
 import type { ReadTest } from '../../inside/read-tests.ts'
-import type { UnitResult } from '../../inside/results.ts'
+import { WIDTH_OF, type UnitResult } from '../../inside/results.ts'
 import { appearanceFailures } from './appearance.ts'
 import { assertBrowser, runBrowser, type Ran } from './browser.ts'
 import { buildFailures, siteErrors } from './build-output.ts'
@@ -71,7 +71,7 @@ export const run: Checks['run'] = async (request, onResult, signal) => {
         if (problems.length > 0) return problems
         const [site, room] = await Promise.all([work.site, rooms.open('browser')])
         const pages = fixedPages(tree.keys())
-        ran = await start(runBrowser(copy, room, site, { tests, isRecording: false, pages: true, patienceMs: PATIENCE_MS, mostFailures: MOST_FAILURES }, stop))
+        ran = await start(runBrowser(copy, room, site, { tests, projects: Object.keys(WIDTH_OF), pages: true, patienceMs: PATIENCE_MS, mostFailures: MOST_FAILURES }, stop))
         shots = await shotsOf(ran, tests)
         const { failures, failed } = judgeBrowser({ tests, pages, ran, shown: shots })
         criteria = await criteriaResults(evidence, task.criteria, testable, tests, failed, shots)
@@ -84,7 +84,7 @@ export const run: Checks['run'] = async (request, onResult, signal) => {
         const chosen = worthRecording(testable, tests)
         const [failures, recorded] = await Promise.all([
           start(appearanceFailures({ request, tree, tests, shots, showBefore: (some) => showBefore(copy, base, rooms, some, stop) })),
-          chosen.length > 0 ? start(rooms.open('recording').then((room) => runBrowser(copy, room, site, { tests: chosen, isRecording: true, pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, stop))) : undefined,
+          chosen.length > 0 ? start(rooms.open('recording').then((room) => runBrowser(copy, room, site, { tests: chosen, projects: ['recording'], pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, stop))) : undefined,
         ])
         if (failures.length === 0 && recorded) criteria = await keepRecordings(evidence, criteria, chosen, recorded)
         return failures
@@ -125,13 +125,17 @@ async function unitFailures(copy: string, files: string[], rooms: Rooms, signal:
   return judgeUnit(tests, result as UnitResult | undefined, ended)
 }
 
-/** Pictures of the same tests on the project as it was before the task. */
+/** Pictures of the same tests on the project as it was before the task. None if that can't be built, so nothing excuses a difference. */
 async function showBefore(copy: string, base: string, rooms: Rooms, tests: ReadTest[], signal: AbortSignal): Promise<Awaited<ReturnType<typeof shotsOf>>> {
   const [siteRoom, room, now] = await Promise.all([rooms.open('site-before', base), rooms.open('browser-before', base), rooms.open('tests-now')])
   await copyTests(now.folder, room.folder)
-  const site = await openSite(copy, rooms, siteRoom, signal)
+  const site = await openSite(copy, rooms, siteRoom, signal).catch((error) => {
+    if (error instanceof NotBuilt) return null
+    throw error
+  })
+  if (!site) return { has: () => false, get: () => undefined }
   try {
-    return await shotsOf(await runBrowser(copy, room, site, { tests, isRecording: false, pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, signal), tests)
+    return await shotsOf(await runBrowser(copy, room, site, { tests, projects: Object.keys(WIDTH_OF), pages: false, patienceMs: PATIENCE_MS, mostFailures: 0 }, signal), tests)
   } finally {
     await site.stop()
   }

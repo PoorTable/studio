@@ -4,6 +4,7 @@ import type { BrowserResult, BrowserTest, UnitResult } from '../inside/results.t
 import { buildFailures, siteErrors } from '../src/checks/build-output.ts'
 import { shortList } from '../src/checks/failures.ts'
 import { judgeAccessibility, judgeBrowser, type Shown } from '../src/checks/judge-browser.ts'
+import { judgeMissing } from '../src/checks/judge-missing.ts'
 import { judgeUnit } from '../src/checks/judge-unit.ts'
 import { pageFor } from '../src/checks/pages.ts'
 
@@ -139,4 +140,19 @@ test('accessibility names the page and each problem once', () => {
 test('an address leads to the file of its page', () => {
   const files = ['src/app/page.tsx', 'src/app/habits/new/page.tsx', 'src/app/habits/[id]/page.tsx', 'src/app/(shop)/cart/page.tsx', 'src/app/docs/[...path]/page.tsx', 'src/app/habits/list.tsx']
   for (const [path, file] of [['/', files[0]], ['/habits/new', files[1]], ['/habits/12', files[2]], ['/cart', files[3]], ['/docs/a/b', files[4]], ['/habits', undefined], ['/habits/1/2', undefined]] as const) assert.equal(pageFor(path, files), file, path)
+})
+
+test('new tests have to run, and fail because something is missing', () => {
+  const run = (...tests: Partial<BrowserTest>[]) => ({ result: { status: 'failed', errors: [], tests: tests.map((each) => browserTest(each)) }, timedOut: false, output: '' })
+  const missing = { status: 'failed', failures: [{ line: 5, text: 'expect(locator).toBeVisible() failed' }] }
+  const wide = { project: '1280 px' }
+  assert.deepEqual(judgeMissing(read, [run(missing)]), [])
+  assert.deepEqual(judgeMissing(read, [run({}), run({ ...wide, ...missing })]), [])
+  same(judgeMissing(read, [run({}), run(wide)]), [/^tests\/acceptance\/R1\.spec\.ts:3 "R1\.1: a habit stays" passes already/])
+  same(judgeMissing(read, [run({ status: 'failed', failures: [{ line: 5, text: "TypeError: Cannot read properties of null" }] })]), [/^tests\/acceptance\/R1\.spec\.ts:5 .*can't work: TypeError/])
+  // What didn't run, or said that it should fail, shows nothing.
+  for (const odd of [run(), run({}), run(missing, missing), run({ ...missing, wantsStatus: 'failed' }), run({ status: 'skipped' }), run({ status: 'interrupted' })]) assert.equal(judgeMissing(read, [odd]).length, 1)
+  same(judgeMissing(read, [{ result: undefined, timedOut: false, output: '1 failed' }]), [/without a result/])
+  same(judgeMissing(read, [run({}), { result: undefined, timedOut: true, output: '' }]), [/didn't finish/])
+  same(judgeMissing(read, [{ result: { status: 'failed', tests: [], errors: [{ file: null, line: null, text: 'SyntaxError: x' }] }, timedOut: false, output: '' }]), [/SyntaxError: x/])
 })
