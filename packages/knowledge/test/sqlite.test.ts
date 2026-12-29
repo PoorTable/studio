@@ -1,23 +1,9 @@
+import { loadSqlite } from '@studio/project'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadSqlite } from '../src/sqlite.ts'
 import { save, search, store } from './fixture.ts'
 
-// Stands in for other versions of Node: ones that warn, and ones whose SQLite was built differently.
-
-test('only the notice about SQLite is kept back', (t) => {
-  const real = process.getBuiltinModule
-  const warned: string[] = []
-  t.mock.method(process, 'emitWarning', (warning: string) => { warned.push(warning) })
-  t.mock.method(process, 'getBuiltinModule', (name: string) => {
-    process.emitWarning('SQLite is an experimental feature and might change at any time', 'ExperimentalWarning')
-    process.emitWarning('something else')
-    return real(name)
-  })
-  assert.ok(loadSqlite())
-  process.emitWarning('afterwards: SQLite is an experimental feature')
-  assert.deepEqual(warned, ['something else', 'afterwards: SQLite is an experimental feature'])
-})
+// Stands in for a Node whose SQLite was built differently.
 
 test('without full text search, a search finds nothing and says so', (t) => {
   const { knowledge } = store(t)

@@ -1,8 +1,8 @@
+import { loadSqlite } from '@studio/project'
 import { createHash } from 'node:crypto'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { kind } from './safe-files.ts'
-import { loadSqlite } from './sqlite.ts'
 
 /** The words of one lesson or guide, as `words` gives them. */
 export interface Row { key: string; title: string; body: string }
