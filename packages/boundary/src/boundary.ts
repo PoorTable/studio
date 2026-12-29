@@ -133,9 +133,9 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
       let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...inner.command]), '/bin/bash', withSockets)
       if (process.platform === 'darwin') {
         line = markJob(line, job)
-        // On Linux a job can do all this anyway, in its own network.
-        if (policy.ownServers) line = allowOwnServers(line, await takenPorts())
+        // On Linux a job can do all this anyway, in its own network. What comes last here comes first in the rules.
         if (serves) line = allowServer(line, serves.port)
+        if (policy.ownServers) line = allowOwnServers(line, await takenPorts())
         if (policy.browser) line = allowBrowser(line)
       }
       assertOpen()

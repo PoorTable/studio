@@ -11,7 +11,11 @@ const OUTPUT_LIMIT = 200_000
 /** Longer than a helper takes to end a stubborn job. */
 const STOP_LIMIT_MS = 10_000
 
-interface HelperJob {
+export interface HelperJob {
+  /** The unique name of what it starts. */
+  name: string
+  /** Settles once nobody but the job can answer on its port. Only on Linux. */
+  doorOpen: Promise<void>
   /** How the command ended, or null when it was stopped. Settles once nothing of it is left. */
   ended: Promise<number | null>
   stop(): void
@@ -37,6 +41,7 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
   let output = ''
   let errors = ''
   const refused: Refusal[] = []
+  const door = Promise.withResolvers<void>()
   let result: { ended: number | null } | { failed: string } | undefined
   helper.on('message', (report: Report) => {
     if ('output' in report) {
@@ -44,6 +49,8 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
       onOutput?.(report.output)
     } else if ('refused' in report) {
       refused.push(report.refused)
+    } else if ('door' in report) {
+      door.resolve()
     } else {
       result = report
     }
@@ -76,5 +83,5 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
     }, STOP_LIMIT_MS)
   }
   if (helper.connected) helper.send({ ...order, job } satisfies Order, () => {}) // If it has gone, 'close' says so.
-  return { ended, stop, output: () => output, refusals: () => [...refused] }
+  return { name: job, doorOpen: door.promise, ended, stop, output: () => output, refusals: () => [...refused] }
 }

@@ -17,6 +17,8 @@ export interface Order {
 }
 
 export type Report =
+  /** Nobody else can answer on the port now. Only on Linux. */
+  | { door: 'open' }
   | { output: string }
   | { refused: Refusal }
   /** How the command ended. Null when it was stopped. */
@@ -55,6 +57,7 @@ process.exit()
 async function carryOut({ job, policy, command, env, port }: Order): Promise<number | null> {
   const door = port !== undefined && process.platform === 'linux' ? await openDoor(port) : undefined
   try {
+    if (door) await report({ door: 'open' })
     const boundary = await openBoundary({ ...policy, ...(port !== undefined && { serves: { port, door } }) }, (refused) => void report({ refused }))
     try {
       if (isStopped) return null
