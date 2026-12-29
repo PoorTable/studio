@@ -69,7 +69,7 @@ export async function lookJob({ record, options }: App): Promise<WritingJob> {
         ].join('\n'),
       },
     ],
-    files: [{ path: 'look.yaml', form: `In this form. This example is about something else:\n\n${example(lookExample(fonts))}\n\n${PARTS}` }],
+    files: [{ path: 'look.yaml', form: `In this form. This example is about something else:\n\n${example(lookExample(fonts))}\n\n\`screen\` stands in the file once, after all directions and never inside one: every direction is shown on the same screen. ${PARTS}` }],
     commit: null,
     async use([text]) {
       const written = parseFile(Look, text!, 'look.yaml')
