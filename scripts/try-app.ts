@@ -8,7 +8,7 @@ import { mkdtempDisposable } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { assertStopped } from '../packages/boundary/test/helpers.ts'
+import { assertStopped, freePort } from '../packages/boundary/test/helpers.ts'
 import { fakeAgent } from '../packages/cli/test/fixture.ts'
 import { ROOT } from './compile.ts'
 import { startWatched, until, type Page } from './devtools.ts'
@@ -111,7 +111,7 @@ async function realStudio(): Promise<void> {
   const status = await studio.page(await studio.target(({ url }) => url.startsWith('studio-app://status/'), 'the message that Studio stopped'))
   await until(async () => assert.match(await text(status), /Studio stopped/))
   await picture(status, 'stopped')
-  await assertStopped(join(agentHome, 'beat'))
+  await until(() => assertStopped(join(agentHome, 'beat'))) // Its helper gives the job a few seconds.
   await status.click('.button')
   const again = await studio.page(await studio.target(isStudio, 'Studio\'s page after a new start'))
   await until(async () => assert.match(await text(again), /page about my cat/i))
@@ -125,8 +125,11 @@ async function realStudio(): Promise<void> {
   await until(() => assert.deepEqual(stillRunning(), []), 15_000)
   done('Quitting ends everything')
 
-  const killed = start()
+  const [forPage, forNode] = [await freePort(), await freePort()]
+  const killed = start(`--remote-debugging-port=${forPage}`, `--inspect=${forNode}`)
   await killed.target(isStudio, 'Studio\'s page')
+  for (const port of [forPage, forNode]) await assert.rejects(fetch(`http://127.0.0.1:${port}/json/list`), `port ${port} lets others in`)
+  done('No option opens a port that lets others into the window')
   killed.child.kill('SIGKILL')
   await until(() => assert.deepEqual(stillRunning(), []), 30_000)
   done('So does the end of the window\'s process')

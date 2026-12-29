@@ -39,8 +39,12 @@ export function startWatched(program: string, args: string[], env: NodeJS.Proces
   let count = 0
   const send = (method: string, params: object = {}, sessionId?: string) => new Promise<any>((resolve, reject) => {
     if (child.exitCode !== null || child.signalCode !== null) return reject(new Error(`The app has ended. It printed: ${says.all}`))
-    answers.set(++count, { resolve, reject })
-    input.write(`${JSON.stringify({ id: count, method, params, sessionId })}\0`)
+    const id = ++count
+    answers.set(id, { resolve, reject })
+    setTimeout(() => {
+      if (answers.delete(id)) reject(new Error(`The app didn't answer to ${method}. It printed: ${says.all}`))
+    }, 30_000).unref()
+    input.write(`${JSON.stringify({ id, method, params, sessionId })}\0`)
   })
 
   const targets = async (): Promise<Target[]> => (await send('Target.getTargets')).targetInfos

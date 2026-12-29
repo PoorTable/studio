@@ -54,8 +54,7 @@ function openWindow(): void {
     ...(process.platform === 'darwin' && { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 9, y: 12 } }),
     webPreferences: { ...SAFE, session: pages, preload: join(import.meta.dirname, 'preload.cjs') },
   })
-  if (maximized) window.maximize()
-  if (!isQuiet) window.once('ready-to-show', () => window.show())
+  if (!isQuiet) window.once('ready-to-show', () => (maximized ? window.maximize() : window.show())) // Both show it.
   setMenu(goTo)
 
   const { webContents } = window
@@ -105,7 +104,7 @@ function startStudio(): void {
       page = null
       views.closeAll() // What they show has ended with it.
       if (leaving !== 'not') return
-      const text = problem ?? `Your apps are still there, and go on from where they were. More is in ${LOG}`
+      const text = problem ?? `Your apps are still there, and go on from where they were. More is in ${LOG.replace(homedir(), '~')}`
       say({ title: wasOpen ? 'Studio stopped' : 'Studio can\'t start', text, button: wasOpen ? 'Start it again' : 'Try again' })
     },
   })
@@ -136,7 +135,6 @@ function leave(event: Electron.Event): void {
 }
 
 function bringForward(): void {
-  if (!app.isReady() || !window) return
   if (window.isMinimized()) window.restore()
   window.show()
 }
@@ -174,15 +172,16 @@ for (const call of CALLS) {
   })
 }
 
-if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', bringForward)
-  app.on('activate', bringForward)
-  app.on('before-quit', leave)
-  await app.whenReady()
+// Without waiting here: Electron gets ready only once this file has run to its end.
+if (app.requestSingleInstanceLock()) void app.whenReady().then(start)
+else app.exit(0) // The other one comes to the front.
+
+function start(): void {
   // The system is about to end everything, and mustn't wait. The engine stops by itself when this process is gone.
   powerMonitor.on('shutdown', () => { leaving = 'now' })
   openWindow()
+  app.on('second-instance', bringForward)
+  app.on('activate', bringForward)
+  app.on('before-quit', leave)
   startStudio()
-} else {
-  app.exit(0) // The other one comes to the front.
 }

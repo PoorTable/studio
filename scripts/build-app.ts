@@ -47,6 +47,9 @@ const [packed] = await packager({
     await switchOff(join(buildPath, isMac ? 'Electron.app' : 'electron'))
     // Here, because the packager would turn the links in Node's folder into ones to this computer.
     await putNode(join(buildPath, isMac ? 'Electron.app/Contents/Resources' : 'resources', 'node'), join(BUILD, 'downloads'), `${platform}-${arch}`)
+    for (const [from, name] of [[ROOT, 'LICENSE'], [ROOT, 'NOTICE'], [buildPath, 'LICENSE'], [buildPath, 'LICENSES.chromium.html']] as const) {
+      await cp(join(from, name), join(buildPath, isMac ? 'Electron.app/Contents/Resources' : 'resources', 'licences', from === ROOT ? 'studio' : 'electron', name))
+    }
   }],
   ...(isMac && {
     // Electron's own texts for the camera and the like. Studio asks for none of them.

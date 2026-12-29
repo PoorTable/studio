@@ -17,6 +17,12 @@ Studio treats everything from an agent or a generated project as untrusted. Thos
 
 `studio doctor <model> --escape` has a real agent try to break these limits, and looks at the result from outside. If the sandbox can't start, Studio doesn't run anything.
 
+## Studio's window
+
+The app shows Studio's page as ordinary web content: in Chromium's sandbox, without Node, and only at Studio's own address. It offers the page two calls, which show an app's folder and open its report. Each checks who calls, and works only after a click.
+
+A generated website gets a window and cookies of its own, no camera, no notifications and nothing from Studio. A link to another website opens in your browser, and only after a click. The window that shows reports runs no scripts.
+
 ## What it doesn't protect
 
 - **What you send to a model.** A cloud model gets the idea, brief, plan and code of the app it works on. Don't put secrets there.

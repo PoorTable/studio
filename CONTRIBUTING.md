@@ -37,8 +37,9 @@ Node runs the TypeScript as it is, so there is no build step. Each package does 
 | `blueprint-website` | What a website is: starter, looks and checks. The only one that knows Next.js |
 | `evidence` | The reports about what was proven |
 | `knowledge` | The lessons |
-| `page` | What you see in the browser |
+| `page` | What you see in the window |
 | `cli` | The `studio` command, which puts everything together |
+| `app` | The window, and Studio's engine as a process of its own. The only one that knows Electron |
 
 The [rules for every change](docs/tickets/README.md#rules-for-every-ticket) are short. Three matter most:
 
@@ -55,3 +56,21 @@ Node doesn't run TypeScript inside `node_modules`, so the published package hold
 ```bash
 npm run try-package
 ```
+
+## The app
+
+This builds `build/Studio.app` and a `.dmg` on macOS, or a folder and a `.tar.gz` on Linux. It downloads Electron from GitHub and Node from nodejs.org, and checks both:
+
+```bash
+npm run build-app
+```
+
+This builds it without the file to pass on, and tries it in the background with folders of its own. It starts no real agent and opens nothing in your browser:
+
+```bash
+npm run try-app
+```
+
+`npm test` needs neither Electron nor a screen. `node scripts/try-app.ts --built --pictures FOLDER` takes the app that is there already, and keeps pictures of its windows.
+
+The window runs `main.ts` in Electron. The engine runs `engine.ts` in the Node inside the app, because Electron can't stand in for Node any more: that is one of the things `build-app` switches off. The two only exchange the messages in `channel.ts`.

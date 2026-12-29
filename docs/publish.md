@@ -38,3 +38,14 @@ Everything is prepared up to these steps. They're the owner's, because they can'
 7. Change "Install" in `README.md` to `npm install -g @your-name/studio`, and `node packages/cli/src/main.ts` to `studio`.
 
 Try Studio with at least one cloud model first ([docs/try-cloud-agents.md](try-cloud-agents.md)). Until then, the README has to keep saying that no real run has been made.
+
+## The app
+
+Before others can download it:
+
+1. **What macOS knows the app by.** `local.studio.app` is a placeholder. Choose an address turned around, such as `com.your-name.studio`, and never change it afterwards.
+2. **A certificate.** Without one, macOS refuses to open a downloaded copy. "Developer ID Application" needs a paid Apple account. Afterwards Apple also has to check the app ("notarize"), which `build-app` doesn't do yet.
+
+   ```bash
+   npm run build-app -- --bundle-id com.your-name.studio --identity "Developer ID Application: Your Name (TEAM)"
+   ```
