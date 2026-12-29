@@ -1,0 +1,7 @@
+modules:
+  - name: habits
+    purpose: The habits and the days they were done
+    uses: []
+  - name: week
+    purpose: How the last seven days went
+    uses: [habits]
