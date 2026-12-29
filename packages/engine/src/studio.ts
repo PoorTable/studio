@@ -175,7 +175,7 @@ function firstReady(models: ModelInfo[]): Settings {
   const choiceFor = (stage: (typeof STAGES)[number]) => {
     const model = models.find(({ problem, suits }) => problem === null && (suits === null || suits.includes(stage)))
     const variable = model?.suggestedEnv
-    return model ? [{ model: model.id, localModel: null, passEnv: variable && process.env[variable] ? [variable] : [] }] : []
+    return model ? [{ model: model.id, localModel: model.localModel ?? null, passEnv: variable && process.env[variable] ? [variable] : [] }] : []
   }
   return {
     models: { questions: choiceFor('questions'), design: choiceFor('design'), planning: choiceFor('planning'), tests: choiceFor('tests'), building: choiceFor('building') },

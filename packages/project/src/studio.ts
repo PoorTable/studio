@@ -97,6 +97,8 @@ export interface ModelInfo {
   suits: Stage[] | null
   /** What else that test found, in words for the user, such as a context that's too small for building. */
   notes?: string[]
+  /** For a model on this computer: the one that this test was for, such as `qwen3:8b`. */
+  localModel?: string | null
 }
 
 /** An action that doesn't fit the app's state, or can't work. The message is for the user. */

@@ -7,8 +7,8 @@ export const STAGE_IDS = Object.keys(STAGES) as Stage[]
 /** A model as it's set up elsewhere in these settings, or as it's usually set up. */
 export function choiceOf(id: string, settings: Settings, models: ModelInfo[]): ModelChoice {
   const same = Object.values(settings.models).flat().find(({ model }) => model === id)
-  const { suggestedEnv } = models.find((model) => model.id === id) ?? {}
-  return same ?? { model: id, localModel: null, passEnv: suggestedEnv ? [suggestedEnv] : [] }
+  const { suggestedEnv, localModel } = models.find((model) => model.id === id) ?? {}
+  return same ?? { model: id, localModel: localModel ?? null, passEnv: suggestedEnv ? [suggestedEnv] : [] }
 }
 
 /** One model for every step. */

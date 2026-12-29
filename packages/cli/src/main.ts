@@ -2,13 +2,14 @@
 import { agentHomeFor, createAgentHome, launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
 import { checkBoundary, type Refusal } from '@studio/boundary'
 import { spawn } from 'node:child_process'
-import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
 import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
+import { saveFit } from './models.ts'
 
 const EXIT = { fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
 
@@ -125,7 +126,7 @@ async function doctor(id: ModelId, options: Options): Promise<number> {
     if (!options.json) printJob(job)
   }))
   if (!report) return EXIT.interrupted
-  await save(report)
+  await saveFit(report)
   if (options.json) console.log(JSON.stringify(report, null, 2))
   else printReport(report, launch)
   return report.suits.length === STEPS.length ? EXIT.fitForAll : EXIT.fitForFewer
@@ -193,12 +194,6 @@ function printBlocked(refusals: Refusal[]): void {
 /** Agents influence this text. Indenting every line keeps it apart from what Studio says. */
 function indent(text: string): string {
   return plainText(text).trimEnd().split('\n').map((line) => `    ${line}`).join('\n')
-}
-
-async function save(report: FitReport): Promise<void> {
-  const folder = join(studioHome(), 'doctor')
-  await mkdir(folder, { recursive: true, mode: 0o700 })
-  await writeFile(join(folder, `${report.model}.json`), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 })
 }
 
 /**

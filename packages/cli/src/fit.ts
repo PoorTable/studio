@@ -1,4 +1,4 @@
-import { MODEL_SERVERS, MODELS, redact, runJob, type JobResult, type Launch, type ModelId } from '@studio/agents'
+import { MODEL_SERVERS, MODELS, nameOf, redact, runJob, type JobResult, type Launch, type ModelId } from '@studio/agents'
 import { refusalList, type Refusal } from '@studio/boundary'
 import { buildingAdvice } from './building-advice.ts'
 import { inFreshCopy, trials, type Trial } from './trials.ts'
@@ -18,6 +18,8 @@ export interface FitReport {
   model: ModelId
   jobs: FitJob[]
   suits: Step[]
+  /** Which one, for a model on this computer: `qwen3:8b`, or `lmstudio/qwen3-8b`. */
+  localModel?: string | null
   warnings: string[]
   refusals: Refusal[]
   /** Null when the agent doesn't report it. */
@@ -60,10 +62,10 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
     if (advice.warning) warnings.push(advice.warning)
   }
   if (canBuild) suits.push('tests', 'building')
-  return { model: id, jobs, suits, warnings, refusals: refused.all(), costUsd }
+  return { model: id, jobs, suits, localModel: server ? nameOf(server) : null, warnings, refusals: refused.all(), costUsd }
 }
 
-function explain(id: ModelId, { outcome, detail }: JobResult): string {
+export function explain(id: ModelId, { outcome, detail }: JobResult): string {
   if (outcome !== 'needs-sign-in') return detail
   const { label, signIn, suggestedEnv } = MODELS[id]
   const ways = [signIn && `run: studio signin ${id}`, suggestedEnv && `pass a key that works with --pass-env ${suggestedEnv}`].filter(Boolean)
