@@ -1,5 +1,8 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { buffer, text } from 'node:stream/consumers'
+import { promisify } from 'node:util'
 
 /** The message is Git's own, or says what the user can do. */
 export class GitError extends Error {
@@ -39,7 +42,7 @@ function environment(): Record<string, string> {
 export async function git(place: Place | null, args: string[], options: { input?: Buffer | string; cwd?: string; allow?: number[] } = {}): Promise<Buffer> {
   const where = place ? [`--git-dir=${place.gitDir}`, ...(place.workTree ? [`--work-tree=${place.workTree}`] : [])] : []
   const settings = Object.entries(SETTINGS).flatMap(([name, value]) => ['-c', `${name}=${value}`])
-  const child = spawn('git', [...settings, ...where, ...args], {
+  const child = spawn(await (program ??= findProgram()), [...settings, ...where, ...args], {
     env: environment(), cwd: options.cwd ?? place?.workTree ?? place?.gitDir, stdio: ['pipe', 'pipe', 'pipe'],
   })
   child.stdin.on('error', () => {}) // It ended early, which its code reports.
@@ -50,6 +53,15 @@ export async function git(place: Place | null, args: string[], options: { input?
   })
   if (ended === 0 || options.allow?.includes(ended ?? -1)) return output
   throw new GitError(`git ${args[0]}: ${errors.trim().slice(-2000) || `ended with ${ended}`}`)
+}
+
+let program: Promise<string> | undefined
+
+/** The real program. What macOS has in `/usr/bin` looks for it each time, which takes longer than most commands. */
+async function findProgram(): Promise<string> {
+  const { stdout } = await promisify(execFile)('git', ['--exec-path'], { env: environment() }).catch(() => ({ stdout: '' }))
+  const real = join(stdout.trim(), 'git')
+  return stdout && existsSync(real) ? real : 'git'
 }
 
 /** What a command prints, as one line of text. */

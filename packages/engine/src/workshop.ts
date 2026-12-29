@@ -28,26 +28,39 @@ export function openWorkshop(folder: string, repository: Repository, blueprint: 
 
   /** Files of a commit, with their own Git. `head` and `history` as in `copyTo`. */
   async function copy(name: string, commit: string, options: { history?: number | null; head?: string; packages?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+    return filled(name, async (path) => {
+      await repository.copyTo(path, commit, { history: options.history === undefined ? 1 : options.history, head: options.head })
+      if (options.packages) await clone(await packagesFor(commit, options.signal), join(path, PACKAGES))
+      options.signal?.throwIfAborted()
+      return path
+    })
+  }
+
+  /** Nobody else knows the folder yet, so it has to go here when it can't be filled. */
+  async function filled<T>(name: string, fill: (path: string) => Promise<T>): Promise<T> {
     const path = await fresh(name)
-    await repository.copyTo(path, commit, { history: options.history === undefined ? 1 : options.history, head: options.head })
-    if (options.packages) await clone(await packagesFor(commit, options.signal), join(path, PACKAGES))
-    options.signal?.throwIfAborted()
-    return path
+    try {
+      return await fill(path)
+    } catch (error) {
+      await removeFolder(path)
+      throw error
+    }
   }
 
   /** The installed packages for the lock file of a commit. Installs them the first time. */
   async function packagesFor(commit: string, signal?: AbortSignal): Promise<string> {
     const installed = join(store, await keyOf(commit))
     if (existsSync(installed)) return installed
-    const place = await fresh('install')
-    await repository.copyTo(place, commit, { history: 1 })
-    await blueprint.install(place, signal)
-    signal?.throwIfAborted()
-    await mkdir(join(place, PACKAGES), { recursive: true })
-    await mkdir(store, { recursive: true })
-    await rename(join(place, PACKAGES), installed) // In one step, so a folder in the store is always complete.
-    await removeFolder(place)
-    return installed
+    return filled('install', async (place) => {
+      await repository.copyTo(place, commit, { history: 1 })
+      await blueprint.install(place, signal)
+      signal?.throwIfAborted()
+      await mkdir(join(place, PACKAGES), { recursive: true })
+      await mkdir(store, { recursive: true })
+      await rename(join(place, PACKAGES), installed) // In one step, so a folder in the store is always complete.
+      await removeFolder(place)
+      return installed
+    })
   }
 
   async function keyOf(commit: string): Promise<string> {

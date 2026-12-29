@@ -95,6 +95,7 @@ async function inCheckCopy(app: App, { task }: TaskRecord, draft: { base: string
   const copy = await workshop.copy('check', commit, { history: 2, packages: true, signal })
   const evidence = await workshop.fresh('evidence')
   try {
+    signal.throwIfAborted() // Checks that start after a stop would never hear of it.
     await use({ copy, base, task, plan: record.plan!, brief: record.brief!, evidence, finished: finishedBefore(app, task.id) }, commit)
   } finally {
     await workshop.remove(copy)

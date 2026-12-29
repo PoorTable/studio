@@ -39,9 +39,14 @@ export function openApp(folder: string, first: Happening | null, { options, site
   let record: AppRecord
   try {
     journal = openJournal(join(folder, JOURNAL))
-    if (first) journal.append(stamp([first]))
-    record = recordOf(first ? stamp([first]) : journal.events)
+    const events = first ? stamp([first]) : journal.events
+    if (first) journal.append(events)
+    record = recordOf(events)
   } catch (error) {
+    if (first) {
+      journal?.close()
+      throw new ActionError(`Studio can't start an app in ${folder}: ${(error as Error).message}`)
+    }
     // Listed with what is wrong, because an app that silently disappears looks like lost work.
     broken = (error as Error).message
     record = recordOf(stamp([{ is: 'created', id: basename(folder), idea: basename(folder), settings: NO_SETTINGS }]))
