@@ -5,9 +5,9 @@ import type { Order, Report } from './helper.ts'
 import { endLostJob } from './mac-jobs.ts'
 import type { Refusal } from './refusals.ts'
 import { signal } from './signal.ts'
+import { tail } from './tail.ts'
 
 const HELPER = join(import.meta.dirname, 'helper.ts')
-const OUTPUT_LIMIT = 200_000
 /** Longer than a helper takes to end a stubborn job. */
 const STOP_LIMIT_MS = 10_000
 
@@ -38,14 +38,14 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
     execArgv: [],
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   })
-  let output = ''
-  let errors = ''
+  const output = tail(200_000)
+  const errors = tail(2000)
   const refused: Refusal[] = []
   const door = Promise.withResolvers<void>()
   let result: { ended: number | null } | { failed: string } | undefined
   helper.on('message', (report: Report) => {
     if ('output' in report) {
-      output = (output + report.output).slice(-OUTPUT_LIMIT)
+      output.add(report.output)
       onOutput?.(report.output)
     } else if ('refused' in report) {
       refused.push(report.refused)
@@ -55,7 +55,7 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
       result = report
     }
   })
-  helper.stderr!.setEncoding('utf8').on('data', (text: string) => { errors = (errors + text).slice(-2000) })
+  helper.stderr?.setEncoding('utf8').on('data', errors.add) // Missing when it couldn't start.
   let deadline: NodeJS.Timeout | undefined
   let hangs = false
   helper.on('exit', () => {
@@ -68,10 +68,11 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
   })
   const ended = closed.then(async () => {
     if (result && 'ended' in result) return result.ended
+    const problem = hangs ? '' : result?.failed ?? `Studio's helper stopped unexpectedly. ${errors.all()}`
     // On Linux the sandbox ends with the helper.
-    if (process.platform === 'darwin') await endLostJob(job)
+    if (process.platform === 'darwin') await endLostJob(job).catch(({ message }: Error) => { throw new Error(`${problem} ${message}`.trim()) })
     if (hangs) return null
-    throw new Error(result?.failed ?? `Studio's helper stopped unexpectedly. ${errors}`)
+    throw new Error(problem)
   })
   ended.catch(() => {})
   const stop = () => {
@@ -83,5 +84,5 @@ export function startHelper(order: Omit<Order, 'job'>, onOutput?: (text: string)
     }, STOP_LIMIT_MS)
   }
   if (helper.connected) helper.send({ ...order, job } satisfies Order, () => {}) // If it has gone, 'close' says so.
-  return { name: job, doorOpen: door.promise, ended, stop, output: () => output, refusals: () => [...refused] }
+  return { name: job, doorOpen: door.promise, ended, stop, output: output.all, refusals: () => [...refused] }
 }

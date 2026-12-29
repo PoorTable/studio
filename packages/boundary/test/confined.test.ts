@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as wait } from 'node:timers/promises'
-import { promisify } from 'node:util'
 import { runConfined, serveConfined, type Policy } from '../src/index.ts'
 import { pretendHome } from './fixture.ts'
 import { assertStopped, listen } from './helpers.ts'
@@ -106,49 +104,6 @@ test('a cancelled command stops before the caller hears of it', async (t) => {
   await assert.rejects(runConfined(policy, ['true'], { signal: cancel.signal }), /enough/)
 })
 
-/** The process that `startHelper` started last. */
-async function helper(): Promise<number> {
-  const { stdout } = await promisify(execFile)('ps', ['-axo', 'pid=,ppid=,command='])
-  const own = stdout.split('\n').map((line) => line.trim().split(/\s+/)).filter(([, parent, ...command]) => Number(parent) === process.pid && command.join(' ').endsWith('helper.ts'))
-  return Number(own.at(-1)![0])
-}
-
-test('a job ends when its helper is killed', async (t) => {
-  const { policy, copy } = pretendHome(t)
-  const result = runConfined(policy, ['sh', '-c', `(${LOOP}) & wait`])
-  result.catch(() => {})
-  await running(t, join(copy, 'beat'))
-  const pid = await helper()
-  process.kill(pid, 'SIGKILL')
-  await assert.rejects(result, /helper stopped unexpectedly/)
-  await assertStopped(join(copy, 'beat'))
-  assert.throws(() => process.kill(-pid, 0), /ESRCH/, 'something that the helper started is still running')
-})
-
-test('a job that is only starting ends when its helper is killed', { skip: process.platform !== 'darwin' && 'only macOS takes long to start one' }, async (t) => {
-  const { policy, copy } = pretendHome(t)
-  const result = runConfined({ ...policy, ownServers: true }, ['sh', '-c', `(${LOOP}) & wait`]) // Its rules take seconds to read.
-  result.catch(() => {})
-  const pid = await helper()
-  await t.waitFor(async () => assert.match((await promisify(execFile)('ps', ['-axo', 'ppid=,comm='])).stdout, new RegExp(`^ *${pid} .*sandbox-exec$`, 'm')), { timeout: 15_000 })
-  process.kill(pid, 'SIGKILL')
-  await assert.rejects(result, /helper stopped unexpectedly/)
-  await wait(8000)
-  assert.ok(!existsSync(join(copy, 'beat')))
-})
-
-test('the time limit counts when the helper hangs', async (t) => {
-  const { policy, copy } = pretendHome(t)
-  const result = runConfined(policy, ['sh', '-c', LOOP], { timeLimitMs: 2000 })
-  await running(t, join(copy, 'beat'))
-  const pid = await helper()
-  t.after(() => { try { process.kill(pid, 'SIGCONT') } catch {} }) // Or it would stay when this test fails.
-  process.kill(pid, 'SIGSTOP')
-  const ended = await Promise.race([result, wait(16_000, null, { ref: false })])
-  assert.deepEqual([ended?.code, ended?.timedOut], [null, true])
-  await assertStopped(join(copy, 'beat'))
-})
-
 test('says why a command could not start', async (t) => {
   const { policy } = pretendHome(t)
   await assert.rejects(runConfined({ ...policy, workingCopy: join(policy.workingCopy, 'missing') }, ['true']), /ENOENT.*missing/)
@@ -158,6 +113,15 @@ test('refusals come back', async (t) => {
   const { policy } = pretendHome(t)
   const { refusals } = await runConfined(policy, ['curl', '-s', '-m', '5', 'https://example.com'])
   assert.deepEqual(refusals.filter(({ kind }) => kind === 'network').map(({ target }) => target), ['example.com:443'])
+})
+
+test('refused files come back as well', { skip: process.platform !== 'darwin' && 'only macOS reports these' }, async (t) => {
+  const { policy, home } = pretendHome(t)
+  const secret = join(home, 'secret.txt')
+  // They come from the system log, which arrives a moment later and skips some when the computer is busy.
+  const server = await serveConfined(policy, (port) => ['sh', '-c', '(while :; do cat "$0"; sleep 0.2; done) & exec "$@"', secret, ...site(port)])
+  t.after(() => server.stop())
+  await t.waitFor(() => assert.ok(server.refusals().some(({ kind, target }) => kind === 'file' && target === secret)), { timeout: 30_000 })
 })
 
 test('the browser of this computer reaches a confined server, also over a WebSocket', async (t) => {

@@ -4,7 +4,6 @@ import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { setTimeout as wait } from 'node:timers/promises'
 import { runInNewContext } from 'node:vm'
 import { endJob, processesOf } from '../src/mac-jobs.ts'
 import { pretendHome } from './fixture.ts'
@@ -34,20 +33,38 @@ test('only what runs in a job counts as its own', onlyMac, async (t) => {
   assert.equal(outside.signalCode, null)
 })
 
+/** `job-processes.js` with a pretend macOS, where this process is the only one. */
+function pretendMac({ mayLookUp, isRunning }: { mayLookUp(): boolean; isRunning: boolean }) {
+  const signals: number[] = []
+  const run = runInNewContext(`${readFileSync(join(import.meta.dirname, '../src/job-processes.js'), 'utf8')}; run`, {
+    ObjC: { import() {}, bindFunction() {} },
+    $: {
+      NSMutableData: { dataWithLength: () => ({ bytes: [42, 0, 0, 0] }) },
+      getuid: () => 501,
+      proc_listpids: () => 4,
+      sandbox_check: () => mayLookUp() ? 0 : 1,
+      kill: (_: number, name: number) => {
+        if (name) signals.push(name)
+        return isRunning ? 0 : -1
+      },
+      __error: () => [3],
+    },
+  }) as (question: string[]) => string
+  return { run, signals }
+}
+
 test("a program of the user's that ends while it's asked about isn't taken for the job's", () => {
-  let questions = 0
-  const pretendMac = { ObjC: { import() {}, bindFunction() {} }, $: { sandbox_check: () => questions++ === 0 ? 0 : 1 } }
-  const run = runInNewContext(`${readFileSync(join(import.meta.dirname, '../src/job-processes.js'), 'utf8')}; run`, pretendMac)
-  assert.equal(run(['find', 'one', '42']), '')
+  for (const [question, answer] of [[['find', 'one', '42'], ''], [['end', 'one', '0'], 'ended']] as const) {
+    let questions = 0
+    const { run, signals } = pretendMac({ mayLookUp: () => questions++ === 0, isRunning: false })
+    assert.equal(run([...question]), answer)
+    assert.deepEqual(signals, [])
+  }
 })
 
-test("other programs that come and go don't hold up the end of a job", onlyMac, async (t) => {
-  const busy = Array.from({ length: 20 }, () => spawn('/bin/sh', ['-c', 'while :; do /usr/bin/true; done'], { stdio: 'ignore' }))
-  t.after(() => busy.forEach((program) => program.kill('SIGKILL')))
-  await wait(500)
-  for (let i = 0; i < 3; i++) {
-    const start = performance.now()
-    await endJob('nobody', 0)
-    assert.ok(performance.now() - start < 4000)
-  }
+test("other programs that come and go don't hold up the end of a job", () => {
+  let questions = 0
+  const { run } = pretendMac({ mayLookUp: () => { questions++; return false }, isRunning: false })
+  assert.equal(run(['end', 'one', '0']), 'ended')
+  assert.ok(questions < 20, String(questions))
 })
