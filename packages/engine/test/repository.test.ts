@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { setEnv, tempFolder } from '../../boundary/test/helpers.ts'
+import { openRepository, type Files } from '../src/repository.ts'
+
+const text = (files: Record<string, string | null>): Files => new Map(Object.entries(files).map(([path, content]) => [path, content === null ? null : Buffer.from(content)]))
+
+async function project(t: TestContext, files: Record<string, string> = { 'a.txt': 'one\n', 'src/b.txt': 'two\n' }) {
+  const folder = join(tempFolder(t), "it's a [project]")
+  mkdirSync(folder)
+  const repository = openRepository(folder)
+  await repository.create()
+  const first = await repository.write({ parent: null, files: text(files), message: 'Start', name: 'start' })
+  await repository.moveTo(first)
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=me', '-c', 'user.email=me@x', ...args], { cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  return { folder, repository, first, git, read: (path: string) => readFileSync(join(folder, path), 'utf8') }
+}
+
+test('writes a commit without touching the folder, then moves the folder to it', async (t) => {
+  const { folder, repository, first, git, read } = await project(t)
+  assert.deepEqual([read('a.txt'), git('status', '--porcelain'), git('log', '--format=%s')], ['one\n', '', 'Start'])
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n', 'src/b.txt': null, 'x y/ü"\\.txt': 'odd\n' }), message: 'Say “more”\n\nR1.1', name: 'work' })
+  assert.deepEqual([read('a.txt'), git('status', '--porcelain')], ['one\n', ''])
+  await repository.moveTo(next)
+  assert.deepEqual([read('a.txt'), read('x y/ü"\\.txt'), existsSync(join(folder, 'src')), git('status', '--porcelain')], ['new\n', 'odd\n', false, ''])
+  assert.equal(git('log', '-1', '--format=%an|%s|%b'), 'Studio|Say “more”|R1.1')
+  assert.equal((await repository.read(next, 'a.txt'))?.toString(), 'new\n')
+  assert.equal(await repository.read(next, 'nothing.txt'), null)
+})
+
+test('moving again after it was cut off in the middle ends in the same state', async (t) => {
+  const { folder, repository, first, git, read } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n', 'c.txt': 'three\n', 'src/b.txt': null }), message: 'Next', name: 'work' })
+  writeFileSync(join(folder, 'a.txt'), 'new\n') // Some files are there, the branch isn't.
+  await repository.moveTo(next)
+  assert.deepEqual([read('a.txt'), read('c.txt'), git('status', '--porcelain'), git('rev-parse', 'HEAD')], ['new\n', 'three\n', '', next])
+  await repository.moveTo(next)
+  assert.equal(git('status', '--porcelain'), '')
+})
+
+test('never overwrites what the user has just changed, and leaves the rest of their changes alone', async (t) => {
+  const { folder, repository, first, read, git } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  writeFileSync(join(folder, 'a.txt'), 'mine\n')
+  await assert.rejects(repository.moveTo(next), /a\.txt/)
+  assert.deepEqual([read('a.txt'), git('rev-parse', 'HEAD')], ['mine\n', first])
+  writeFileSync(join(folder, 'a.txt'), 'one\n')
+  writeFileSync(join(folder, 'src/b.txt'), 'mine\n')
+  await repository.moveTo(next)
+  assert.deepEqual([read('a.txt'), read('src/b.txt'), git('status', '--porcelain')], ['new\n', 'mine\n', 'M src/b.txt'])
+})
+
+test('never writes through a link that the user has put in the way', async (t) => {
+  const { folder, repository, first } = await project(t)
+  const outside = tempFolder(t)
+  const next = await repository.write({ parent: first, files: text({ 'src/new.txt': 'x' }), message: 'Next', name: 'work' })
+  rmSync(join(folder, 'src'), { recursive: true })
+  symlinkSync(outside, join(folder, 'src'))
+  await assert.rejects(repository.moveTo(next))
+  assert.equal(existsSync(join(outside, 'new.txt')), false)
+})
+
+test('takes over what the user changed, committed or not', async (t) => {
+  const { folder, repository, first, git } = await project(t, { '.gitignore': 'secret.env\n', 'a.txt': 'one\n' })
+  assert.equal(await repository.changedByUser(first), null)
+  writeFileSync(join(folder, 'a.txt'), 'mine\n')
+  writeFileSync(join(folder, 'new.txt'), 'mine too\n')
+  writeFileSync(join(folder, 'secret.env'), 'key')
+  mkdirSync(join(folder, '.studio'))
+  writeFileSync(join(folder, '.studio/journal.jsonl'), 'x')
+  const mine = await repository.changedByUser(first)
+  assert.ok(mine)
+  assert.deepEqual([...(await repository.tree(mine)).keys()].sort(), ['.gitignore', 'a.txt', 'new.txt'])
+  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(await repository.changedByUser(mine), null)
+  writeFileSync(join(folder, 'a.txt'), 'again\n')
+  git('commit', '-qam', 'by hand')
+  assert.equal(await repository.changedByUser(mine), git('rev-parse', 'HEAD'))
+})
+
+test('says what to do when saved work is gone from the history, or a merge is open', async (t) => {
+  const { folder, repository, first, git } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  await repository.moveTo(next)
+  git('reset', '-q', '--hard', first)
+  await assert.rejects(repository.changedByUser(next), new RegExp(`${next.slice(0, 10)}`))
+  git('reset', '-q', '--hard', next)
+  writeFileSync(join(folder, '.git/MERGE_HEAD'), `${first}\n`)
+  await assert.rejects(repository.changedByUser(next), /merge/)
+})
+
+test('puts work onto a newer version when nobody touched the same files, and says so when they did', async (t) => {
+  const { repository, first } = await project(t)
+  const work = await repository.write({ parent: first, files: text({ 'w.txt': 'work', 'src/b.txt': null }), message: 'Work', name: 'work' })
+  const other = await repository.write({ parent: first, files: text({ 'a.txt': 'user' }), message: 'User', name: 'user' })
+  const both = await repository.onto(other, { base: first, commit: work }, 'both')
+  assert.ok(both)
+  assert.deepEqual([...(await repository.tree(both)).keys()].sort(), ['a.txt', 'w.txt'])
+  assert.equal((await repository.read(both, 'a.txt'))?.toString(), 'user')
+  assert.equal(await repository.onto(first, { base: first, commit: work }, 'same'), work)
+  const clash = await repository.write({ parent: first, files: text({ 'src/b.txt': 'user' }), message: 'User', name: 'user' })
+  assert.equal(await repository.onto(clash, { base: first, commit: work }, 'both'), null)
+  const sameAdded = await repository.write({ parent: first, files: text({ 'w.txt': 'other' }), message: 'User', name: 'user' })
+  assert.equal(await repository.onto(sameAdded, { base: first, commit: work }, 'both'), null)
+})
+
+test('a copy has its own Git without a way back to the project', async (t) => {
+  const { folder, repository, first } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  const copy = join(tempFolder(t), 'copy')
+  await repository.copyTo(copy, next, { history: 2 })
+  assert.equal(readFileSync(join(copy, 'a.txt'), 'utf8'), 'new\n')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: copy, encoding: 'utf8' }).trim()
+  assert.deepEqual([git('rev-parse', 'HEAD'), git('diff', '--name-only', first), git('remote')], [next, 'a.txt', ''])
+  assert.equal(spawnSync('grep', ['-rlF', folder, copy]).status, 1, 'something in the copy names the project')
+})
+
+test('a copy can show earlier work as open changes', async (t) => {
+  const { repository, first } = await project(t)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n', 'n.txt': 'n' }), message: 'Next', name: 'work' })
+  const copy = join(tempFolder(t), 'copy')
+  await repository.copyTo(copy, next, { history: 1, head: first })
+  assert.equal(readFileSync(join(copy, 'a.txt'), 'utf8'), 'new\n')
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: copy, encoding: 'utf8' }), ' M a.txt\n?? n.txt\n')
+})
+
+test("no hook and no monitor of the project's own runs", async (t) => {
+  const { folder, repository, first, git, read } = await project(t, { 'a.txt': 'one\n', '.gitattributes': '*.txt filter=evil\n' })
+  const trace = join(folder, '.git', 'trace')
+  mkdirSync(join(folder, '.git/hooks'), { recursive: true })
+  for (const hook of ['pre-commit', 'post-checkout', 'post-merge', 'reference-transaction', 'post-index-change', 'prepare-commit-msg']) {
+    writeFileSync(join(folder, '.git/hooks', hook), `#!/bin/sh\necho ${hook} >> "${trace}"\n`, { mode: 0o755 })
+  }
+  git('config', 'core.fsmonitor', `sh -c 'echo fsmonitor >> "${trace}"'`)
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+  await repository.moveTo(next)
+  writeFileSync(join(folder, 'a.txt'), 'mine\n')
+  await repository.changedByUser(next)
+  await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
+  assert.equal(existsSync(trace) ? read('.git/trace') : '', '')
+})
+
+test("never runs a program from the project, although `npm run` puts those first", async (t) => {
+  const { folder, repository, first } = await project(t)
+  const own = join(folder, 'node_modules/.bin')
+  const trace = join(folder, '..', 'trace')
+  mkdirSync(own, { recursive: true })
+  for (const name of ['git', 'git-upload-pack', 'sh']) writeFileSync(join(own, name), `#!/bin/sh\necho ${name} >> '${trace}'\nexit 1\n`, { mode: 0o755 })
+  setEnv(t, { PATH: `${own}:node_modules/.bin:${process.env.PATH}` })
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Change it', name: 'work' })
+  await repository.moveTo(next)
+  await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
+  assert.ok(!existsSync(trace))
+})
