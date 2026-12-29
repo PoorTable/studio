@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { tempFolder } from '../../boundary/test/helpers.ts'
-import { Architecture, Brief, FormatError, parseAs, Plan, Question, readAs, writeYaml } from '../src/index.ts'
+import { z } from 'zod'
+import { Architecture, Brief, FormatError, parseAs, Plan, Question, readAs, toQuotedYaml, writeYaml } from '../src/index.ts'
 
 const brief = (requirements: string) => `
 name: null
@@ -47,4 +48,12 @@ test('what Studio writes it can read again, also when a value is used twice', as
   const written = { modules: [{ name: 'habits', purpose: 'a', uses: [] }, { name: 'today', purpose: 'b', uses }, { name: 'week', purpose: 'c', uses }] }
   await writeYaml(file, written)
   assert.deepEqual(await readAs(Architecture, file), written)
+})
+
+// Three times in a row, a real model wrote a text like this one without quotes.
+test('a text with a colon in it is refused with the way to fix it', () => {
+  const text = 'Hours are shown as "Day: Start-End"'
+  assert.throws(() => parseAs(z.object({ text: z.string() }), `text: ${text}\n`), /A text with a colon in it needs double quotes around all of it, and \\" for each double quote inside\./)
+  assert.deepEqual(parseAs(z.object({ text: z.string() }), toQuotedYaml({ text })), { text })
+  assert.equal(toQuotedYaml({ text }), 'text: "Hours are shown as \\"Day: Start-End\\""\n')
 })

@@ -199,3 +199,10 @@ test('the state shows what runs, survives JSON and never holds a function', () =
   assert.equal(state(story).name, 'Twosome')
   assert.equal(state(story).minutes, 0)
 })
+
+test('what a user reads about a file leaves out the quoted lines', () => {
+  const problems = ["brief.yaml: It isn't valid at line 3:\n\nsummary: One page\n         ^\n"]
+  const tries = [1, 2, 3].flatMap(() => failure('questions', null, { problems }))
+  const { detail } = held(next([story[0]!, ...tries]))
+  assert.match(detail, /that Studio can use\. brief\.yaml: It isn't valid at line 3\.\nContinue to try again/)
+})

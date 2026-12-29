@@ -28,12 +28,15 @@ export function parseAs<T extends z.ZodType>(schema: T, text: string): z.infer<T
   throw new FormatError(result.error.issues.map(({ path, message }) => (path.length > 0 ? `${path.join('.')}: ${message}` : message)))
 }
 
+/** The usual cause, which the package's own message doesn't say. */
+const NEEDS_QUOTES = 'A text with a colon in it needs double quotes around all of it, and \\" for each double quote inside. '
+
 function valueOf(text: string): unknown {
   if (Buffer.byteLength(text) > MOST_BYTES) throw new FormatError(['This is larger than 1 MB.'])
   // The package compares every key with every other one, which takes seconds for large files.
   const lines = new LineCounter()
   const document = parseDocument(text, { uniqueKeys: false, logLevel: 'error', lineCounter: lines })
-  const problems = [...document.errors, ...document.warnings].map(({ message }) => `This isn't valid YAML: ${message}`)
+  const problems = [...document.errors, ...document.warnings].map(({ code, message }) => `This isn't valid YAML: ${code === 'BLOCK_AS_IMPLICIT_KEY' ? NEEDS_QUOTES : ''}${message}`)
   // Older versions turn some values into dates and other things that aren't plain data.
   if (document.directives?.yaml.version !== '1.2') problems.push('Only YAML 1.2 can be read.')
   if (problems.length === 0) problems.push(...refused(document, lines))
@@ -79,4 +82,9 @@ export async function writeYaml(file: string, value: unknown): Promise<void> {
 /** Repeated values are written in full, because `parseAs` refuses references. */
 export function toYaml(value: unknown): string {
   return stringify(value, { lineWidth: 100, aliasDuplicateObjects: false })
+}
+
+/** With every text in quotes and on one line, so whoever copies the style can write any text. */
+export function toQuotedYaml(value: unknown): string {
+  return stringify(value, { lineWidth: 0, aliasDuplicateObjects: false, defaultStringType: 'QUOTE_DOUBLE', defaultKeyType: 'PLAIN' })
 }

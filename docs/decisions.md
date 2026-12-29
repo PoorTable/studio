@@ -73,3 +73,4 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 65. **`studio check` judges a copy of the project, unsaved changes included.** It leaves out `scope` and `appearance`, because those judge a single change.
 66. **A missing browser for the checks stops an app right after its brief,** with the command that gets it. Studio never downloads it unasked.
 67. **Known gaps, accepted for now:** the one-time address is briefly visible in this computer's process list while the browser opens. `studio doctor` calls DeepSeek "ready to try" even without a key; the page is stricter.
+68. **Examples for models show every text in double quotes, and the error for a missing quote says how to fix it.** The first real model (qwen3:8b, on a bakery page) failed three times on the same rule: a text with a colon in it. The strict reading of these files stays. Users see only the first line of such an error.

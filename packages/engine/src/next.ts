@@ -102,7 +102,7 @@ function jobStep(record: AppRecord, isCloud: IsCloud, job: JobKind, task: TaskRe
   if (job === 'lesson') return note(noLesson(decision.do === 'pause' ? decision.detail : decision.problems.join(' ')))
   if (decision.do === 'pause') return note({ is: 'held', for: decision.for, detail: decision.detail, unit: null })
   if (task) return ask(task, job === 'build' || job === 'tests' ? job : 'dispute', decision, needsTests(record.brief!, task.task))
-  return note({ is: 'held', for: 'problem', unit, detail: `${whoTried(decision)} couldn't write ${THE_RESULT[job]} that Studio can use. ${first(decision.problems)}\nContinue to try again, or choose another model first.` })
+  return note({ is: 'held', for: 'problem', unit, detail: `${whoTried(decision)} couldn't write ${THE_RESULT[job]} that Studio can use. ${first(decision.problems.map(firstLine))}\nContinue to try again, or choose another model first.` })
 }
 
 const THE_RESULT: Record<JobKind, string> = {
@@ -142,6 +142,9 @@ function whoTried({ tried, unavailable }: Extract<Decision, { do: 'give-up' }>):
 }
 
 /** Enough to recognise the problem. The packets hold all of it. */
+/** The lines after it quote the file, which helps the agent and not the user. */
+const firstLine = (problem: string) => problem.trim().split('\n')[0]!.replace(/:$/, '.')
+
 function first(problems: string[]): string {
   const [problem = 'No reason was given.', ...more] = problems
   const short = problem.length > 400 ? `${problem.slice(0, 400)}…` : problem

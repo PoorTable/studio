@@ -1,4 +1,4 @@
-import { FormatError, parseAs, toYaml, type Hint } from '@studio/project'
+import { FormatError, parseAs, toQuotedYaml, type Hint } from '@studio/project'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { App } from './app.ts'
@@ -121,7 +121,7 @@ export function parseFile<T extends Parameters<typeof parseAs>[0]>(schema: T, te
   }
 }
 
-/** A short example in the form that Studio reads. */
+/** A short example in the form that Studio reads, with the one rule that models trip over. */
 export function example(value: unknown): string {
-  return `\`\`\`yaml\n${toYaml(value).trimEnd()}\n\`\`\``
+  return `\`\`\`yaml\n${toQuotedYaml(value).trimEnd()}\n\`\`\`\n\nPut every text in double quotes, as in the example, and write \\" for a double quote inside a text.`
 }
