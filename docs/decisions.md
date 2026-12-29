@@ -1,0 +1,19 @@
+# Decision log
+
+What was decided while Studio was built, and why. Newest at the bottom of each day. "User" means the project's owner decided it; everything else was decided by Claude and can be changed.
+
+## 29 December 2026
+
+**User:** work on everything autonomously until they're back, use sub-agents for separate tickets, keep this log. Goal: Studio ready to test with cloud agents, and everything ready to publish. Earlier instructions stay: nothing gets merged, and no key is ever asked for, entered or stored.
+
+1. **What stays for the user.** Merging into `main`, making the repository public, publishing to npm, using keys, and anything that costs money. All of it gets prepared up to the last command.
+2. **New branch `studio-first-version`**, started from `running-agents-safely`. The first part can still be reviewed by itself.
+3. **Sub-agents work side by side**, each in its own copy of the repository and in packages that don't overlap. Their branches are joined into `studio-first-version` only. The usual advice is one at a time, to avoid conflicts; the agreed interfaces in `packages/project` make that unnecessary here. If wrong: some rework when joining.
+4. **Interfaces before parts.** `packages/project` holds the file formats and what the engine expects from the other parts. A ticket that needs a change there says so in its report.
+5. **One plan with short tickets** (`docs/tickets/`) instead of a long plan for each part. The design is approved and detailed, and time matters more here.
+6. **Temporary folders on Linux are closed to jobs.** `/var/tmp` and `/run/user` as well as `/tmp`, because they hold the same kind of files.
+7. **Playwright's headless browser instead of the installed Chrome** for the checks. Chrome was tried inside the limits on macOS and stops, because it needs a socket that's closed there. The headless one is a download of its own, from Playwright's official source.
+8. **SQLite from Node itself** in generated websites and in Studio, so no package has to be compiled.
+9. **The page uses Preact and htm** (both small, without a build step). Studio strips the types from its own page scripts when it serves them.
+10. **The Lessons page is built without its own approved mockup.** The design asks for one first. It follows the approved screens closely, and the user is asked to look at it when they're back.
+11. **Shared knowledge ships switched on, but unproven.** The comparison in section 12 of the design costs money with a cloud model, so it needs the user's yes. The tool that runs it gets built.

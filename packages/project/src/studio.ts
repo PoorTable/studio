@@ -1,0 +1,120 @@
+// What the page and the command line see. Everything here survives JSON.
+import type { Brief, Question } from './brief.ts'
+import type { CheckResult, TaskEvidence } from './evidence.ts'
+import type { Look } from './look.ts'
+import type { Lesson } from './parts.ts'
+
+export const STAGES = ['questions', 'design', 'planning', 'tests', 'building'] as const
+export type Stage = (typeof STAGES)[number]
+
+export interface ModelChoice {
+  /** `claude`, `chatgpt`, `deepseek` or `local`. */
+  model: string
+  /** For `local`, such as `qwen3:8b` or `lmstudio/qwen3-8b`. */
+  localModel: string | null
+  /** Names of variables to pass on, never their values. */
+  passEnv: string[]
+}
+
+export interface Settings {
+  /** Tried in this order at each stage. */
+  models: Record<Stage, ModelChoice[]>
+  localOnly: boolean
+  shareLessons: boolean
+  /** Null means no limit. */
+  limits: { costUsd: number | null; minutes: number | null; attempts: number }
+}
+
+/** What the user has to do before Studio can go on. */
+export type Waiting =
+  | { for: 'answer'; question: Extract<Question, { done: false }>; number: number; atMost: number }
+  | { for: 'brief' }
+  | { for: 'look' }
+  | { for: 'help'; task: string; question: string; choices: string[] }
+  | { for: 'sign-in' | 'limit' | 'problem'; detail: string }
+
+export interface TaskState {
+  id: string
+  title: string
+  status: 'waiting' | 'testing' | 'building' | 'checking' | 'done' | 'stuck'
+  attempt: number
+  model: string | null
+  /** From the latest attempt. */
+  checks: CheckResult[]
+  evidence: TaskEvidence | null
+}
+
+export interface Message { from: 'studio' | 'user'; text: string; at: string }
+
+export interface AppSummary {
+  id: string
+  name: string
+  step: 'questions' | 'brief' | 'look' | 'building' | 'done'
+  running: boolean
+  needsYou: boolean
+}
+
+export interface AppState extends AppSummary {
+  idea: string
+  folder: string
+  settings: Settings
+  /** Companies that have received or will receive parts of this app. Empty when everything stays here. */
+  sentTo: string[]
+  waiting: Waiting | null
+  /** What Studio is doing now, in a few words. */
+  doing: string | null
+  conversation: Message[]
+  brief: Brief | null
+  look: { proposal: Look; pages: string[]; approved: number | null } | null
+  tasks: TaskState[]
+  /** Null while nothing can be shown. */
+  preview: string | null
+  /** Null when no agent reported a cost. */
+  costUsd: number | null
+  minutes: number
+}
+
+export type Action =
+  | { do: 'answer'; answer: string | null }
+  | { do: 'approve-brief'; brief: Brief }
+  | { do: 'comment-look'; text: string }
+  | { do: 'approve-look'; direction: number }
+  | { do: 'help'; answer: string }
+  | { do: 'change'; text: string }
+  | { do: 'pause' }
+  | { do: 'continue' }
+  | { do: 'settings'; settings: Settings }
+
+export interface ModelInfo {
+  id: string
+  label: string
+  company: string | null
+  /** Null when it's ready, or what is missing in words for the user. */
+  problem: string | null
+  suggestedEnv: string | null
+  /** Stages it suits according to its last fit test, or null when it had none. */
+  suits: Stage[] | null
+}
+
+/** An action that doesn't fit the app's state, or can't work. The message is for the user. */
+export class ActionError extends Error {
+  override readonly name = 'ActionError'
+}
+
+export interface Studio {
+  apps(): AppSummary[]
+  app(id: string): AppState | undefined
+  models(): Promise<ModelInfo[]>
+  defaults(): Settings
+  setDefaults(settings: Settings): Promise<void>
+  /** Starts a new app and returns its id. */
+  create(idea: string): Promise<string>
+  act(id: string, action: Action): Promise<void>
+  lessons(): { lessons: Lesson[]; problem: string | null }
+  editLesson(id: string, changes: Pick<Lesson, 'title' | 'text'>): void
+  removeLesson(id: string): void
+  /** Calls back with the id of an app whenever its state changes. Returns a function that stops this. */
+  onChange(listener: (id: string) => void): () => void
+  /** Stops every job and site. Apps go on from there next time. */
+  close(): Promise<void>
+}
