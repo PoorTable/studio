@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { get } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -95,5 +95,8 @@ test('from one sentence to a finished site, although the agent breaks a rule and
   t.diagnostic(broken.stdout)
   assert.equal(broken.code, 1, broken.stdout + broken.stderr)
   assert.match(broken.stdout, /^✗ Does what the brief says .*\n {4}tests\/acceptance\/R1\.spec\.ts:\d+ .*R1\.2/m)
-  assert.deepEqual(left(), [])
+  const stopped = started(t, start(['check'], {}, folder))
+  await stopped.says(/✓ Clean code/)
+  assert.equal(await stopped.stop(), 130, stopped.said.errors)
+  assert.deepEqual([left(), readdirSync(join(root, 'studio/check'))], [[], []])
 })

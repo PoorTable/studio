@@ -35,7 +35,10 @@ Options for studio doctor <model>:
   --model NAME     The local model to use, such as qwen3:8b or lmstudio/qwen3-8b
   --escape         Have the agent try to leave its limits instead, and check that it can't
   --yes            Don't ask before using a model that may cost money
-  --json           Print the result as JSON`
+  --json           Print the result as JSON
+
+Your apps lie in ~/Studio, and Studio's own files in ~/.studio. The variables
+STUDIO_APPS and STUDIO_HOME name other folders.`
 
 const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', edit: 'Fix a bug', run: 'Run a program' }
 
@@ -269,7 +272,11 @@ for (const output of [process.stdout, process.stderr]) output.on('error', () => 
 try {
   process.exitCode = await main(process.argv.slice(2))
 } catch (error) {
-  if (!(error instanceof SetupError)) throw error
+  if (!(error instanceof SetupError)) {
+    // It can quote something that an agent wrote.
+    if (error instanceof Error) error.stack = plainText(error.stack ?? error.message)
+    throw error
+  }
   console.error(plainText(error.message))
   process.exitCode = EXIT.setupProblem
 }
