@@ -1,0 +1,11 @@
+.empty {
+  padding: var(--space-7) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  border: var(--line-thick) dashed var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.title { font-family: var(--font-heading); font-size: var(--size-subheading); font-weight: var(--weight-heading); letter-spacing: var(--tracking-heading); line-height: var(--line-height-heading); }
