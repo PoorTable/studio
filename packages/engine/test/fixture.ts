@@ -23,7 +23,10 @@ export interface Turn extends Call {
 /** One job of the scripted agent. Without an answer, it says that it finished. */
 export type Script = (turn: Turn) => Partial<JobResult> | void | Promise<Partial<JobResult> | void>
 
-const put = (folder: string, path: string, text: string) => {
+/** The first bytes of a PNG file, which is all that anything here looks at. */
+const PICTURE = Buffer.from('\x89PNG\r\n\x1a\n and more', 'latin1')
+
+const put = (folder: string, path: string, text: string | Buffer) => {
   mkdirSync(dirname(join(folder, path)), { recursive: true })
   writeFileSync(join(folder, path), text)
 }
@@ -93,7 +96,7 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
         check('acceptance', request.task.criteria.filter((id) => !works(id)).map((id) => `${id}: nothing there`))
         for (const name of ['accessibility', 'appearance'] as const) check(name, [])
         const criteria = request.task.criteria.map((id) => {
-          for (const { file } of screenshots(id)) put(request.evidence, file, 'picture')
+          for (const { file } of screenshots(id)) put(request.evidence, file, PICTURE)
           put(request.evidence, `${id}.webm`, 'film')
           return { id, outcome: works(id) ? 'passed' as const : 'failed' as const, tests: [`${id}: it works`], screenshots: screenshots(id), recording: `${id}.webm` }
         })

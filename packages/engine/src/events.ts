@@ -62,7 +62,8 @@ export type Happening =
   // The project's folder.
   | { is: 'moved'; commit: string }
   | { is: 'adopted'; commit: string }
-  | { is: 'adopted-checked'; problems: string[]; ms: number }
+  /** The part that was finished last has a newer result, or nothing shows that the user's changes work. */
+  | { is: 'adopted-checked'; evidence: TaskEvidence | null; commit: string | null; ms: number }
   // Studio can't go on by itself. `unit` is the work that every model gave up on, which starts afresh when the user continues.
   | { is: 'held'; for: 'sign-in' | 'limit' | 'problem'; detail: string; unit: string | null }
 

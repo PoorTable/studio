@@ -71,17 +71,19 @@ export async function report(app: App): Promise<void> {
     return forgetDrafts(app)
   }
   const copy = await workshop.copy('report', base, { history: null })
+  let problem: string | null = null
   try {
     // Recordings aren't in Git, but the reports link to those that are there.
     await cp(join(app.folder, EVIDENCE), join(copy, EVIDENCE), { recursive: true, force: false }).catch(() => {})
-    await options.report(copy)
+    await options.report(copy).catch((error: Error) => { problem = error.message })
     const { files } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
-    const pages: Files = new Map([...files].filter(([path, content]) => content !== null && path.startsWith(`${EVIDENCE}/`) && path.endsWith('.html')))
-    const commit = pages.size > 0 ? await repository.write({ parent: base, files: pages, message: 'Write the reports', name: 'report' }) : null
-    app.append({ is: 'reported', commit, problem: null })
-  } catch (error) {
-    // The proof itself is saved. Pages that show it can be written again at any time.
-    app.append({ is: 'reported', commit: null, problem: (error as Error).message })
+    const isPage = (path: string) => path.startsWith(`${EVIDENCE}/`) && path.endsWith('.html')
+    // The proof itself is saved, and pages can be written again. Old ones must not keep saying that all is well.
+    const pages: Files = new Map(problem === null
+      ? [...files].filter(([path]) => isPage(path))
+      : [...(await repository.tree(base)).keys()].filter(isPage).map((path) => [path, null]))
+    const commit = pages.size > 0 ? await repository.write({ parent: base, files: pages, message: problem === null ? 'Write the reports' : 'Remove the old reports', name: 'report' }) : null
+    app.append({ is: 'reported', commit, problem })
   } finally {
     await workshop.remove(copy)
   }

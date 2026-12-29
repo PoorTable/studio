@@ -64,7 +64,10 @@ test('a result for other words, or without a picture at each width, proves nothi
 test('what only a person can judge holds nothing back, but what can be tested next to it still has to be', () => {
   const byHand = { id: 'R1.2', text: 'It feels calm', test: 'by-hand' as const }
   const mixed = requirement(1, [...requirement(1).criteria, byHand])
-  assert.deepEqual(open([requirement(1, [byHand])]), [])
-  assert.deepEqual(open([mixed], evidence('T1', [works('R1.1')])), [])
+  const built = works('R1.2', { outcome: 'not-tested', tests: [], screenshots: [] })
+  const words = { ...wordsFor(['R1.1']), 'R1.2': byHand.text }
+  assert.deepEqual(open([requirement(1, [byHand])], evidence('T1', [built], { words })), [])
+  assert.deepEqual(open([mixed], evidence('T1', [works('R1.1'), built], { words })), [])
+  assert.deepEqual(open([mixed], evidence('T1', [works('R1.1')])), ["R1.2: Nothing was built for it as it's written now."])
   assert.match(open([mixed])[0]!, /Nothing has tested it yet/)
 })

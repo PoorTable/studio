@@ -5,7 +5,7 @@ import { describe, test } from 'node:test'
 import { ActionError, type Action } from '@studio/project'
 import { writeReports } from '../../evidence/src/index.ts'
 import { openStudio } from '../src/index.ts'
-import { agreeUntil, choice, fakeBlueprint, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script } from './fixture.ts'
+import { agreeUntil, choice, fakeBlueprint, filesIn, gitIn, isDone, isWaitingFor, opened, until, withModels, world, type Script } from './fixture.ts'
 
 const [red, home] = [choice('red'), choice('local', 'tiny')]
 
@@ -87,25 +87,39 @@ describe('Studio', { concurrency: 2 }, () => {
     assert.equal(state.preview, null)
   })
 
-  test('the reports come after the results are saved, so they can say that each one is in Git', async (t) => {
-    const w = world(t, { report: writeReports })
+  test('the report says that everything passed, after a first version and after a change', async (t) => {
+    const w = world(t, { parts: 2, report: writeReports })
     const studio = await opened(w)
     const id = await studio.create('habits')
     await agreeUntil(studio, id, isDone)
     const folder = join(w.root, 'projects', id)
-    assert.deepEqual(gitIn(folder, 'show', '--name-only', '--format=%s').split('\n').filter(Boolean), ['Write the reports', 'studio/evidence/T1/index.html', 'studio/evidence/index.html'])
-    const pages = ['index.html', 'T1/index.html'].map((path) => readFileSync(join(folder, 'studio/evidence', path), 'utf8')).join()
-    assert.doesNotMatch(pages, /not saved in Git|was changed since/)
-    assert.match(pages, new RegExp(gitIn(folder, 'log', '-1', '--format=%H', '--', 'studio/evidence/T1/result.json').slice(0, 7)))
-    assert.doesNotMatch(pages, /R1\.1\.webm is missing/)
+    const page = (path = 'index.html') => readFileSync(join(folder, 'studio/evidence', path), 'utf8')
+    const proven = (task: string) => gitIn(folder, 'log', '-1', '--format=%H', '--', `studio/evidence/${task}/result.json`).slice(0, 12)
+    assert.match(page(), /<h2>All 2 requirements were tested and passed<\/h2>/)
+    assert.ok(page().includes(proven('T2')))
+    assert.deepEqual(gitIn(folder, 'show', '--name-only', '--format=%s').split('\n').filter(Boolean), ['Write the reports', 'studio/evidence/T1/index.html', 'studio/evidence/T2/index.html', 'studio/evidence/index.html'])
+
+    await studio.act(id, { do: 'change', text: 'Also part 3' })
+    await agreeUntil(studio, id, isDone)
+    assert.match(page(), /<h2>All 3 requirements were tested and passed<\/h2>/)
+    assert.ok(page().includes(proven('T3')))
+    assert.match(page('T3/index.html'), /Everything this task had to do was tested and passed/)
+    assert.equal(gitIn(folder, 'status', '--porcelain'), '')
   })
 
-  test('reports that can’t be written are mentioned, and the app is still done', async (t) => {
-    const w = world(t, { report: () => Promise.reject(new Error('No space left.')) })
+  test('reports that can’t be written are mentioned, the app is still done, and no old page keeps saying that all is well', async (t) => {
+    let isFull = false
+    const w = world(t, { report: (project) => (isFull ? Promise.reject(new Error('No space left.')) : writeReports(project)) })
     const studio = await opened(w)
     const id = await studio.create('habits')
+    await agreeUntil(studio, id, isDone)
+    const pages = () => filesIn(join(w.root, 'projects', id, 'studio/evidence')).filter((path) => path.endsWith('.html')).toSorted()
+    assert.deepEqual(pages(), ['T1/index.html', 'index.html'])
+    isFull = true
+    await studio.act(id, { do: 'change', text: 'Also part 2' })
     const { conversation } = await agreeUntil(studio, id, isDone)
     assert.ok(conversation.some(({ text }) => text.includes('No space left')))
+    assert.deepEqual(pages(), [])
   })
 
   test('works on one app at a time, and someone who answers questions never waits for another app’s building', async (t) => {

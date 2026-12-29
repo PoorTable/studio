@@ -79,6 +79,8 @@ export interface AppRecord {
   shown: string | null
   /** The user changed the project, and no check has looked at it yet. */
   unchecked: boolean
+  /** The newest result is about a project without the user's changes, so the app can't be done. */
+  outdated: boolean
 
   /** What was tried since the last fresh start, by `unitOf`. */
   tries: Record<string, Try[]>
@@ -104,7 +106,7 @@ export function recordOf(events: Event[]): AppRecord {
     request: null, before: null, questions: [], questionsDone: false, written: null, brief: null, briefApproved: false, briefSaved: false,
     lookWanted: true, look: null, comments: [], direction: null, looks: 0,
     architecture: null, plan: null, planned: false, tasks: [], current: null, lesson: null, reported: false,
-    commit: null, moved: null, shown: null, unchecked: false, tries: {}, job: null, asked: [], costUsd: null, ms: 0, since: { costUsd: 0, ms: 0 },
+    commit: null, moved: null, shown: null, unchecked: false, outdated: false, tries: {}, job: null, asked: [], costUsd: null, ms: 0, since: { costUsd: 0, ms: 0 },
   }
   record.messages.push(...said(first, record))
   for (const event of rest) apply(record, event)
@@ -197,14 +199,24 @@ export function apply(record: AppRecord, event: Event): void {
     case 'helped': helped(record, task!, event.answer); break
     case 'task-done':
       Object.assign(task!, { evidence: event.evidence, checks: event.evidence.checks, work: null, dispute: null, look: record.looks })
+      record.outdated = false // The checks have just seen the whole project.
       record.lesson = event.fixed && { task: event.task, fixed: event.fixed }
       break
     case 'lesson-ended': record.lesson = null; break
     case 'reported': record.reported = true; break
 
     case 'moved': record.moved = event.commit; break
-    case 'adopted': Object.assign(record, { moved: event.commit, unchecked: record.tasks.some(({ evidence }) => evidence !== null) }); break
-    case 'adopted-checked': record.unchecked = false; break
+    case 'adopted': {
+      const isProven = record.tasks.some(({ evidence }) => evidence !== null)
+      Object.assign(record, { moved: event.commit, unchecked: isProven, outdated: isProven, reported: false })
+      break
+    }
+    case 'adopted-checked':
+      record.unchecked = false
+      if (event.evidence === null) break
+      record.outdated = false
+      taskOf(record, event.evidence.task).evidence = event.evidence
+      break
 
     case 'change-asked':
       Object.assign(record, {

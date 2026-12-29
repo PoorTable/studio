@@ -1,22 +1,14 @@
-import type { CheckRequest, CriterionResult, TaskEvidence } from '@studio/project'
-import { copyFile, mkdir } from 'node:fs/promises'
-import { dirname, extname, join } from 'node:path'
+import type { CheckRequest } from '@studio/project'
 import type { App } from '../app.ts'
 import type { Fixed } from '../events.ts'
 import { countHints } from '../hints.ts'
-import { readPlain } from '../leftovers.ts'
 import { inShort } from '../packets.ts'
 import type { Try } from '../policy.ts'
-import { missingProof, provenCriteria, unproven, type Results } from '../proof.ts'
+import type { Results } from '../proof.ts'
 import { taskOf, unitOf, type TaskRecord } from '../record.ts'
-import type { Files } from '../repository.ts'
-import { requirementOf, requirementsWith, wordsOf } from '../rules.ts'
+import { requirementOf, wordsOf } from '../rules.ts'
 import { LOCK_FILE } from '../workshop.ts'
-
-const LARGEST_PICTURE = 5 * 1024 * 1024
-const PICTURES = ['.png', '.jpg', '.jpeg', '.webp']
-const LARGEST_RECORDING = 100 * 1024 * 1024
-const RECORDINGS = ['.webm', '.mp4']
+import { keepRecordings, prove } from './evidence.ts'
 
 /** Finds out whether new tests fail for the right reason: because nothing is built yet. */
 export async function confirmTests(app: App, id: string): Promise<void> {
@@ -40,55 +32,56 @@ export async function checkWork(app: App, id: string): Promise<void> {
   const problem = await packagesProblem(app, own.work!)
   if (problem) return app.append({ is: 'work-refused', task: id, checks: [], problems: inShort([problem]), ms: 0 })
   await inCheckCopy(app, own, own.work!, 'work', async (given, commit) => {
-    const request = { ...given, task: { ...task, criteria: [...task.criteria, ...own.retests] } }
-    const { brief, evidence: folder } = request
     const startedAt = performance.now()
-    const results = await runChecks(app, request)
+    const { brief } = given
     const last = lastTry(app, 'build', id)!
-    let problems = missingProof(request.task, brief, results)
-    const found = problems.length === 0 ? await collectEvidence(id, folder, provenCriteria(request.task, brief, results.criteria)) : null
-    const evidence: TaskEvidence | null = found && {
-      task: id, title: task.title, module: task.module, criteria: found.criteria, checks: results.checks,
+    const request = { ...given, task: { ...task, criteria: [...task.criteria, ...own.retests] } }
+    const { checks, problems, proven } = await prove(app, request, await runChecks(app, request), {
+      task: id, title: task.title, module: task.module,
       builtBy: { model: last.model.model, agentModel: last.model.localModel, attempts: own.builds }, costUsd: own.costUsd,
       // Committed, so a cloud model may read it later. What a local model was given may be private.
       hints: options.isCloud(last.model) ? last.hints.map(({ title }) => title) : [],
-      finishedAt: afterAllOthers(app), words: { ...wordsOf(brief, own.retests), ...(own.tests?.words ?? wordsOf(brief, task.criteria)) },
-    }
-    // The same rule as for the whole app, or one could be built completely and never be done.
-    if (evidence) problems = unproven(requirementsWith(brief, request.task.criteria), [{ evidence }])
+      words: { ...wordsOf(brief, own.retests), ...(own.tests?.words ?? wordsOf(brief, task.criteria)) },
+    })
     const ms = Math.round(performance.now() - startedAt)
-    countHints(app, last.hints, problems.length === 0)
-    if (!found || !evidence || problems.length > 0) return app.append({ is: 'work-refused', task: id, checks: results.checks, problems: inShort(problems), ms })
+    countHints(app, last.hints, proven !== null)
+    if (!proven) return app.append({ is: 'work-refused', task: id, checks, problems: inShort(problems), ms })
 
-    const { files, recordings } = found
-    for (const file of recordings) await keepRecording(app, id, folder, file)
-    files.set(`studio/evidence/${id}/result.json`, Buffer.from(`${JSON.stringify(evidence, null, 2)}\n`))
-    const work = await repository.write({ parent: commit, files, message: 'Evidence', name: `${id}/evidence` })
+    await keepRecordings(app, id, request.evidence, proven)
+    const work = await repository.write({ parent: commit, files: proven.files, message: 'Evidence', name: `${id}/evidence` })
     const accepted = await repository.squash(work, request.base, `${id}: ${task.title}\n\nMakes these true: ${task.criteria.join(', ')}`)
-    app.append({ is: 'task-done', task: id, evidence, commit: accepted, fixed: await whatFixedIt(app, own, commit, last), ms })
+    app.append({ is: 'task-done', task: id, evidence: proven.evidence, commit: accepted, fixed: await whatFixedIt(app, own, commit, last), ms })
   })
 }
 
-/** The newest result counts, so a clock that was set back must not make an old one the newest. */
-function afterAllOthers({ record, now }: App): string {
-  const others = record.tasks.flatMap(({ evidence }) => (evidence ? [Date.parse(evidence.finishedAt)] : []))
-  return new Date(Math.max(now().getTime(), ...others.map((time) => time + 1))).toISOString()
-}
-
-/** Runs the checks on the user's own changes, with the part that was finished last. */
+/**
+ * Runs the checks on the user's own changes, with the part that was finished last. A pass gives that part a
+ * newer result, because the old one is about a project without these changes.
+ */
 export async function checkChanges(app: App): Promise<void> {
-  const { record } = app
-  const last = record.tasks.findLast(({ evidence }) => evidence !== null)!
-  const startedAt = performance.now()
-  await inCheckCopy(app, last, { base: record.commit!, commit: record.commit! }, 'work', async (request) => {
-    const results = await runChecks(app, request)
-    const problems = missingProof(last.task, request.brief, results)
+  const { record, repository } = app
+  const base = record.commit!
+  const own = record.tasks.findLast(({ evidence }) => evidence !== null)!
+  const { criteria: _, checks: __, finishedAt: ___, ...about } = own.evidence!
+  const id = own.task.id
+  await inCheckCopy(app, own, { base, commit: base }, 'work', async (given) => {
+    const startedAt = performance.now()
+    const wanted = new Set(given.brief.requirements.flatMap(({ criteria }) => criteria.map((each) => each.id)))
+    const request = { ...given, task: { ...own.task, criteria: own.evidence!.criteria.map((each) => each.id).filter((each) => wanted.has(each)) } }
+    const { problems, proven } = await prove(app, request, await runChecks(app, request), about)
     const ms = Math.round(performance.now() - startedAt)
-    app.append({ is: 'adopted-checked', problems: inShort(problems), ms })
-    if (problems.length > 0) {
-      const detail = `The project has changes of yours that don't pass the checks:\n${problems.slice(0, 5).join('\n')}\nFix them in ${app.folder}, then continue. Or continue without fixing them, and Studio's own parts may fail because of them.`
-      app.append({ is: 'held', for: 'problem', unit: null, detail })
+    if (!proven) {
+      const isMore = record.tasks.some(({ evidence }) => evidence === null)
+      const detail = `The project has changes of yours that don't pass the checks:\n${inShort(problems).slice(0, 5).join('\n')}\nFix them in ${app.folder}, then continue.${isMore ? " You can also continue without fixing them for now, but Studio's own parts may fail because of them." : ''}`
+      return app.append({ is: 'adopted-checked', evidence: null, commit: null, ms }, { is: 'held', for: 'problem', unit: null, detail })
     }
+    await keepRecordings(app, id, request.evidence, proven)
+    const files = new Map(proven.files)
+    for (const path of (await repository.tree(base)).keys()) {
+      if (path.startsWith(`studio/evidence/${id}/`) && !path.endsWith('.html') && !files.has(path)) files.set(path, null)
+    }
+    const commit = await repository.write({ parent: base, files, message: 'Check changes made by hand', name: 'adopted' })
+    app.append({ is: 'adopted-checked', evidence: proven.evidence, commit, ms })
   })
 }
 
@@ -139,39 +132,6 @@ function finishedBefore({ record }: App, id: string): string[] {
   return record.tasks
     .filter(({ task, evidence, look }) => evidence !== null && task.id !== id && look === record.looks && !task.criteria.some((each) => own.has(requirementOf(each))))
     .map(({ task }) => task.id)
-}
-
-/** Generated code ran while these files were written, so they are read as carefully as an agent's. */
-async function collectEvidence(id: string, folder: string, criteria: CriterionResult[]): Promise<{ criteria: CriterionResult[]; files: Files; recordings: string[] }> {
-  const files: Files = new Map()
-  const recordings: string[] = []
-  const kept: CriterionResult[] = []
-  for (const criterion of criteria) {
-    const screenshots = []
-    for (const screenshot of criterion.screenshots) {
-      const { bytes } = isKind(screenshot.file, PICTURES) ? await readPlain(folder, screenshot.file, LARGEST_PICTURE) : {}
-      if (!bytes) continue
-      files.set(`studio/evidence/${id}/${screenshot.file}`, bytes)
-      screenshots.push(screenshot)
-    }
-    const file = criterion.recording
-    const recording = file && isKind(file, RECORDINGS) && !(await readPlain(folder, file, LARGEST_RECORDING)).problem ? file : null
-    if (recording) recordings.push(recording)
-    kept.push({ ...criterion, screenshots, recording })
-  }
-  return { criteria: kept, files, recordings }
-}
-
-/** Recordings are too large for Git. They stay next to the rest of the evidence on this computer. */
-async function keepRecording(app: App, id: string, folder: string, file: string): Promise<void> {
-  const target = join(app.folder, 'studio/evidence', id, file)
-  await mkdir(dirname(target), { recursive: true })
-  await copyFile(join(folder, file), target)
-}
-
-/** An ordinary relative path to a file of this kind. */
-function isKind(file: string, kinds: string[]): boolean {
-  return /^[\w-][\w. -]*(\/[\w-][\w. -]*)*$/.test(file) && kinds.includes(extname(file).toLowerCase())
 }
 
 /** There is something to learn only if the checks refused earlier work and the work itself changed since. */

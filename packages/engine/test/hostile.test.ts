@@ -120,20 +120,26 @@ describe('an agent that misbehaves', { concurrency: 2 }, () => {
   test('code that changes files while the checks run changes neither the project nor the proof', async (t) => {
     const blueprint = fakeBlueprint()
     const { run } = blueprint.checks
+    let runs = 0
     blueprint.checks.run = async (request, ...more) => {
       const results = await run(request, ...more)
       writeFileSync(join(request.copy, 'src/features/part-1/index.ts'), 'something else')
-      rmSync(join(request.evidence, 'R1.1-390.png'))
-      symlinkSync('/etc/hosts', join(request.evidence, 'R1.1-390.png'))
       mkdirSync(join(request.evidence, 'more'))
       writeFileSync(join(request.evidence, 'more/run.html'), '<script>')
+      if (++runs === 1) {
+        rmSync(join(request.evidence, 'R1.1-390.png'))
+        symlinkSync('/etc/hosts', join(request.evidence, 'R1.1-390.png'))
+      }
+      if (runs === 2) writeFileSync(join(request.evidence, 'R1.1-1280.png'), '<script>')
       return { ...results, criteria: results.criteria.map((each) => ({ ...each, recording: '../../../../../../etc/hosts', screenshots: [...each.screenshots, { file: '../x.png', width: 1, label: '' }, { file: 'more/run.html', width: 1, label: '' }] })) }
     }
-    const { folder, state } = await after(t, good, blueprint)
+    const { folder, state, builds } = await after(t, good, blueprint)
+    assert.match(builds[1]!.prompt, /R1: There is no screenshot at 390 px/)
+    assert.match(builds[2]!.prompt, /R1: There is no screenshot at 1280 px/)
     assert.equal(readFileSync(join(folder, 'src/features/part-1/index.ts'), 'utf8'), '// works R1.1;\n')
     const [proof] = state.tasks[0]!.evidence!.criteria
-    assert.deepEqual([proof!.screenshots, proof!.recording], [[], null])
-    assert.deepEqual(filesIn(join(folder, 'studio/evidence/T1')), ['result.json'])
+    assert.deepEqual([proof!.screenshots.map(({ file }) => file), proof!.recording], [['R1.1-390.png', 'R1.1-1280.png'], null])
+    assert.deepEqual(filesIn(join(folder, 'studio/evidence/T1')).toSorted(), ['R1.1-1280.png', 'R1.1-390.png', 'result.json'])
   })
 
   for (const [name, spoil] of Object.entries({

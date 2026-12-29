@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { parseAs, proofOf, proofOfRequirement, TaskEvidence, toYaml, type AppState } from '@studio/project'
+import { writeReports } from '../../evidence/src/index.ts'
+import type { Engine } from '../src/index.ts'
 import { agreeUntil, filesIn, gitIn, isDone, isWaitingFor, opened, until, world, type Script, type World } from './fixture.ts'
 import { architecture, brief, look, requirement, task } from './samples.ts'
 
@@ -174,7 +176,7 @@ describe("the user's own changes", { concurrency: 2 }, () => {
     const id = await studio.create('habits')
     const state = await agreeUntil(studio, id, isDone)
     assert.equal(readFileSync(join(projectOf(w), 'src/ui/index.ts'), 'utf8'), 'export const Button = 2\n')
-    assert.deepEqual(gitIn(projectOf(w), 'log', '-2', '--reverse', '--format=%s').split('\n'), ['Keep changes made by hand', 'T2: Build part 2'])
+    assert.deepEqual(gitIn(projectOf(w), 'log', '-3', '--reverse', '--format=%s').split('\n'), ['Keep changes made by hand', 'Check changes made by hand', 'T2: Build part 2'])
     assert.ok(state.conversation.some(({ text }) => text.startsWith('You changed the project yourself')))
     assert.equal(w.blueprint.seen.requests.filter(({ task }) => task.id === 'T1').length, 3, 'its tests, its work, and again after the change')
   })
@@ -192,6 +194,61 @@ describe("the user's own changes", { concurrency: 2 }, () => {
     await studio.act(id, { do: 'continue' })
     await until(studio, id, isDone)
     assert.match(readFileSync(file(), 'utf8'), /my own words/)
+  })
+
+  test('made after the last part are proven as well, by a newer result for the state that they leave', async (t) => {
+    const w = world(t, { report: writeReports })
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    const first = onceBuilt(studio, id, () => writeFileSync(join(projectOf(w), 'src/ui/index.ts'), 'export const Button = 2\n'))
+    const state = await agreeUntil(studio, id, isDone)
+    assert.ok(Date.parse(state.tasks[0]!.evidence!.finishedAt) > Date.parse((await first).tasks[0]!.evidence!.finishedAt))
+    assert.deepEqual(gitIn(projectOf(w), 'log', '-4', '--reverse', '--format=%s').split('\n'), ['T1: Build part 1', 'Keep changes made by hand', 'Check changes made by hand', 'Write the reports'])
+    assert.match(readFileSync(join(projectOf(w), 'studio/evidence/index.html'), 'utf8'), /<h2>The one requirement was tested and passed<\/h2>/)
+  })
+
+  test('that break something after the last part keep the app from being done, however often the user continues', async (t) => {
+    const w = world(t)
+    const file = join(projectOf(w), 'src/features/part-1/index.ts')
+    const studio = await opened(w)
+    const id = await studio.create('habits')
+    void onceBuilt(studio, id, () => writeFileSync(join(projectOf(w), 'src/ui/broken.txt'), 'x'))
+    const { run } = w.blueprint.checks
+    w.blueprint.checks.run = async (request, ...more) => {
+      const results = await run(request, ...more)
+      return existsSync(join(request.copy, 'src/ui/broken.txt')) ? { ...results, checks: results.checks.map((each) => (each.check === 'unit' ? { ...each, outcome: 'failed', failures: ['broken by hand'] } : each)) } : results
+    }
+    for (let times = 0; times < 2; times++) {
+      const state = await agreeUntil(studio, id, isWaitingFor('problem'))
+      assert.match(state.waiting?.for === 'problem' ? state.waiting.detail : '', /unit: broken by hand/)
+      assert.equal(state.step, 'building')
+      await studio.act(id, { do: 'continue' })
+    }
+    await until(studio, id, isWaitingFor('problem'))
+    rmSync(join(projectOf(w), 'src/ui/broken.txt'))
+    await studio.act(id, { do: 'continue' })
+    await until(studio, id, isDone)
+    assert.equal(readFileSync(file, 'utf8'), '// works R1.1;\n')
+  })
+
+  test('during a change never make an old test count for new words', async (t) => {
+    const words = 'Part 1 works offline'
+    const w = world(t, { scripts: {
+      brief: [null, ({ write }) => write('brief.yaml', toYaml(brief([requirement(1, [{ id: 'R1.1', text: words, test: 'browser' }])], { name: 'Twosome' })))],
+      plan: [null, ({ write }) => {
+        writeFileSync(join(projectOf(w), 'src/ui/index.ts'), 'export const Button = 2\n')
+        write('plan.yaml', toYaml({ tasks: [task(2, { module: 'part-1', criteria: ['R1.1'], details: 'Make part 1 again.' })] }))
+        write('architecture.yaml', toYaml(architecture(['part-1'])))
+      }],
+      tests: [null, ({ write }) => write('tests/acceptance/R1.spec.ts', "test('R1.1: new words', async () => {})\n")],
+      build: [null, ({ write }) => write('src/features/part-1/index.ts', '// works R1.1;\n// again\n')],
+    } })
+    const { studio, id, finish } = await changed(w, 'Offline, please')
+    await agreeUntil(studio, id, () => w.agent.count('build') === 2)
+    const [first] = studio.app(id)!.tasks
+    assert.equal(first!.evidence!.words!['R1.1'], 'Part 1 works')
+    const { state } = await finish()
+    assert.equal(state.tasks[1]!.evidence!.words!['R1.1'], words)
   })
 
   test("win when Studio's unfinished work touches the same file", async (t) => {
@@ -213,4 +270,17 @@ describe("the user's own changes", { concurrency: 2 }, () => {
 function mkdirAndWrite(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, text)
+}
+
+/** Does something in the moment when every part is built and the app isn't done yet. */
+function onceBuilt(studio: Engine, id: string, act: () => void): Promise<AppState> {
+  return new Promise((resolve) => {
+    const stop = studio.onChange(() => {
+      const state = studio.app(id)
+      if (!state?.tasks.length || !state.tasks.every(({ evidence }) => evidence)) return
+      stop()
+      act()
+      resolve(state)
+    })
+  })
 }

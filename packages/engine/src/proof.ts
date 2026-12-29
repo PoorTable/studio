@@ -29,8 +29,11 @@ export function missingProof({ criteria: ids }: { criteria: string[] }, brief: B
 export function unproven(requirements: Requirement[], tasks: { evidence: TaskEvidence | null }[]): string[] {
   const all = tasks.flatMap(({ evidence }) => evidence ?? [])
   return requirements.flatMap((requirement) => {
-    const { outcome, why } = proofOfRequirement(requirement, all)
-    return outcome === 'passed' || outcome === 'by-hand' ? [] : [`${requirement.id}: ${why.join(' ')}`]
+    const { outcome, why, criteria } = proofOfRequirement(requirement, all)
+    if (outcome !== 'passed' && outcome !== 'by-hand') return [`${requirement.id}: ${why.join(' ')}`]
+    // A person judges what was built, so something has to be built. The reports ask for this as well.
+    return criteria.filter((each) => each.outcome === 'by-hand' && each.evidence?.words?.[each.id] !== each.text)
+      .map(({ id }) => `${id}: Nothing was built for it as it's written now.`)
   })
 }
 
