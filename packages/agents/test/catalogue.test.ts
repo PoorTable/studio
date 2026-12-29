@@ -79,7 +79,8 @@ test("something that isn't a variable's name is not repeated, because it may be 
     { name: 'SetupError', message: '--pass-env takes the name of a variable, such as DEEPSEEK_API_KEY, not the key itself.' })
 })
 
-test('a missing agent names the exact install command', () => {
+test('a missing agent names the exact install command, also when the key is missing too', () => {
+  assert.throws(() => launchFor('claude', { passEnv: ['ANTHROPIC_API_KEY'], env: { PATH: '/nowhere' } }), /needs a program that isn't installed/)
   assert.throws(() => launchFor('claude', { passEnv: [], env: { PATH: '/nowhere' } }),
     /npm install -g @agentclientprotocol\/claude-agent-acp@0\.120\.1/)
 })

@@ -1,7 +1,7 @@
 import type { Brief, CriterionResult, Settings, TaskEvidence, TaskState } from '@studio/project'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changeChoices, choiceOf, onlyModel, theModel } from '../browser/choices.ts'
+import { changeChoices, choiceOf, onlyModel, theModel, whereItGoes } from '../browser/choices.ts'
 import { idsOf, nextCriterion, nextRequirement } from '../browser/ids.ts'
 import { mix, tintOf } from '../browser/colors.ts'
 import { notTested, overall, requirementResult } from '../browser/results.ts'
@@ -147,4 +147,13 @@ test('no color of an agent gets into a style as anything but a color', () => {
   assert.match(mix('red;background:url(https://example.com)', '#ffffff', 0.5), /^#[0-9a-f]{6}$/)
   assert.match(tintOf({ background: 'url(https://example.com)', primary: 'x' })!, /^hsl\(\d+ \d+% \d+%\)$/)
   assert.equal(tintOf(null), undefined)
+})
+
+test('the start page promises nothing before a model is chosen', () => {
+  const nothing: Settings = { ...SETTINGS, localOnly: false, models: { questions: [], design: [], planning: [], tests: [], building: [] } }
+  assert.match(whereItGoes(nothing, MODELS), /^Choose a model first/)
+  assert.match(whereItGoes({ ...SETTINGS, models: { ...SETTINGS.models, tests: [] } }, MODELS), /^Choose a model first/)
+  const only = (id: string) => whereItGoes(onlyModel(nothing, choiceOf(id, nothing, MODELS)), MODELS)
+  assert.equal(only('claude'), 'Your idea and code will go to Anthropic.')
+  assert.equal(only('local'), 'Nothing leaves this computer.')
 })

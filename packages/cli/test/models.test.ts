@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test'
 import type { ModelInfo } from '@studio/project'
 import { freePort, listen, setEnv, tempFolder } from '../../boundary/test/helpers.ts'
 import { modelList } from '../src/models.ts'
+import { agent } from '../src/together.ts'
 
 const NOTHING = { ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined, DEEPSEEK_API_KEY: undefined }
 
@@ -75,4 +76,11 @@ test('a damaged result counts as none', async (t) => {
   save('doctor/chatgpt.json', '{"suits":["flying"],"warnings":"x"}')
   const { claude, chatgpt } = await list()
   assert.deepEqual([claude!.suits, chatgpt!.suits], [null, null])
+})
+
+test('an app that lacks a key says where to set it, and starts nothing', async (t) => {
+  const { root } = installed(t, ['claude-agent-acp'])
+  const job = { workingCopy: root, prompt: 'Build it', timeLimitMs: 1000, allowPackages: false, signal: new AbortController().signal }
+  await assert.rejects(agent({ model: 'claude', localModel: null, passEnv: ['ANTHROPIC_API_KEY'] }, job), /^SetupError: ANTHROPIC_API_KEY isn't set in the terminal that runs Studio\./)
+  assert.ok(!existsSync(join(root, 'started')))
 })

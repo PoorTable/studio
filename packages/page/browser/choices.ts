@@ -1,6 +1,6 @@
 // Changes to the settings of an app, or of all new ones.
 import type { ModelChoice, ModelInfo, Settings, Stage } from './types.ts'
-import { STAGES } from './words.ts'
+import { companies, list, STAGES } from './words.ts'
 
 export const STAGE_IDS = Object.keys(STAGES) as Stage[]
 
@@ -22,6 +22,11 @@ export function theModel(settings: Settings): string | null {
   return used.size === 1 ? [...used][0]! : null
 }
 
+/** Whether every step has a model. On a new Studio none has. */
+export function isChosen(settings: Settings): boolean {
+  return Object.values(settings.models).every((choices) => choices.length > 0)
+}
+
 export function changeChoices(settings: Settings, change: (choice: ModelChoice) => ModelChoice): Settings {
   return { ...settings, models: Object.fromEntries(STAGE_IDS.map((stage) => [stage, settings.models[stage].map(change)])) as Settings['models'] }
 }
@@ -34,4 +39,11 @@ export function localId(models: ModelInfo[]): string | null {
 /** The names of the local models in use. */
 export function localNames(settings: Settings, local: string | null): (string | null)[] {
   return [...new Set(Object.values(settings.models).flat().filter(({ model }) => model === local).map(({ localModel }) => localModel))]
+}
+
+/** What the start page says about where the work goes. */
+export function whereItGoes(settings: Settings, models: ModelInfo[]): string {
+  if (!isChosen(settings)) return 'Choose a model first. Before that, nothing starts.'
+  const sentTo = companies(settings, models)
+  return sentTo.length > 0 ? `Your idea and code will go to ${list(sentTo)}.` : 'Nothing leaves this computer.'
 }

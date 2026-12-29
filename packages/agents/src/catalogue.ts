@@ -60,6 +60,7 @@ export interface LaunchOptions {
 export function launchFor(id: ModelId, options: LaunchOptions): Launch {
   const env = options.env ?? process.env
   const { command: [, ...args], ownServers } = MODELS[id]
+  const program = programFor(id, env) // First, because without it nothing else matters.
   const passed = Object.fromEntries(options.passEnv.map((variable) => {
     const value = env[variable]
     // Someone may have typed the key itself, so repeat only what looks like a name.
@@ -70,7 +71,6 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
     return [variable, value]
   }))
   const access = accessFor(id, options.localModel, options.passEnv)
-  const program = programFor(id, env)
   return {
     ...access,
     // The real file, because the sandbox can't follow a link inside a private folder.

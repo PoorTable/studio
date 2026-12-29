@@ -1,13 +1,13 @@
 import type { TargetedEvent } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Picture } from './art.ts'
-import { choiceOf, changeChoices, localId, localNames, onlyModel, theModel } from './choices.ts'
+import { choiceOf, changeChoices, isChosen, localId, localNames, onlyModel, theModel, whereItGoes } from './choices.ts'
 import { tell, type Overview, useModels } from './connection.ts'
 import { html } from './html.ts'
 import { Heading, Icon, Said, sendOnEnter } from './pieces.ts'
 import { appLink } from './route.ts'
 import type { Card } from './types.ts'
-import { companies, list, need, standing, toCheck } from './words.ts'
+import { need, standing, toCheck } from './words.ts'
 
 const MIXED = 'as-set'
 let draft = ''
@@ -43,14 +43,14 @@ function NewApp({ home, fresh }: { home: Overview; fresh: boolean }) {
     ),
     localOnly,
   }
-  const sentTo = companies(settings, models)
   const missing = models?.find(({ id }) => id === model)?.problem
 
   const start = async () => {
     if (busy) return
-    setProblem(!idea.trim() ? 'Describe your idea first. One sentence is enough.' : usesLocal && !name.trim() ? 'Say which local model to use.' : null)
+    const missesModel = !isChosen(settings) ? 'Choose a model first.' : usesLocal && !name.trim() ? 'Say which local model to use.' : null
+    setProblem(!idea.trim() ? 'Describe your idea first. One sentence is enough.' : missesModel)
     if (!idea.trim()) return box.current?.focus()
-    if (usesLocal && !name.trim()) return
+    if (missesModel) return
     setBusy(true)
     try {
       const { id } = await tell<{ id: string }>('POST', '/api/apps', { idea: idea.trim(), settings })
@@ -70,18 +70,18 @@ function NewApp({ home, fresh }: { home: Overview; fresh: boolean }) {
         <textarea id="idea" ref=${box} rows="3" maxlength="20000" placeholder="A habit tracker for couples, so we can see each other’s week at a glance" value=${idea}
           onInput=${(event: TargetedEvent<HTMLTextAreaElement>) => setIdea(draft = event.currentTarget.value)} onKeyDown=${sendOnEnter(() => void start())} />
         <div class="row">
-          <select aria-label="Model" value=${model} disabled=${localOnly || !models} onChange=${(event: TargetedEvent<HTMLSelectElement>) => setPicked(event.currentTarget.value)}>
-            ${usual === MIXED && html`<option value=${MIXED}>Several models</option>`}
+          <select aria-label="Model" value=${model} disabled=${localOnly || !models} onChange=${(event: TargetedEvent<HTMLSelectElement>) => { setPicked(event.currentTarget.value); setProblem(null) }}>
+            ${usual === MIXED && html`<option value=${MIXED}>${isChosen(home.defaults) ? 'Several models' : 'Choose a model'}</option>`}
             ${models ? models.map(({ id, label }) => html`<option value=${id}>${label}</option>`) : usual !== MIXED && html`<option value=${usual}>${usual}</option>`}
           </select>
-          <button type="button" class="lock" aria-pressed=${localOnly} onClick=${() => setLocalOnly(!localOnly)}><${Icon} name="lock" /><span>Local only</span></button>
+          <button type="button" class="lock" aria-pressed=${localOnly} onClick=${() => { setLocalOnly(!localOnly); setProblem(null) }}><${Icon} name="lock" /><span>Local only</span></button>
           ${usesLocal && html`<input class="local-name" aria-label="Which local model" placeholder="Such as qwen3:8b" maxlength="200" value=${name}
             onInput=${(event: TargetedEvent<HTMLInputElement>) => setLocalName(event.currentTarget.value)} />`}
           <button type="submit" class="round large" aria-label="Start building" aria-disabled=${busy}><${Icon} name="up" size=${22} /></button>
         </div>
       </form>
       <div class="where">
-        <span role="status">${!models ? (noModels ?? 'Looking for your models') : sentTo.length > 0 ? `Your idea and code will go to ${list(sentTo)}.` : 'Nothing leaves this computer.'}</span>
+        <span role="status">${models ? whereItGoes(settings, models) : (noModels ?? 'Looking for your models')}</span>
         ${missing && html`<${Said} as="span" class="warn">${missing}<//>`}
         ${problem && html`<${Said} as="span" class="warn"><span role="alert">${problem}</span><//>`}
       </div>
