@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -61,4 +62,24 @@ test('closing while a program is starting leaves nothing running', async (t) => 
   await starting
   await wait(300)
   await assertStopped(join(copy, 'beat'))
+})
+
+test("stop leaves the user's own programs in the same folder alone", async (t) => {
+  const { copy, open } = pretendHome(t)
+  const own = (command: string, args: string[], cwd: string) => {
+    const program = spawn(command, args, { cwd, stdio: 'ignore', detached: true })
+    t.after(() => program.kill('SIGKILL'))
+    return program
+  }
+  const editor = own('sleep', ['60'], copy) // Has no terminal, but started before the job.
+  await wait(1100) // Start times are whole seconds.
+  const child = await (await open()).start(['true'], {})
+  // Opened later, in a terminal, which `script` makes on macOS. Linux only stops what is in the sandbox.
+  const terminal = process.platform === 'darwin'
+    ? own('script', ['-q', '/dev/null', 'sh', '-c', 'cd "$1" && exec sleep 60', 'sh', copy], '/')
+    : own('sleep', ['60'], copy)
+  await wait(300)
+  await child.stop()
+  await wait(300)
+  assert.deepEqual([editor.exitCode ?? editor.signalCode, terminal.exitCode ?? terminal.signalCode], [null, null])
 })

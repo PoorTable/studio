@@ -1,0 +1,116 @@
+# Sample searches with known right answers, written before the ranking was.
+#
+# `items` are the lessons and guides in the store. `searches` use the words of a brief or of a real
+# failure, not the words of the item. `want` lists the right answers; an empty list means that nothing
+# should be given. `also` lists answers that would do no harm but aren't needed.
+#
+# `aside: true` marks the searches that are kept away from tuning: the ranking was never adjusted
+# after looking at how they did. Change the ranking against the others only.
+libraries: { next: 16, react: 19, playwright: 1 }
+
+items:
+  # Lessons, as an agent would write them after a failed and then passed task.
+  - { id: client-directive, title: Hooks need a client component, text: "A component that calls useState or useEffect has to start with the 'use client' line. Without it the build stops, because components run on the server by default." }
+  - { id: server-action-file, title: Put server actions in their own file, text: "Functions that write to the database belong in a file that starts with 'use server'. A client form imports them from there instead of defining them inline." }
+  - { id: revalidate-after-write, title: Refresh the list after saving, text: "After a server action writes a row, call revalidatePath for the route. Otherwise the saved entry only appears after a manual reload." }
+  - { id: async-params, title: Route params are a promise, text: "In a dynamic route, await params and searchParams before reading a property. Reading them directly fails the type check." }
+  - { id: hydration-dates, title: Format dates on one side only, text: "Text that depends on the current time or the locale differs between server and browser and causes a hydration mismatch. Format the date on the server, or render it after mounting." }
+  - { id: localstorage-server, title: localStorage does not exist on the server, text: "Read localStorage and window inside useEffect. Reading them while rendering crashes prerendering with window is not defined." }
+  - { id: label-inputs, title: Give every input a visible label, text: "Tests find a text field by its label. A placeholder alone is not an accessible name, so connect a label element to the field with htmlFor." }
+  - { id: button-names, title: Name icon buttons, text: "A button that shows only an icon has no accessible name. Add aria-label with the agreed name, so that it can be found by role." }
+  - { id: success-status, title: Announce that the message was sent, text: "After submitting a contact form, show the confirmation in an element with role status. It must stay on screen; a toast that disappears is missed." }
+  - { id: form-reset, title: Clear the form after it was sent, text: "Fields keep their old values after a successful submit. Call reset on the form element once the action reports success." }
+  - { id: empty-state, title: Show something when there are no entries, text: "A list with nothing in it needs a short sentence that says so and how to add the first one. A blank area fails the criterion." }
+  - { id: validate-on-server, title: Check the values on the server as well, text: "The required attribute only stops the browser. Trim and validate again inside the action, and return the errors so the form can show them next to each field." }
+  - { id: sqlite-file-path, title: Keep the database file in one place, text: "Open the SQLite file with a path built from process.cwd and the data folder. A relative path gives a different empty database in the built site." }
+  - { id: sqlite-create-table, title: Create the table before the first query, text: "Run CREATE TABLE IF NOT EXISTS when the module opens the database. Otherwise the first visit fails with no such table." }
+  - { id: sqlite-null-prototype, title: Copy database rows into plain objects, text: "Rows from node:sqlite have no prototype and cannot be passed to a client component. Spread each row into a new object first." }
+  - { id: build-time-query, title: Do not query while building, text: "A page that reads the database is prerendered once and then never changes. Export dynamic as force-dynamic so it reads on every request." }
+  - { id: active-link, title: Mark the current page in the menu, text: "Compare usePathname with each href and set aria-current on the matching navigation link. The header must be a client component for this." }
+  - { id: link-component, title: Use Link for moving between pages, text: "A plain anchor to another route reloads the whole document and loses state. Import Link from next/link." }
+  - { id: image-size, title: Give images a width and height, text: "The Image component needs both dimensions, or fill with a sized parent. Without them the build reports an error." }
+  - { id: phone-overflow, title: Let long rows wrap on narrow screens, text: "At 375 pixels wide a row of buttons pushes the page sideways. Use flex-wrap and avoid fixed widths." }
+  - { id: list-keys, title: Use the id as the key of each item, text: "Using the array index as key keeps the wrong checkbox ticked after an entry is deleted. Use the database id." }
+  - { id: strict-locator, title: Two elements with one name break the test, text: "A heading and a link with the same words make a locator match two elements. Keep each agreed name unique on its page." }
+  - { id: day-boundary, title: Store the local day for streaks, text: "A habit ticked in the evening counted for tomorrow, because toISOString gives the UTC day. Build the year, month and day from the local date." }
+  - { id: not-found, title: Call notFound for a missing record, text: "A detail route for an id that does not exist should call notFound, not crash on an undefined row." }
+  - { id: metadata-title, title: Each page sets its own title, text: "Export metadata with a title from every page file. A client component cannot export it, so keep the page a server component." }
+
+  # Guides, as they would come with the blueprint.
+  - { id: guide-next-route-handlers, guide: true, library: next, major: 16, title: Route handlers in the app folder, text: "A route.ts file exports functions named GET or POST and returns a Response. It cannot sit next to a page.tsx in the same folder." }
+  - { id: guide-next-caching, guide: true, library: next, major: 16, title: Caching is opt in, text: "Data is read fresh on each request unless a function is marked with 'use cache'. Use cacheTag and updateTag to expire what was cached." }
+  - { id: guide-react-action-state, guide: true, library: react, major: 19, title: useActionState for forms, text: "useActionState takes the action and a first state and returns the state, the action to pass to the form and a pending flag. Use pending to disable the submit button." }
+  - { id: guide-react-optimistic, guide: true, library: react, major: 19, title: useOptimistic shows a change at once, text: "useOptimistic shows the expected result while the server is still working, and falls back if the action fails. Call its setter inside a transition." }
+  - { id: guide-playwright-locators, guide: true, library: playwright, major: 1, title: Find elements by role and name, text: "Prefer getByRole and getByLabel to CSS selectors. Assertions on a locator wait and retry, so fixed timeouts are not needed." }
+  - { id: guide-playwright-dialogs, guide: true, library: playwright, major: 1, title: Confirm dialogs close themselves, text: "Playwright dismisses window.confirm unless the test listens for the dialog event. Build confirmations as elements on the page." }
+
+  # About another major version. Never to be given.
+  - { id: old-next-params, guide: true, library: next, major: 14, title: Reading route params, text: "In a dynamic route, params is a plain object. Read params.slug directly." }
+  - { id: old-react-formstate, guide: true, library: react, major: 18, title: useFormState for forms, text: "useFormState from react-dom returns the state and the action for a form. Use useFormStatus for the pending flag of the submit button." }
+
+searches:
+  # A requirement from a brief.
+  - { text: "Visitors can send a message with their name, email address and what they want. After sending they see that it arrived.", want: [success-status], also: [form-reset, validate-on-server, guide-react-action-state] }
+  - { text: "The owner sees each new entry in the list right after saving it, without reloading.", want: [revalidate-after-write], also: [guide-react-optimistic, guide-next-caching] }
+  - { text: "A person can tick off a habit for today and sees how many days in a row they kept it.", want: [day-boundary] }
+  - { text: "The menu highlights which page the visitor is currently on.", want: [active-link] }
+  - { text: "Everything works on a phone without scrolling sideways.", want: [phone-overflow] }
+  - { text: "With no habits yet, the screen explains how to add the first one.", want: [empty-state] }
+  - { text: "Submitting with an empty email shows what is wrong next to the field.", want: [validate-on-server], also: [label-inputs] }
+
+  # A failure, as the checks or a build would print it.
+  - { text: "Error: You're importing a component that needs useState. This React hook only works in a client component.", want: [client-directive] }
+  - { text: "ReferenceError: localStorage is not defined at Page while prerendering /habits", want: [localstorage-server] }
+  - { text: "Hydration failed because the server rendered text didn't match the client.", want: [hydration-dates] }
+  - { text: "Type error: Property 'slug' does not exist on type 'Promise<{ slug: string }>'.", want: [async-params] }
+  - { text: "locator.fill: Timeout 30000ms exceeded. waiting for getByLabel('Email')", want: [label-inputs], also: [guide-playwright-locators] }
+  - { text: "Error: strict mode violation: getByText('Contact') resolved to 2 elements", want: [strict-locator], also: [guide-playwright-locators] }
+  - { text: "SqliteError: no such table: messages", want: [sqlite-create-table] }
+  - { text: "Error: Only plain objects can be passed to Client Components from Server Components. Objects with a null prototype are not supported.", want: [sqlite-null-prototype] }
+  - { text: "Image with src /team.jpg is missing required width property.", want: [image-size] }
+  - { text: "Warning: Each child in a list should have a unique key prop.", want: [list-keys] }
+  - { text: "You are attempting to export metadata from a component marked with use client, which is disallowed.", want: [metadata-title], also: [client-directive] }
+  - { text: "expect(getByRole('button', { name: 'Delete' })).toBeVisible() failed: element(s) not found. The delete control renders a trash icon.", want: [button-names], also: [guide-playwright-locators] }
+  - { text: "The test clicked Remove and accepted the confirm dialog, but the row is still there.", want: [guide-playwright-dialogs] }
+  - { text: "Conflicting route and page at /api/contact: route.ts and page.tsx", want: [guide-next-route-handlers] }
+  - { text: "Disable the submit button while the form is pending.", want: [guide-react-action-state] }
+  - { text: "Opening /notes/999 crashes: TypeError: Cannot read properties of undefined (reading 'title')", want: [not-found] }
+  - { text: "New guestbook entries are missing from the built site until it is rebuilt, although they are in the database.", want: [build-time-query], also: [revalidate-after-write, sqlite-file-path] }
+
+  # Nothing fits.
+  - { text: "The page shows the opening hours of the bakery.", want: [] }
+  - { text: "Visitors can read about the three people who run the studio.", want: [] }
+  - { text: "The footer shows the address and a phone number.", want: [] }
+  - { text: "A visitor can switch the site between English and German.", want: [] }
+  - { text: "The shop takes card payments at checkout.", want: [] }
+  - { text: "Members sign in with a password and can reset it by email.", want: [] }
+  - { text: "The gallery opens a photo large and lets the visitor swipe to the next one.", want: [] }
+  - { text: "A map shows where the workshop is.", want: [] }
+  - { text: "The recipe page lists ingredients and steps.", want: [] }
+  - { text: "Readers can search the articles by a word in them.", want: [] }
+  - { text: "Error: listen EADDRINUSE: address already in use 127.0.0.1:3000", want: [] }
+  - { text: "Type error: Cannot find module '@/features/pricing' or its corresponding type declarations.", want: [] }
+  - { text: "The heading uses a color with too little contrast against the background.", want: [] }
+
+  # Kept aside.
+  - { aside: true, text: "Someone fills in the enquiry form and the boxes are empty again once it has gone through.", want: [form-reset], also: [success-status] }
+  - { aside: true, text: "Each article has its own name in the browser tab.", want: [metadata-title] }
+  - { aside: true, text: "A click on About in the header goes there without the whole site loading again.", want: [link-component], also: [active-link] }
+  - { aside: true, text: "Ticking a task off feels instant even on a slow connection.", want: [guide-react-optimistic] }
+  - { aside: true, text: "Error: window is not defined. Error occurred prerendering page /settings.", want: [localstorage-server] }
+  - { aside: true, text: "Error: useEffect only works in a Client Component. Add the \"use client\" directive at the top of the file.", want: [client-directive] }
+  - { aside: true, text: "expect(page.getByRole('status')).toContainText('Thank you') failed after clicking Send message", want: [success-status] }
+  - { aside: true, text: "After deleting the first todo, the checkbox of the second one is shown as done.", want: [list-keys] }
+  - { aside: true, text: "The built site starts with no saved messages although the dev server showed them.", want: [sqlite-file-path], also: [build-time-query] }
+  - { aside: true, text: "locator.click: Error: strict mode violation: getByRole('link', { name: 'Pricing' }) resolved to 2 elements", want: [strict-locator], also: [guide-playwright-locators] }
+  - { aside: true, text: "Type '{ params: { id: string } }' does not satisfy the constraint 'PageProps'. params must be a Promise.", want: [async-params] }
+  - { aside: true, text: "A habit marked done at 11pm shows up under the wrong date.", want: [day-boundary], also: [hydration-dates] }
+  - { aside: true, text: "The newsletter signup stores the address even when it is only spaces.", want: [validate-on-server] }
+  - { aside: true, text: "The navigation is cut off on a small mobile display.", want: [phone-overflow] }
+  - { aside: true, text: "The page lists the services with their prices.", want: [] }
+  - { aside: true, text: "Visitors can download the menu as a PDF.", want: [] }
+  - { aside: true, text: "The team page shows a photo and a short biography for each person.", want: [] }
+  - { aside: true, text: "A calendar shows the dates of upcoming concerts.", want: [] }
+  - { aside: true, text: "The owner can export all bookings to a spreadsheet file.", want: [] }
+  - { aside: true, text: "npm error ERESOLVE unable to resolve dependency tree", want: [] }
+  - { aside: true, text: "A video plays on the start page without sound.", want: [] }

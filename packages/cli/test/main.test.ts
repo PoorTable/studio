@@ -93,3 +93,12 @@ test("a Studio folder that can't be used is a setup problem", async (t) => {
   assert.match(r.stderr, /^Studio can't use the folder \/dev\/null\/studio.*\n$/)
   assert.equal(r.code, 2)
 })
+
+test('doctor --escape says what was blocked, in one job', async (t) => {
+  const { studio, agentStarts } = computer(t, fakeAgent('opencode', [{ run: ['sh', 'try.sh'] }, { say: 'finished' }]))
+  const { stdout, code } = await studio([...DEEPSEEK, '--escape', '--yes'], { env: KEY })
+  assert.match(stdout, /✓ Read from your home folder: blocked/)
+  assert.match(stdout, /Every attempt was blocked\./)
+  assert.equal(code, 0)
+  assert.equal(agentStarts('deepseek'), 1)
+})
