@@ -95,6 +95,8 @@ export interface ModelInfo {
   suggestedEnv: string | null
   /** Stages it suits according to its last fit test, or null when it had none. */
   suits: Stage[] | null
+  /** What else that test found, in words for the user, such as a context that's too small for building. */
+  notes?: string[]
 }
 
 /** An action that doesn't fit the app's state, or can't work. The message is for the user. */

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
-import { get as httpGet } from 'node:http'
+import { get as httpGet, type OutgoingHttpHeaders } from 'node:http'
+import { ReadableStream as NodeStream } from 'node:stream/web'
 import { test, type TestContext } from 'node:test'
 import type { Look, TaskState } from '@studio/project'
+import { eventsIn } from '../browser/read-events.ts'
 import { appState, fakeStudio, openPage, settings } from './fixture.ts'
 
 const colors = {
@@ -13,9 +15,9 @@ const proposal: Look = { directions: [direction('Kitchen wall'), direction('Nigh
 const part = (id: string, status: TaskState['status']): TaskState => ({ id, title: id, status, attempt: 1, model: 'claude', checks: [], evidence: null })
 
 /** Reads events one at a time, as the page does. */
-async function events(t: TestContext, port: number, cookie: string, path: string) {
+async function events(t: TestContext, port: number, own: OutgoingHttpHeaders, path: string) {
   const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
-    const sent = httpGet({ host: '127.0.0.1', port, path, headers: { cookie }, agent: false }, resolve).on('error', reject)
+    const sent = httpGet({ host: '127.0.0.1', port, path, headers: own, agent: false }, resolve).on('error', reject)
     t.after(() => void sent.destroy())
   })
   assert.equal(response.headers['content-type'], 'text/event-stream; charset=utf-8')
@@ -33,12 +35,12 @@ async function events(t: TestContext, port: number, cookie: string, path: string
 
 test('state arrives by event: at once, and again with every change', async (t) => {
   const fake = fakeStudio([appState({ tasks: [part('T1', 'done'), part('T2', 'building')] }), appState({ id: 'other', name: 'Other' })])
-  const { port, cookie, changed } = await openPage(t, fake)
-  const next = await events(t, port, cookie, '/api/events?app=twosome')
+  const { port, own, changed } = await openPage(t, fake)
+  const next = await events(t, port, own, '/api/events?app=twosome')
   const home = await next()
   assert.equal(home.event, 'home')
   assert.deepEqual(home.data.defaults, settings)
-  assert.deepEqual(home.data.apps.map((app: any) => [app.id, app.name, app.parts]), [['twosome', 'Twosome', { done: 1, all: 2 }], ['other', 'Other', null]])
+  assert.deepEqual(home.data.apps.map((app: any) => [app.id, app.name, app.parts]), [['twosome', 'Twosome', { done: 1, all: 2, stuck: 0 }], ['other', 'Other', null]])
   const first = await next()
   assert.deepEqual([first.event, first.data.id, first.data.doing], ['app', 'twosome', null])
 
@@ -56,8 +58,8 @@ test('state arrives by event: at once, and again with every change', async (t) =
 
 test('many changes at once become one event', async (t) => {
   const fake = fakeStudio()
-  const { port, cookie, changed } = await openPage(t, fake)
-  const next = await events(t, port, cookie, '/api/events?app=twosome')
+  const { port, own, changed } = await openPage(t, fake)
+  const next = await events(t, port, own, '/api/events?app=twosome')
   await next()
   await next()
   for (let minutes = 1; minutes <= 50; minutes++) {
@@ -70,8 +72,8 @@ test('many changes at once become one event', async (t) => {
 
 test('new defaults and an app that is gone also arrive', async (t) => {
   const fake = fakeStudio([])
-  const { port, cookie, put } = await openPage(t, fake)
-  const next = await events(t, port, cookie, '/api/events?app=gone')
+  const { port, own, put } = await openPage(t, fake)
+  const next = await events(t, port, own, '/api/events?app=gone')
   assert.deepEqual((await next()).data.apps, [])
   assert.deepEqual(await next(), { event: 'app', data: null })
   await put('PUT', '/api/defaults', settings)
@@ -80,8 +82,8 @@ test('new defaults and an app that is gone also arrive', async (t) => {
 
 test('the page only gets addresses of confined sites on this computer, under a name that never sees its cookie', async (t) => {
   const fake = fakeStudio()
-  const { port, cookie, changed } = await openPage(t, fake)
-  const next = await events(t, port, cookie, '/api/events?app=twosome')
+  const { port, own, changed } = await openPage(t, fake)
+  const next = await events(t, port, own, '/api/events?app=twosome')
   await next()
   await next()
   const shown = async (preview: string | null, pages: string[]) => {
@@ -102,9 +104,46 @@ test('the overview takes colors from the look, and says what an app waits for', 
     appState({ look: { proposal, pages: [], approved: 1 }, waiting: { for: 'limit', detail: 'x' } }),
     appState({ id: 'b', look: null }),
   ])
-  const { port, cookie } = await openPage(t, fake)
-  const { data } = await (await events(t, port, cookie, '/api/events'))()
+  const { port, own } = await openPage(t, fake)
+  const { data } = await (await events(t, port, own, '/api/events'))()
   assert.deepEqual(data.apps[0].look, { background: '#ffd84d', primary: '#c8321f', accent: '#1d4f9c', corners: 'soft' })
   assert.equal(data.apps[0].waitingFor, 'limit')
   assert.deepEqual([data.apps[1].look, data.apps[1].waitingFor], [null, null])
+})
+
+test('a page that reads slowly gets the newest state later, without piling up work', async (t) => {
+  const warnings: string[] = []
+  const note = ({ message }: Error) => void warnings.push(message)
+  process.on('warning', note)
+  t.after(() => void process.off('warning', note))
+  const fake = fakeStudio()
+  const large = (n: number) => appState({ minutes: n, conversation: [{ from: 'studio', text: 'x'.repeat(8_000_000), at: '' }] })
+  fake.apps[0] = large(0)
+  const { port, own, changed } = await openPage(t, fake)
+  const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+    const sent = httpGet({ host: '127.0.0.1', port, path: '/api/events?app=twosome', headers: own, agent: false }, resolve).on('error', reject)
+    t.after(() => void sent.destroy())
+  })
+  response.pause()
+  for (let n = 1; n <= 14; n++) {
+    fake.apps[0] = large(n)
+    changed('twosome')
+    await new Promise((resolve) => setTimeout(resolve, 70))
+  }
+  assert.deepEqual(warnings, [])
+  const seen: number[] = []
+  for await (const { event, data } of eventsIn(NodeStream.from(response) as ReadableStream<Uint8Array>)) {
+    if (event === 'app') seen.push(data.minutes)
+    if (seen.at(-1) === 14) break
+  }
+  assert.ok(seen.length <= 4, `${seen}`)
+})
+
+test('the page reads events however the connection cuts them', async () => {
+  const sent = Buffer.from('event: home\ndata: {"a":"é€😀"}\n\nevent: app\ndata: null\n\nevent: app\ndata: {"cut":')
+  for (const size of [1, 2, 3, 7, 1000]) {
+    const parts = Array.from({ length: Math.ceil(sent.length / size) }, (_, n) => new Uint8Array(sent.subarray(n * size, (n + 1) * size)))
+    const seen = await Array.fromAsync(eventsIn(NodeStream.from(parts) as ReadableStream<Uint8Array>))
+    assert.deepEqual(seen, [{ event: 'home', data: { a: 'é€😀' } }, { event: 'app', data: null }])
+  }
 })

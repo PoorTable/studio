@@ -241,7 +241,7 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 .picks .said { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picks svg { flex: none; }
 .picks .failed { color: var(--warn); }
-.picks .open { color: var(--soft); }
+.picks .not-tested, .picks .by-hand { color: var(--soft); }
 .picks button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .proof { padding: clamp(18px, 2.6vw, 30px); gap: 22px; }
 .proof h2 { font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }
@@ -254,6 +254,9 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 .desktop img { border-radius: 14px; box-shadow: 0 0 0 1px #19191b1f; }
 .phone img { border: 5px solid var(--ink); border-radius: 26px; }
 figcaption { font-size: 15px; color: var(--soft); }
+.recorded { display: flex; flex-direction: column; gap: 8px; }
+.why { display: block; color: var(--muted); }
+.card.ask .why { color: var(--soft); }
 .play { width: 100%; padding: 8px 18px 8px 8px; border: 0; border-radius: 16px; background: var(--wash); display: flex; align-items: center; gap: 14px; text-align: left; }
 .recording { width: 100%; border-radius: 14px; background: var(--ink); }
 .results li { border-top: 1px solid var(--line); padding: 11px 0; display: flex; justify-content: space-between; gap: 20px; }
@@ -284,6 +287,9 @@ th:nth-child(1) { width: 18%; } th:nth-child(2) { width: 24%; } th:nth-child(3) 
 .order > :nth-child(3n + 5) { grid-column: 2; }
 .more button { width: 46px; height: 46px; border: 0; border-radius: 12px; background: var(--wash); display: grid; place-content: center; }
 .setup { margin-top: 4px; padding-top: 18px; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px 20px; }
+.note { display: block; margin-top: 4px; color: var(--soft); font-size: 15px; line-height: 1.4; }
+.not-kept { font-size: 15px; line-height: 1.4; }
+.stage > .not-kept { flex: 1 1 100%; }
 .setup .field > span:last-child { font-size: 15px; line-height: 1.4; }
 .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .lesson-list { display: grid; gap: 14px; max-width: 860px; }
@@ -305,13 +311,25 @@ th:nth-child(1) { width: 18%; } th:nth-child(2) { width: 24%; } th:nth-child(3) 
   .talk > .card { flex: none; max-height: 55%; overflow-y: auto; }
 }
 
+/* Below that, one side follows the other. The tabs stay at the top, because the work begins far below them. */
+@media (max-width: 929.98px) {
+  .top { display: contents; }
+  .top h1 { padding: 12px 18px 0; max-width: 100%; }
+  .tabs { position: sticky; top: 8px; z-index: 1; align-self: flex-start; margin: 8px 18px; box-shadow: 0 0 0 1px var(--line), 0 6px 18px #19191b1a; }
+  .facts { margin: 0 18px 12px; }
+  .sides { border-top: 1px solid var(--line); }
+  .side { scroll-margin-top: 66px; }
+  .notice { position: fixed; inset: auto 12px 12px; z-index: 2; border-radius: 16px; box-shadow: 0 0 0 1px #f3c9b0, 0 12px 34px #19191b33; }
+}
+
 /* Phones */
 @media (max-width: 560px) {
   .strip { width: 60px; padding: 8px; }
-  .top { padding: 10px 14px; }
+  .top h1 { padding-inline: 14px; }
+  .tabs { margin-inline: 14px; }
   .tabs { flex-wrap: nowrap; }
   .tabs a { padding: 0 9px; }
-  .facts { margin-left: 0; }
+  .facts { margin-inline: 14px; }
   .facts a { padding: 0 12px; }
   .said-so-far { padding: 18px 14px 14px; }
   .composer, .talk > .card { margin: 0 14px 16px; }

@@ -71,6 +71,14 @@ export function everyState(site: string): AppState[] {
     { ...building, id: 'problem', name: 'No internet', running: false, waiting: { for: 'problem', detail: 'DeepSeek can’t be reached, and there’s no other model on your list for building.' } },
     { ...building, ...quiet, id: 'local', name: 'Local only', settings: oneModel('local'), sentTo: [], costUsd: null, tasks: building.tasks.map((task) => (task.model ? { ...task, model: 'local' } : task)) },
     { ...done, id: 'part-shown', name: 'Finished, not all shown', tasks: done.tasks.map((task) => (task.id === 'T3' ? { ...task, evidence: { ...task.evidence!, criteria: task.evidence!.criteria.map((each) => ({ ...each, outcome: 'failed' })) } } : task)) },
+    {
+      ...done, id: 'not-finished', name: 'Stopped before the end',
+      // It was changed after its test.
+      brief: { ...PLOT_BRIEF, requirements: PLOT_BRIEF.requirements.map((each) => (each.id === 'R2' ? { ...each, criteria: each.criteria.map((one, n) => (n === 0 ? { ...one, text: 'A note keeps its photo after reopening the site' } : one)) } : each)) },
+      tasks: [...done.tasks.slice(0, 2), { ...later('T3', 'Harvest'), status: 'stuck', model: 'claude', attempt: 3 }],
+      conversation: talk(['user', PLOT_BRIEF.idea], ['studio', 'I couldn’t get the harvest to add up, so I stopped there.']),
+    },
+    { ...done, id: 'all-proven', name: 'Everything shown', brief: { ...PLOT_BRIEF, requirements: PLOT_BRIEF.requirements.map((each) => ({ ...each, criteria: each.criteria.filter(({ test }) => test === 'browser') })) } },
     app({
       id: 'hostile', name: '<img src=x onerror=alert(1)> \u202Eeman a', step: 'building', needsYou: true, preview: 'javascript:alert(1)', look: { proposal: lookOf(HABIT_LOOKS), pages: ['https://example.com/', 'data:text/html,hello', 'nothing'], approved: 0 },
       brief: { ...HABIT_BRIEF, summary: `${'Averylongwordwithoutanyspaces'.repeat(6)} <script>alert(1)</script>` },

@@ -22,6 +22,7 @@ export function NoSite({ title, text }: { title: string; text: string }) {
 }
 
 function Bar({ address }: { address: string }) {
-  const { host, pathname } = address ? new URL(address) : { host: '', pathname: '/' }
-  return html`<div class="bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span><span class="address">${host}${pathname === '/' ? '' : pathname}</span></div>`
+  // The site can lead its own frame elsewhere on this computer, and nobody tells this page. So it says no more than it knows.
+  const { hostname } = address ? new URL(address) : { hostname: '' }
+  return html`<div class="bar" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span><span class="address">${hostname}</span></div>`
 }

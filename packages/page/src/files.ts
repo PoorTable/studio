@@ -17,6 +17,7 @@ const PACKAGES: Record<string, string> = {
   'preact': '/vendor/preact.js',
   'preact/hooks': '/vendor/preact-hooks.js',
   'htm': '/vendor/htm.js',
+  '@studio/project/proof': '/vendor/proof.js',
 }
 
 /** Everything the page consists of, by address. It's a fixed list, so no address can lead to another file. */
@@ -32,8 +33,9 @@ export async function loadPageFiles(): Promise<Map<string, PageFile>> {
     }
   }
   for (const [name, address] of Object.entries(PACKAGES)) {
-    const source = await readFile(fileURLToPath(import.meta.resolve(name)), 'utf8')
-    files.set(address, { type: TYPES['.ts']!, body: withAddresses(source) })
+    const file = fileURLToPath(import.meta.resolve(name))
+    const source = await readFile(file, 'utf8')
+    files.set(address, { type: TYPES['.ts']!, body: withAddresses(file.endsWith('.ts') ? withoutTypes(source) : source) })
   }
   files.set('/', files.get('/page/index.html')!)
   return files

@@ -71,15 +71,15 @@ test('refuses anything of the wrong form before it reaches Studio', async (t) =>
 })
 
 test('refuses bodies that are too large, not JSON or not labelled as JSON', async (t) => {
-  const { put, port, cookie, origin, calls, get } = await openPage(t)
+  const { put, port, own, origin, calls, get } = await openPage(t)
   const { send } = await import('./fixture.ts')
   const large = await put('POST', '/api/apps', { idea: 'x'.repeat(2_000_000) }).catch(() => null)
   assert.ok(large === null || large.status === 413)
-  const endless = await send(port, 'POST', '/api/apps', { cookie, origin, 'content-type': 'application/json', 'transfer-encoding': 'chunked' }, 'x'.repeat(2_000_000)).catch(() => null)
+  const endless = await send(port, 'POST', '/api/apps', { ...own, origin, 'content-type': 'application/json', 'transfer-encoding': 'chunked' }, 'x'.repeat(2_000_000)).catch(() => null)
   assert.ok(endless === null || endless.status === 413)
-  assert.equal((await send(port, 'POST', '/api/apps', { cookie, origin, 'content-type': 'application/json' }, '{"idea":')).status, 400)
+  assert.equal((await send(port, 'POST', '/api/apps', { ...own, origin, 'content-type': 'application/json' }, '{"idea":')).status, 400)
   for (const type of ['text/plain', 'application/x-www-form-urlencoded', undefined]) {
-    assert.equal((await send(port, 'POST', '/api/apps', { cookie, origin, ...(type && { 'content-type': type }) }, '{"idea":"a"}')).status, 415)
+    assert.equal((await send(port, 'POST', '/api/apps', { ...own, origin, ...(type && { 'content-type': type }) }, '{"idea":"a"}')).status, 415)
   }
   assert.deepEqual(calls, [])
   assert.equal((await get('/')).status, 200)

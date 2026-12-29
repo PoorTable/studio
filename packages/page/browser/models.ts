@@ -1,40 +1,57 @@
 import type { TargetedEvent } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { changeChoices, choiceOf, localId, localNames, onlyModel, STAGE_IDS } from './choices.ts'
-import { tell, type Overview, useModels } from './connection.ts'
+import { tell, type Overview, Unsure, useModels } from './connection.ts'
 import { html } from './html.ts'
 import { Heading, Icon, Said, Switch } from './pieces.ts'
 import { modelsLink } from './route.ts'
+import { read, write } from './stored.ts'
 import type { ModelInfo, PageApp, Settings, Stage } from './types.ts'
 import { companies, count, duration, list, modelName, STAGES } from './words.ts'
 
 const NOBODY = ''
+
+/** Why a change wasn't kept, for the place where the user made it. */
+interface Wrong { at: string; text: string }
+type Save = (settings: Settings, at: string) => Promise<boolean>
+type Part = { settings: Settings; models: ModelInfo[]; save: Save; wrong: Wrong | null; refuse(at: string, text: string): void }
+
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** Models and settings: of one app, or of all new ones. */
 export function ModelsScreen({ home, app }: { home: Overview; app: PageApp | null }) {
   const { value: models, problem: noModels } = useModels(null)
   const saved = app ? app.settings : home.defaults
-  const [settings, setSettings] = useState(saved)
-  const [status, setStatus] = useState<{ text: string; bad: boolean } | null>(null)
-  // Several changes can follow each other quickly, and an older state may still arrive in between.
-  const sending = useRef(0)
-  useEffect(() => { if (sending.current === 0) setSettings(saved) }, [JSON.stringify(saved)])
+  // What the user chose shows at once, but only for as long as it's on its way. After that, only what Studio has counts.
+  const [sending, setSending] = useState<Settings | null>(null)
+  const [answer, setAnswer] = useState<'saved' | Wrong | null>(null)
+  const settings = sending ?? saved
+  const last = useRef(0)
+  const over = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(over.current), [])
 
-  const save = async (next: Settings) => {
-    setSettings(next)
-    setStatus(null)
-    sending.current += 1
+  const save: Save = async (next, at) => {
+    const own = last.current += 1
+    clearTimeout(over.current)
+    setSending(next)
+    setAnswer(null)
     try {
       if (app) await tell('POST', `/api/apps/${encodeURIComponent(app.id)}/act`, { do: 'settings', settings: next })
       else await tell('PUT', '/api/defaults', next)
-      setStatus({ text: 'Saved', bad: false })
+      if (own !== last.current) return true
+      setAnswer('saved')
+      // The new state follows by itself a moment later.
+      over.current = setTimeout(() => setSending(null), 500)
+      return true
     } catch (error) {
-      setStatus({ text: `Not saved. ${(error as Error).message}`, bad: true })
-    } finally {
-      sending.current -= 1
+      // A later change contains this one, so its answer counts for both.
+      if (own !== last.current) return false
+      setSending(null)
+      setAnswer({ at, text: error instanceof Unsure ? error.message : `Not saved. ${(error as Error).message}` })
+      return false
     }
   }
+  const part = { settings, save, wrong: answer === 'saved' ? null : answer, refuse: (at: string, text: string) => setAnswer({ at, text }) }
 
   const name = app?.name ?? 'new apps'
   return html`
@@ -42,7 +59,7 @@ export function ModelsScreen({ home, app }: { home: Overview; app: PageApp | nul
       <div class="heading wide">
         <${Heading} class="title">Models<//>
         <div class="row">
-          <span role="status" class=${status?.bad ? 'warn' : 'muted'}>${status?.text}</span>
+          <span role="status" class="muted">${answer === 'saved' && 'Saved'}</span>
           <label for="which">Settings for</label>
           <select id="which" value=${app?.id ?? NOBODY} onChange=${(event: TargetedEvent<HTMLSelectElement>) => { location.hash = modelsLink(event.currentTarget.value || undefined) }}>
             ${home.apps.map((each) => html`<option value=${each.id}>${each.name}</option>`)}
@@ -53,10 +70,14 @@ export function ModelsScreen({ home, app }: { home: Overview; app: PageApp | nul
       <${ModelTable} models=${models} problem=${noModels} />
       ${models && html`
         <div class="settings">
-          <${Work} settings=${settings} models=${models} name=${name} save=${save} />
-          <${Reach} settings=${settings} models=${models} app=${app} save=${save} />
+          <${Work} ...${part} models=${models} name=${name} />
+          <${Reach} ...${part} models=${models} app=${app} />
         </div>`}
     </main>`
+}
+
+function NotKept({ wrong, at }: { wrong: Wrong | null; at: string }) {
+  return wrong?.at === at && html`<${Said} class="warn not-kept"><span role="alert">${wrong.text}</span><//>`
 }
 
 function ModelTable({ models, problem }: { models: ModelInfo[] | null; problem: string | null }) {
@@ -72,7 +93,7 @@ function ModelTable({ models, problem }: { models: ModelInfo[] | null; problem: 
                 <th role="rowheader" scope="row">${model.label}</th>
                 <td role="cell" data-label="Your work goes to">${model.company ?? 'Nobody, it runs here'}</td>
                 <td role="cell" data-label="Access">${model.problem ? html`<${Said} class="warn">${model.problem}<//>` : 'Ready'}</td>
-                <td role="cell" data-label="Good for">${suited(model)}</td>
+                <td role="cell" data-label="Good for">${suited(model)}${model.notes?.map((note) => html`<${Said} class="note">${note}<//>`)}</td>
               </tr>`)}
           </tbody>
         </table>` : html`<p class="muted" role="status">${problem ?? 'Looking for your models'}</p>`}
@@ -80,9 +101,7 @@ function ModelTable({ models, problem }: { models: ModelInfo[] | null; problem: 
     </section>`
 }
 
-type Part = { settings: Settings; models: ModelInfo[]; save(settings: Settings): void }
-
-function Work({ settings, models, name, save }: Part & { name: string }) {
+function Work({ settings, models, name, save, wrong, refuse }: Part & { name: string }) {
   const { attempts } = settings.limits
   const local = localId(models)
   const set = (stage: Stage, place: number, id: string) => {
@@ -90,9 +109,9 @@ function Work({ settings, models, name, save }: Part & { name: string }) {
     const elsewhere = now.findIndex(({ model }) => model === id)
     const next = id === NOBODY ? now.slice(0, place) : now.with(place, choiceOf(id, settings, models))
     // One that has another place already changes places.
-    save({ ...settings, models: { ...settings.models, [stage]: elsewhere < 0 ? next : next.with(elsewhere, now[place]!) } })
+    save({ ...settings, models: { ...settings.models, [stage]: elsewhere < 0 ? next : next.with(elsewhere, now[place]!) } }, stage)
   }
-  const add = (stage: Stage, id: string) => save({ ...settings, models: { ...settings.models, [stage]: [...settings.models[stage], choiceOf(id, settings, models)] } })
+  const add = (stage: Stage, id: string) => save({ ...settings, models: { ...settings.models, [stage]: [...settings.models[stage], choiceOf(id, settings, models)] } }, stage)
   return html`
     <section class="box work">
       <div><h2>Who does what in <${Said}>${name}<//></h2><span class="muted">If the first choice fails ${attempts === 1 ? 'once' : count(attempts, 'time')}, the next one takes over.</span></div>
@@ -118,14 +137,15 @@ function Work({ settings, models, name, save }: Part & { name: string }) {
                 </select>
                 <span class="more"></span>`}
             </div>
+            <${NotKept} wrong=${wrong} at=${stage} />
           </div>`
       })}
-      <${Setup} settings=${settings} models=${models} local=${local} save=${save} />
+      <${Setup} settings=${settings} models=${models} local=${local} save=${save} wrong=${wrong} refuse=${refuse} />
     </section>`
 }
 
 /** What some models need besides being chosen: the name of a local one, or of the variable with a key. */
-function Setup({ settings, models, local, save }: Part & { local: string | null }) {
+function Setup({ settings, models, local, save, wrong, refuse }: Part & { local: string | null }) {
   const used = [...new Set(Object.values(settings.models).flat().map(({ model }) => model))]
   const names = localNames(settings, local)
   const usesLocal = local !== null && used.includes(local)
@@ -135,66 +155,75 @@ function Setup({ settings, models, local, save }: Part & { local: string | null 
     <div class="setup">
       ${usesLocal && html`<${TextField} label="Which local model" value=${names.length === 1 ? (names[0] ?? '') : ''} placeholder=${names.length > 1 ? 'Different for each step' : 'Such as qwen3:8b'}
         hint=${names.includes(null) ? 'Studio can\'t start a local model until you name one here.' : 'As Ollama or LM Studio calls it.'} warn=${names.includes(null)}
-        save=${(name: string) => save(changeChoices(settings, (choice) => (choice.model === local ? { ...choice, localModel: name || null } : choice)))} />`}
+        save=${(name: string) => save(changeChoices(settings, (choice) => (choice.model === local ? { ...choice, localModel: name || null } : choice)), 'local')} wrong=${wrong} at="local" />`}
       ${!settings.localOnly && cloud.map((id) => {
         const choice = choiceOf(id, settings, models)
-        return html`<${TextField} key=${id} label=${`Where ${modelName(id, models)} finds its key`} value=${choice.passEnv.join(' ')} placeholder="Nowhere, I signed in" names
+        return html`<${TextField} key=${id} label=${`Where ${modelName(id, models)} finds its key`} value=${choice.passEnv.join(' ')} placeholder="Nowhere, I signed in" wrong=${wrong} at=${id}
+          refuse=${(text: string) => refuse(id, text)}
           hint="The name of a variable in your terminal. Never the key itself."
-          save=${(text: string) => save(changeChoices(settings, (each) => (each.model === id ? { ...each, passEnv: text.split(/[\s,]+/).filter(Boolean) } : each)))} />`
+          save=${(text: string) => save(changeChoices(settings, (each) => (each.model === id ? { ...each, passEnv: text.split(/[\s,]+/).filter(Boolean) } : each)), id)} />`
       })}
     </div>`
 }
 
-function TextField({ label, value, placeholder, hint, warn = false, names = false, save }: {
-  label: string; value: string; placeholder: string; hint: string; warn?: boolean; names?: boolean; save(value: string): void
+/** With `refuse`, it takes only names of variables. */
+function TextField({ label, value, placeholder, hint, warn = false, save, refuse, wrong, at }: {
+  label: string; value: string; placeholder: string; hint: string; warn?: boolean; save(value: string): void; refuse?(why: string): void; wrong: Wrong | null; at: string
 }) {
-  const [refused, setRefused] = useState(false)
   const change = ({ currentTarget }: TargetedEvent<HTMLInputElement>) => {
     const text = currentTarget.value.trim()
     // What isn't the name of a variable may be the key itself, so it goes nowhere.
-    const bad = names && text !== '' && !/^[A-Z][A-Z0-9_]*([\s,]+[A-Z][A-Z0-9_]*)*$/.test(text)
-    setRefused(bad)
-    if (bad) currentTarget.value = value
-    else save(text)
+    if (!refuse || text === '' || /^[A-Z][A-Z0-9_]*([\s,]+[A-Z][A-Z0-9_]*)*$/.test(text)) return save(text)
+    currentTarget.value = value
+    refuse('That isn\'t the name of a variable, so it wasn\'t kept. Names look like DEEPSEEK_API_KEY.')
   }
   return html`
     <label class="field"><span>${label}</span><input type="text" maxlength="200" autocomplete="off" spellcheck=${false} placeholder=${placeholder} value=${value} onChange=${change} />
-      <span class=${warn || refused ? 'warn' : 'muted'} role=${refused ? 'alert' : undefined}>${refused ? 'That isn\'t the name of a variable, so it wasn\'t kept. Names look like DEEPSEEK_API_KEY.' : hint}</span></label>`
+      ${wrong?.at === at ? html`<${NotKept} wrong=${wrong} at=${at} />` : html`<span class=${warn ? 'warn' : 'muted'}>${hint}</span>`}</label>`
 }
 
-function Reach({ settings, models, app, save }: Part & { app: PageApp | null }) {
+function Reach({ settings, models, app, save, wrong, refuse }: Part & { app: PageApp | null }) {
   const seen = companies(settings, models)
   const before = (app?.sentTo ?? []).filter((company) => !seen.includes(company))
   const local = localId(models)
-  // What the choices were before "Local only", for whoever changes their mind.
-  const earlier = useRef<Settings['models'] | null>(null)
-  const localOnly = (on: boolean) => {
-    if (!on || local === null) return save({ ...settings, localOnly: on, models: earlier.current ?? settings.models })
-    earlier.current = settings.models
-    save({ ...onlyModel(settings, choiceOf(local, settings, models)), localOnly: true })
+  const localOnly = async (on: boolean) => {
+    // What the choices were before, for whoever changes their mind.
+    const place = `studio-models:${app?.id ?? ''}`
+    if (on) {
+      write(place, settings.models)
+      return save({ ...(local === null ? settings : onlyModel(settings, choiceOf(local, settings, models))), localOnly: true }, 'localOnly')
+    }
+    const earlier = read<Settings['models']>(place)
+    const known = earlier && Object.values(earlier).flat().every(({ model }) => models.some(({ id }) => id === model))
+    if (await save({ ...settings, localOnly: false, models: known ? earlier : settings.models }, 'localOnly')) write(place, null)
   }
-  const limit = (changes: Partial<Settings['limits']>) => save({ ...settings, limits: { ...settings.limits, ...changes } })
+  const limit = (at: keyof Settings['limits'], value: number | null) => save({ ...settings, limits: { ...settings.limits, [at]: value } }, at)
   return html`
     <section class="box reach">
       <div><h2>${app ? 'Who sees this app' : 'Who sees new apps'}</h2><span class="big">${seen.length > 0 ? list(seen) : 'Only this computer'}</span>
         ${before.length > 0 && html`<span class="muted">Already received parts of it: <${Said}>${list(before)}<//></span>`}</div>
       <${Switch} name="Local only" checked=${settings.localOnly} change=${localOnly}>Never use a cloud model here, even if the local one fails. What was learned here then also goes only to local models.<//>
-      <${Switch} name="Share lessons" checked=${settings.shareLessons} change=${(shareLessons: boolean) => save({ ...settings, shareLessons })}>What Studio learns here helps your other apps. A lesson can carry a detail of this app to the companies that those apps use.<//>
+      <${NotKept} wrong=${wrong} at="localOnly" />
+      <${Switch} name="Share lessons" checked=${settings.shareLessons} change=${(shareLessons: boolean) => save({ ...settings, shareLessons }, 'shareLessons')}>What Studio learns here helps your other apps. A lesson can carry a detail of this app to the companies that those apps use.<//>
+      <${NotKept} wrong=${wrong} at="shareLessons" />
       <div class="limits">
-        <${Limit} label="Stop at, dollars" value=${settings.limits.costUsd} change=${(costUsd: number | null) => limit({ costUsd })} />
-        <${Limit} label="Stop at, hours" value=${settings.limits.minutes === null ? null : Math.round(settings.limits.minutes / 0.6) / 100} change=${(hours: number | null) => limit({ minutes: hours === null ? null : hours * 60 })} />
-        <${Limit} label="Tries per model" value=${settings.limits.attempts} whole change=${(attempts: number | null) => limit({ attempts: attempts ?? 3 })} />
+        <${Limit} label="Stop at, dollars" value=${settings.limits.costUsd} change=${(costUsd: number | null) => limit('costUsd', costUsd)} refuse=${(text: string) => refuse('costUsd', text)} />
+        <${Limit} label="Stop at, hours" value=${settings.limits.minutes === null ? null : Math.round(settings.limits.minutes / 0.6) / 100} change=${(hours: number | null) => limit('minutes', hours === null ? null : hours * 60)} refuse=${(text: string) => refuse('minutes', text)} />
+        <${Limit} label="Tries per model" value=${settings.limits.attempts} whole change=${(attempts: number | null) => limit('attempts', attempts ?? 3)} refuse=${(text: string) => refuse('attempts', text)} />
       </div>
+      ${(['costUsd', 'minutes', 'attempts'] as const).map((at) => html`<${NotKept} key=${at} wrong=${wrong} at=${at} />`)}
       ${app && app.minutes >= 1 && html`<span>So far: ${app.costUsd === null ? '' : `$${app.costUsd.toFixed(2)} and `}${duration(app.minutes)}</span>`}
       <span class="muted">Empty means no limit. Finished work is always kept. Plans with a flat fee may report no cost.</span>
     </section>`
 }
 
-function Limit({ label, value, whole = false, change }: { label: string; value: number | null; whole?: boolean; change(value: number | null): void }) {
+function Limit({ label, value, whole = false, change, refuse }: { label: string; value: number | null; whole?: boolean; change(value: number | null): void; refuse(why: string): void }) {
   const read = ({ currentTarget }: TargetedEvent<HTMLInputElement>) => {
     const number = currentTarget.valueAsNumber
-    if (currentTarget.validity.badInput || number <= 0 || (whole && !(Number.isInteger(number) && number <= 20))) currentTarget.value = String(value ?? '')
-    else change(Number.isNaN(number) ? null : number)
+    const empty = currentTarget.value === '' && !currentTarget.validity.badInput
+    if (empty || (whole ? Number.isInteger(number) && number >= 1 && number <= 20 : number > 0)) return change(empty ? null : number)
+    currentTarget.value = String(value ?? '')
+    refuse(`"${label}" stays as it was. ${whole ? 'It takes a whole number from 1 to 20.' : 'It takes a number above 0, or nothing for no limit.'}`)
   }
   return html`<label class="field"><span>${label}</span><input type="number" min=${whole ? 1 : 0} max=${whole ? 20 : undefined} step=${whole ? 1 : 'any'} value=${value ?? ''} placeholder=${whole ? '' : 'No limit'} onChange=${read} /></label>`
 }

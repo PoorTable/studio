@@ -25,7 +25,7 @@ export const MODELS: ModelInfo[] = [
   { id: 'claude', label: 'Claude', company: 'Anthropic', problem: null, suggestedEnv: 'ANTHROPIC_API_KEY', suits: [...every] },
   { id: 'chatgpt', label: 'ChatGPT', company: 'OpenAI', problem: 'Needs a program that isn\'t installed yet. Install it with: npm install -g @openai/codex', suggestedEnv: 'OPENAI_API_KEY', suits: null },
   { id: 'deepseek', label: 'DeepSeek', company: 'DeepSeek', problem: null, suggestedEnv: 'DEEPSEEK_API_KEY', suits: [...every] },
-  { id: 'local', label: 'Local model', company: null, problem: null, suggestedEnv: null, suits: ['questions', 'design'] },
+  { id: 'local', label: 'Local model', company: null, problem: null, suggestedEnv: null, suits: ['questions', 'design'], notes: ['Context is 8,192 tokens. Building needs at least 64,000. Restart Ollama with: OLLAMA_CONTEXT_LENGTH=64000 ollama serve'] },
 ]
 
 export const IDEA = 'A habit tracker for couples, so we can see each other’s week at a glance'
@@ -89,7 +89,7 @@ export function finished(id: string, title: string, brief: Brief, covers: Record
     }))
   })
   const evidence: TaskEvidence = {
-    task: id, title, module: 'main', criteria, checks: passed(), builtBy: by, costUsd: 0.31, hints: by.attempts > 1 ? ['Name colors, never write them'] : [], finishedAt: `2026-12-29T1${id.slice(1)}:00:00Z`,
+    task: id, title, module: 'main', criteria, words: Object.fromEntries(brief.requirements.filter(({ id }) => id in covers).flatMap((each) => [each, ...each.criteria]).map(({ id, text }) => [id, text])), checks: passed(), builtBy: by, costUsd: 0.31, hints: by.attempts > 1 ? ['Name colors, never write them'] : [], finishedAt: `2026-12-29T1${id.slice(1)}:00:00Z`,
   }
   return { id, title, status: 'done', attempt: by.attempts, model: by.model, checks: passed(), evidence }
 }

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
+import { eventsIn } from './read-events.ts'
+import { isSecret, withSecret } from './secret.ts'
 import type { Card, Lesson, ModelInfo, PageApp, Settings } from './types.ts'
 
 export interface Overview { apps: Card[]; defaults: Settings }
-/** `lost`: trying again by itself. `ended`: this Studio is gone, and a new one wants a new address. */
+/** `lost`: trying again by itself. `ended`: Studio doesn't know this page any more, and wants a new address. */
 export type Link = 'opening' | 'open' | 'lost' | 'ended'
 
 /** Everything Studio says, as it changes. `app` is undefined until it arrives, and null when there's no such app. */
@@ -11,25 +13,66 @@ export function useStudio(id: string | null): { link: Link; home: Overview | nul
   const [home, setHome] = useState<Overview | null>(null)
   const [app, setApp] = useState<{ id: string | null; state: PageApp | null } | null>(null)
 
-  useEffect(() => {
-    const events = new EventSource(`/api/events${id === null ? '' : `?app=${encodeURIComponent(id)}`}`)
-    events.onopen = () => setLink('open')
-    events.onerror = () => setLink(events.readyState === EventSource.CLOSED ? 'ended' : 'lost')
-    events.addEventListener('home', ({ data }) => setHome(JSON.parse(data)))
-    events.addEventListener('app', ({ data }) => setApp({ id, state: JSON.parse(data) }))
-    return () => events.close()
-  }, [id])
+  useEffect(() => follow(`/api/events${id === null ? '' : `?app=${encodeURIComponent(id)}`}`, setLink, (event, data) => {
+    if (event === 'home') setHome(data)
+    if (event === 'app') setApp({ id, state: data })
+  }), [id])
 
   return { link, home, app: app && app.id === id ? app.state : undefined }
 }
+
+/**
+ * Hears what happens for as long as the page is in view. Browsers keep only six connections to one address,
+ * so tabs in the background would soon hold all of them. A tab that comes back gets the newest state at once.
+ */
+function follow(path: string, setLink: (link: Link) => void, hear: (event: string, data: any) => void): () => void {
+  let now = new AbortController()
+  let again: ReturnType<typeof setTimeout> | undefined
+  const listen = async ({ signal }: AbortController) => {
+    try {
+      const answer = await fetch(path, { headers: withSecret(), signal })
+      if (answer.status === 403) return setLink('ended')
+      if (!answer.ok || !answer.body) throw new Error(answer.statusText)
+      setLink('open')
+      for await (const { event, data } of eventsIn(answer.body)) hear(event, data)
+    } catch {
+      // Both an end and an error mean that nothing more comes.
+    }
+    if (signal.aborted) return
+    setLink('lost')
+    again = setTimeout(start, 2000)
+  }
+  const stop = () => {
+    clearTimeout(again)
+    now.abort()
+  }
+  const start = () => {
+    stop()
+    if (!document.hidden) void listen(now = new AbortController())
+  }
+  // Another tab opened a new address, which counts for this one too.
+  const renewed = ({ key }: StorageEvent) => { if (isSecret(key)) start() }
+
+  start()
+  document.addEventListener('visibilitychange', start)
+  addEventListener('storage', renewed)
+  return () => {
+    stop()
+    document.removeEventListener('visibilitychange', start)
+    removeEventListener('storage', renewed)
+  }
+}
+
+/** Nobody can tell whether Studio got it. */
+export class Unsure extends Error {}
 
 /** Sends something to Studio. Throws an error with a message for the user. */
 export async function tell<T = null>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   let answer: Response
   try {
-    answer = await fetch(path, { method, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) })
+    answer = await fetch(path, { method, headers: withSecret(body === undefined ? {} : { 'content-type': 'application/json' }), ...(body !== undefined && { body: JSON.stringify(body) }) })
   } catch {
-    throw new Error('Studio didn\'t get that, because the connection is lost. Nothing was changed.')
+    throw new Unsure(method === 'GET' ? 'The connection to Studio is lost.' : 'The connection broke before Studio answered, so it may have got this or not. Look here again before you repeat it.')
   }
   const value = answer.status === 204 ? null : await answer.json().catch(() => null)
   if (!answer.ok) throw new Error(typeof value?.error === 'string' ? value.error : 'Studio couldn\'t do that.')

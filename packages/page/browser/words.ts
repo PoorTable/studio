@@ -1,5 +1,5 @@
 // The names and phrases the page uses, in one place.
-import type { Card, CheckName, Direction, ModelInfo, Settings, Stage } from './types.ts'
+import type { Card, CheckName, Direction, ModelInfo, Settings, Stage, TaskState } from './types.ts'
 
 export const STAGES: Record<Stage, string> = {
   questions: 'Questions', design: 'Brief and look', planning: 'Planning', tests: 'Writing tests', building: 'Building',
@@ -49,6 +49,19 @@ export function companies(settings: Settings, models: ModelInfo[] | null): strin
   return [...new Set((models ?? []).filter(({ id }) => used.has(id)).flatMap(({ company }) => company ?? []))]
 }
 
+type Parts = { done: number; all: number; stuck: number }
+
+export function partsOf(tasks: TaskState[]): Parts {
+  const having = (wanted: TaskState['status']) => tasks.filter(({ status }) => status === wanted).length
+  return { done: having('done'), all: tasks.length, stuck: having('stuck') }
+}
+
+/** What to call an app that Studio has stopped working on. */
+export function ended({ done, all, stuck }: Parts): string {
+  if (done === all) return 'Finished'
+  return `Not finished, ${stuck > 0 ? `${count(stuck, 'part')} ${stuck === 1 ? 'is' : 'are'} stuck` : `${done} of ${all} parts done`}`
+}
+
 /** Where an app stands, for Home. */
 export function standing({ step, running, waitingFor, parts, proven }: Card): string {
   const progress = parts ? `, ${parts.done} of ${parts.all} parts done` : ''
@@ -58,9 +71,21 @@ export function standing({ step, running, waitingFor, parts, proven }: Card): st
     case 'brief': return waitingFor === 'brief' ? 'Brief ready to approve' : 'Writing the brief'
     case 'look': return waitingFor === 'look' ? 'Look ready to approve' : 'Making the looks'
     case 'building': return paused ? `Paused${progress}` : parts ? `Building${progress}` : 'Planning the parts'
-    case 'done': return proven && proven.done === proven.all ? 'Finished, every test passed'
-      : `Finished${proven ? `, ${proven.done} of ${proven.all} requirements shown to work` : ''}`
+    case 'done': {
+      if (parts && parts.done < parts.all) return ended(parts)
+      if (!proven) return 'Finished'
+      if (proven.passed === proven.all) return 'Finished, every test passed'
+      if (proven.passed + proven.byHand === proven.all) return 'Finished, tested as far as possible'
+      return `Finished, ${proven.passed} of ${proven.all} requirements shown to work`
+    }
   }
+}
+
+/** What only the user can judge in a finished app. */
+export function toCheck({ step, proven }: Pick<Card, 'step' | 'proven'>): string | null {
+  if (step !== 'done' || !proven || proven.check.length === 0) return null
+  const { check } = proven
+  return `Check by hand: ${check.length < 3 ? check.join('; ') : `${check[0]}; ${check[1]}; and ${check.length - 2} more`}`
 }
 
 /** What an app needs from the user, if it's more than an approval that `standing` names already. */

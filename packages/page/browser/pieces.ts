@@ -12,6 +12,7 @@ const PATHS = {
   open: 'M8 4H4v12h12v-4M11 4h5v5M16 4l-7 7',
   tick: 'M4.5 10.5 8.5 14.5 15.5 6',
   cross: 'M5.500 5.500l9 9M14.500 5.500l-9 9',
+  eye: 'M2.5 10s2.800-5 7.500-5 7.500 5 7.500 5-2.800 5-7.500 5-7.500-5-7.500-5zM10 7.800a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 1 0 0-4.400z',
   dot: 'M10 6.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 1 0 0-7z',
 }
 
@@ -40,27 +41,32 @@ export function Heading({ children, class: name = '', focus = true }: { children
 /** What was typed but not sent, so that looking at another screen doesn't lose it. */
 const drafts = new Map<string, string>()
 
-/** The box for messages. Enter sends, and Shift and Enter start a new line. */
-export function Composer({ id, label, placeholder, busy, send, focus = false }: {
-  id: string; label: string; placeholder: string; busy: boolean; send(text: string): Promise<boolean>; focus?: boolean
+/**
+ * The box for messages. Enter sends, and Shift and Enter start a new line.
+ * `about` is what the text is for. When that changes, the box stays, but what was typed doesn't move on to something else.
+ */
+export function Composer({ about, label, placeholder, busy, closed = false, send, focus = false }: {
+  about: string; label: string; placeholder: string; busy: boolean; closed?: boolean; send(text: string): Promise<boolean>; focus?: boolean
 }) {
-  const [text, setText] = useState(drafts.get(id) ?? '')
+  const [, redraw] = useState(0)
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (focus) box.current?.focus() }, [])
+  const text = drafts.get(about) ?? ''
   const change = (value: string) => {
-    drafts.set(id, value)
-    setText(value)
+    drafts.set(about, value)
+    redraw((n) => n + 1)
   }
   const submit = async () => {
-    if (busy || !text.trim()) return
-    if (await send(text.trim())) change('')
+    if (busy || closed || !text.trim()) return
+    // Whatever was added in the meantime stays.
+    if (await send(text.trim()) && drafts.get(about) === text) change('')
   }
   return html`
     <form class="composer" onSubmit=${(event: Event) => { event.preventDefault(); void submit() }}>
-      <label class="hidden" for=${`say-${id}`}>${label}</label>
-      <textarea ref=${box} id=${`say-${id}`} rows="2" maxlength="20000" value=${text} placeholder=${placeholder}
+      <label class="hidden" for="say">${label}</label>
+      <textarea ref=${box} id="say" rows="2" maxlength="20000" value=${text} placeholder=${placeholder} readonly=${closed}
         onInput=${(event: TargetedEvent<HTMLTextAreaElement>) => change(event.currentTarget.value)} onKeyDown=${sendOnEnter(submit)} />
-      <button type="submit" class="round" aria-label="Send" aria-disabled=${busy || !text.trim()}><${Icon} name="up" /></button>
+      <button type="submit" class="round" aria-label="Send" aria-disabled=${busy || closed || !text.trim()}><${Icon} name="up" /></button>
     </form>`
 }
 
