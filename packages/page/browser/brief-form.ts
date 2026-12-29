@@ -1,35 +1,37 @@
 import type { TargetedEvent } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
+import type { Form } from './brief-draft.ts'
 import { html } from './html.ts'
+import { idsIn, nextCriterion, nextRequirement } from './ids.ts'
 import { Icon } from './pieces.ts'
 import type { Brief, Requirement } from './types.ts'
 
-const lines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean)
-const highest = (ids: string[]) => Math.max(0, ...ids.map((id) => Number(id.match(/\d+$/)![0])))
-
 /** The brief as a form. The browser checks that nothing needed is empty. */
-export function BriefForm({ brief, save, cancel }: { brief: Brief; save(brief: Brief): void; cancel(): void }) {
-  const [draft, setDraft] = useState(brief)
-  const [assumptions, setAssumptions] = useState(brief.assumptions.join('\n'))
-  const [outOfScope, setOutOfScope] = useState(brief.outOfScope.join('\n'))
+export function BriefForm({ form, change: set, ids, opened, kept, save, cancel }: {
+  form: Form; change(form: Form): void
+  /** Every id that this app used so far. */
+  ids(): string[]
+  /** Whether the user just opened it, rather than came back to it. */
+  opened: boolean
+  /** Whether the browser keeps what's typed here. */
+  kept: boolean
+  save(): void; cancel(): void
+}) {
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => heading.current?.focus(), [])
-  const change = (changes: Partial<Brief>) => setDraft((now) => ({ ...now, ...changes }))
+  useEffect(() => { if (opened) heading.current?.focus() }, [])
+  const { brief: draft, assumptions, outOfScope } = form
+  const change = (changes: Partial<Brief>) => set({ ...form, brief: { ...draft, ...changes } })
   const { requirements, pages, data } = draft
+  const used = () => [...ids(), ...idsIn(draft)]
 
   const requirement = (id: string, changes: Partial<Requirement>) => change({ requirements: requirements.map((each) => (each.id === id ? { ...each, ...changes } : each)) })
   const add = () => {
-    const id = `R${highest(requirements.map((each) => each.id)) + 1}`
+    const id = nextRequirement(used())
     change({ requirements: [...requirements, { id, title: '', text: '', criteria: [{ id: `${id}.1`, text: '', test: 'browser' }] }] })
   }
   const submit = (event: Event) => {
     event.preventDefault()
-    save({
-      ...draft,
-      name: draft.name?.trim() || null,
-      requirements: requirements.map((each) => ({ ...each, text: each.text.trim() || each.title })),
-      assumptions: lines(assumptions), outOfScope: lines(outOfScope),
-    })
+    save()
   }
 
   return html`
@@ -56,7 +58,7 @@ export function BriefForm({ brief, save, cancel }: { brief: Brief; save(brief: B
                 ${each.criteria.length > 1 && html`<${Remove} what=${`"${criterion.text}"`} remove=${() => requirement(each.id, { criteria: each.criteria.filter((other) => other !== criterion) })} />`}
               </div>`
           })}
-          <button type="button" class="plain" onClick=${() => requirement(each.id, { criteria: [...each.criteria, { id: `${each.id}.${highest(each.criteria.map(({ id }) => id)) + 1}`, text: '', test: 'browser' }] })}><${Icon} name="plus" size=${18} />Another way to tell</button>
+          <button type="button" class="plain" onClick=${() => requirement(each.id, { criteria: [...each.criteria, { id: nextCriterion(each.id, used()), text: '', test: 'browser' }] })}><${Icon} name="plus" size=${18} />Another way to tell</button>
         </fieldset>`)}
       <button type="button" class="outline" onClick=${add}><${Icon} name="plus" size=${18} />Add something it must do</button>
       <h3>Pages</h3>
@@ -69,9 +71,9 @@ export function BriefForm({ brief, save, cancel }: { brief: Brief; save(brief: B
       ${data.length > 0 && html`<h3>What it saves</h3>`}
       ${data.map((each, n) => html`<${Field} key=${n} label=${each.name} value=${each.fields.join(', ')} change=${(text: string) => change({ data: data.map((other, k) => (k === n ? { ...other, fields: text.split(/,\s*/) } : other)) })} />`)}
       <h3>The rest</h3>
-      <${Field} label="Studio assumed, one per line" value=${assumptions} rows="4" optional long change=${setAssumptions} />
-      <${Field} label="Left out for now, one per line" value=${outOfScope} rows="4" optional long change=${setOutOfScope} />
-      <div class="buttons end"><button type="submit" class="dark">Keep these changes</button><button type="button" class="outline" onClick=${cancel}>Cancel</button><span class="muted">You approve it in the next step.</span></div>
+      <${Field} label="Studio assumed, one per line" value=${assumptions} rows="4" optional long change=${(assumptions: string) => set({ ...form, assumptions })} />
+      <${Field} label="Left out for now, one per line" value=${outOfScope} rows="4" optional long change=${(outOfScope: string) => set({ ...form, outOfScope })} />
+      <div class="buttons end"><button type="submit" class="dark">Keep these changes</button><button type="button" class="outline" onClick=${cancel}>Cancel</button><span class=${kept ? 'muted' : 'warn'}>${kept ? 'You approve it in the next step.' : 'Your browser can\'t keep these changes for you, so finish them before you leave this page.'}</span></div>
     </form>`
 }
 

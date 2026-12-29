@@ -2,6 +2,7 @@ import type { FunctionComponent } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { BriefTab } from './brief.ts'
 import { tintOf } from './colors.ts'
+import { usedIds } from './brief-draft.ts'
 import { tell, useModels } from './connection.ts'
 import { html } from './html.ts'
 import { LookTab } from './look.ts'
@@ -21,13 +22,22 @@ const NAMES: Record<Tab, string> = { brief: 'Brief', look: 'Look', preview: 'Pre
 const STEP_TAB: Record<PageApp['step'], Tab> = { questions: 'brief', brief: 'brief', look: 'look', building: 'preview', done: 'tests' }
 
 export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null }) {
-  const { value: models } = useModels(app.settings)
-  const [direction, setDirection] = useState(0)
+  const { value: models } = useModels(JSON.stringify(app.settings))
+  const [picked, setPicked] = useState(0)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const tab = chosen ?? STEP_TAB[app.step]
+  // A new drawing can have fewer looks than the one before.
+  const direction = app.look?.proposal.directions[picked] ? picked : 0
 
   useFocusKept(app.step === 'questions' ? 'talk' : 'work')
+  useEffect(() => void usedIds(app), [app.brief, app.tasks])
+  const [asked, setAsked] = useState(0)
+  useEffect(() => {
+    // Without room beside the conversation, the work is far below, and a tap on a tab would seem to do nothing.
+    if (asked > 0 && !matchMedia('(min-width: 930px)').matches) document.getElementById('work')?.scrollIntoView()
+  }, [asked, tab])
+  const showWork = ({ target }: Event) => { if ((target as Element).closest('a')?.hash.startsWith(`${appLink(app.id)}/`)) setAsked((n) => n + 1) }
   const arrived = useRef(() => {})
   useEffect(() => arrived.current(), [app])
 
@@ -48,7 +58,7 @@ export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null 
     }
   }
   const choose = (n: number) => {
-    setDirection(n)
+    setPicked(n)
     if (tab !== 'look') location.hash = appLink(app.id, 'look')
   }
 
@@ -56,7 +66,7 @@ export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null 
   const Work: FunctionComponent<{ app: PageApp; act: Act; busy: boolean; direction: number; models: ModelInfo[] | null }> =
     { brief: BriefTab, look: LookTab, preview: PreviewTab, tests: TestsTab }[tab]
   return html`
-    <div class="app">
+    <div class="app" onClick=${showWork}>
       <${Top} app=${app} tab=${tab} />
       ${problem && html`<div class="notice" role="alert"><${Said}>${problem}<//><button type="button" class="plain" onClick=${() => setProblem(null)}>Close</button></div>`}
       <div class="sides">

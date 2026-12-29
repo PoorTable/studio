@@ -51,7 +51,8 @@ export function fakeStudio(apps: AppState[] = [appState()]) {
 export interface Answer { status: number; headers: IncomingMessage['headers']; text: string }
 
 /** Plain HTTP, because `fetch` tidies up exactly the paths and headers that these tests are about. */
-export function send(port: number, method: string, path: string, headers: OutgoingHttpHeaders = {}, body?: string): Promise<Answer> {
+export function send(port: number, method: string, path: string, given: OutgoingHttpHeaders = {}, body?: string): Promise<Answer> {
+  const headers = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined))
   return new Promise((resolve, reject) => {
     const sent = request({ host: '127.0.0.1', port, method, path, headers, agent: false }, async (response) => {
       let text = ''
@@ -64,19 +65,25 @@ export function send(port: number, method: string, path: string, headers: Outgoi
   })
 }
 
-/** Serves the page for one test. `get` and `put` come from a browser that opened it properly. */
+/** What the page itself keeps, out of the answer to its first visit. */
+export const secretIn = ({ text }: Answer) => /<meta name="studio-secret" content="([^"]+)">/.exec(text)?.[1] ?? ''
+export const cookieIn = ({ headers }: Answer) => headers['set-cookie']?.[0]?.split(';')[0] ?? ''
+
+/** Serves the page for one test. `get` and `put` come from the page itself, in a browser that opened it properly. */
 export async function openPage(t: Cleanup, fake = fakeStudio()) {
-  const page = await servePage(fake.studio)
+  const newAddresses: string[] = []
+  const page = await servePage(fake.studio, { onNewAddress: (url) => newAddresses.push(url) })
   t.after(() => page.close())
   const address = new URL(page.url)
   const port = Number(address.port)
-  const opened = await send(port, 'GET', address.pathname + address.search)
-  const cookie = opened.headers['set-cookie']![0]!.split(';')[0]!
-  const origin = address.origin
+  const visit = (url: URL | string, headers: OutgoingHttpHeaders = {}) => send(port, 'GET', new URL(url).pathname + new URL(url).search, { 'sec-fetch-site': 'none', ...headers })
+  const opened = await visit(address)
+  const [cookie, secret, origin] = [cookieIn(opened), secretIn(opened), address.origin]
+  const own = { cookie, 'studio-secret': secret, 'sec-fetch-site': 'same-origin' }
   return {
-    ...fake, page, port, address, opened, cookie, origin,
-    get: (path: string, headers: OutgoingHttpHeaders = {}) => send(port, 'GET', path, { cookie, ...headers }),
+    ...fake, page, port, address, opened, cookie, secret, origin, own, newAddresses, visit,
+    get: (path: string, headers: OutgoingHttpHeaders = {}) => send(port, 'GET', path, { ...own, ...headers }),
     put: (method: string, path: string, body?: unknown, headers: OutgoingHttpHeaders = {}) =>
-      send(port, method, path, { cookie, origin, 'content-type': 'application/json', ...headers }, body === undefined ? undefined : JSON.stringify(body)),
+      send(port, method, path, { ...own, origin, 'content-type': 'application/json', ...headers }, body === undefined ? undefined : JSON.stringify(body)),
   }
 }
