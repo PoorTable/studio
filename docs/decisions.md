@@ -27,3 +27,7 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 19. **Previews use ports 20000 to 31999**, which agents on macOS can't reach. Agents that run servers of their own may only use 49152 and up.
 20. **macOS can't keep a job's server to this computer only**, so Studio refuses a server that also answers on the network address. It checks once, when the server is ready. Known gap: generated code could open up later.
 21. **Stopping a job on macOS spares programs older than the job and those in a terminal.** Before, a user's own terminal in the project's folder would have been ended too.
+22. **The browser that runs the checks works inside the limits on Linux as well**, without any extra rule. GitHub's run proves it with every push.
+23. **The page (ticket 05) shows only what Studio really knows.** Left out from the mockups: attaching files, the "why" under a question, ideas for what's next, and commit hashes. The header names the companies that receive the project instead of the models.
+24. **Generated sites may be shown in a frame only while Studio serves them.** Put online, they refuse it. The frame uses `localhost` and the page `127.0.0.1`, so a site never gets the page's cookie.
+25. **The page's font is copied into the package** (Instrument Sans, free licence), so nothing is loaded from elsewhere.
