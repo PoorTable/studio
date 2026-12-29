@@ -1,8 +1,6 @@
-import { TEXT_PAIRS, type ColorName, type Direction } from '@studio/project'
-import { contrast } from './contrast.ts'
+import { contrast, TEXT_CONTRAST, TEXT_PAIRS, type ColorName, type Direction } from '@studio/project'
 import { fontNamed, FONTS } from './fonts.ts'
 
-const FOR_TEXT = 4.5
 const FOR_FOCUS = 3
 
 /** What keeps a direction from being used, in words for whoever chose its colors and fonts. */
@@ -19,7 +17,7 @@ export function lookProblems({ colors, fonts }: Direction): string[] {
   const names = (onlyBody: boolean) => FONTS.filter(({ body }) => body || !onlyBody).map(({ name }) => name).join(', ')
   const body = fontNamed(fonts.body)
   return [
-    ...TEXT_PAIRS.flatMap(([front, back]) => tooClose(front, back, FOR_TEXT)),
+    ...TEXT_PAIRS.flatMap(([front, back]) => tooClose(front, back, TEXT_CONTRAST)),
     ...tooClose('focus', 'background', FOR_FOCUS),
     ...(fontNamed(fonts.heading) ? [] : [`There's no font called "${fonts.heading}". For headings, use one of these: ${names(false)}.`]),
     ...(body?.body ? [] : [`${body ? `"${fonts.body}" is hard to read in long texts` : `There's no font called "${fonts.body}"`}. For body text, use one of these: ${names(true)}.`]),

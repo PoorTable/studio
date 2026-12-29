@@ -1,5 +1,4 @@
-import { COLOR_NAMES, type Direction } from '@studio/project'
-import { channels } from './contrast.ts'
+import { channels, COLOR_NAMES, type Direction } from '@studio/project'
 import { fontNamed, type Font } from './fonts.ts'
 
 /** A group or a token in the Design Tokens format, https://www.designtokens.org/tr/2025.10/format/ */

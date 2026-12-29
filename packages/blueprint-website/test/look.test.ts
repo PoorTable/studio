@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { tempFolder } from '../../boundary/test/helpers.ts'
 import { addLookPages, applyLook } from '../src/look/apply.ts'
-import { contrast } from '../src/look/contrast.ts'
 import { FONTS } from '../src/look/fonts.ts'
 import { plainLook } from '../src/look/plain.ts'
 import { lookProblems } from '../src/look/problems.ts'
@@ -18,14 +17,6 @@ const good = habitLook.directions[0]!
 const change = ({ colors, fonts, ...rest }: { colors?: Partial<Direction['colors']>; fonts?: Partial<Direction['fonts']> } & Partial<Omit<Direction, 'colors' | 'fonts'>>): Direction =>
   ({ ...good, ...rest, colors: { ...good.colors, ...colors }, fonts: { ...good.fonts, ...fonts } })
 const read = (folder: string, name: string) => readFileSync(join(folder, name), 'utf8')
-
-test('contrast is what WCAG 2.1 says', () => {
-  assert.equal(contrast('#000000', '#ffffff'), 21)
-  assert.equal(contrast('#ABCDEF', '#abcdef'), 1)
-  // The lightest gray on white that is enough for text, and the next one, which isn't.
-  assert.equal(contrast('#767676', '#ffffff').toFixed(2), '4.54')
-  assert.equal(contrast('#ffffff', '#777777').toFixed(2), '4.48')
-})
 
 test('good directions have no problems, and the examples fit the format', () => {
   for (const direction of all) assert.deepEqual(lookProblems(direction), [], direction.name)
