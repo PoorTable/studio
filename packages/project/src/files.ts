@@ -1,31 +1,74 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { parse, stringify } from 'yaml'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { isScalar, LineCounter, parseDocument, stringify, visit, type Document } from 'yaml'
 import { type z } from 'zod'
 
 /** A file that doesn't have the agreed form. `problems` go back to the agent word for word. */
 export class FormatError extends Error {
   readonly problems: string[]
   constructor(problems: string[]) {
-    super(problems.join('\n'))
+    const first = problems.slice(0, MOST_PROBLEMS).map(plain)
+    if (problems.length > first.length) first.push(`And ${problems.length - first.length} more.`)
+    super(first.join('\n'))
     this.name = 'FormatError'
-    this.problems = problems
+    this.problems = first
   }
 }
 
+const MOST_PROBLEMS = 20
+const MOST_BYTES = 1024 * 1024
+
+/** Problems quote the file, which must not be able to control the user's terminal. */
+const plain = (text: string) => text.replaceAll(/[^\P{Cc}\n]/gu, '�')
+
 /** Reads YAML text, which includes JSON, and checks its form. */
 export function parseAs<T extends z.ZodType>(schema: T, text: string): z.infer<T> {
-  let value: unknown
-  try {
-    value = parse(text, { maxAliasCount: 0 })
-  } catch (error) {
-    throw new FormatError([`This isn't valid YAML: ${(error as Error).message}`])
-  }
+  const value = valueOf(text)
   const result = schema.safeParse(value)
   if (result.success) return result.data
   throw new FormatError(result.error.issues.map(({ path, message }) => (path.length > 0 ? `${path.join('.')}: ${message}` : message)))
 }
 
+function valueOf(text: string): unknown {
+  if (Buffer.byteLength(text) > MOST_BYTES) throw new FormatError(['This is larger than 1 MB.'])
+  // The package compares every key with every other one, which takes seconds for large files.
+  const lines = new LineCounter()
+  const document = parseDocument(text, { uniqueKeys: false, logLevel: 'error', lineCounter: lines })
+  const problems = [...document.errors, ...document.warnings].map(({ message }) => `This isn't valid YAML: ${message}`)
+  // Older versions turn some values into dates and other things that aren't plain data.
+  if (document.directives?.yaml.version !== '1.2') problems.push('Only YAML 1.2 can be read.')
+  if (problems.length === 0) problems.push(...refused(document, lines))
+  if (problems.length > 0) throw new FormatError(problems)
+  try {
+    return document.toJS({ maxAliasCount: 0 })
+  } catch (error) {
+    throw new FormatError([`This isn't valid YAML: ${(error as Error).message}`])
+  }
+}
+
+/** Tags turn values into something else than plain data, and a repeated key would quietly win over the first. */
+function refused(document: Document, lines: LineCounter): string[] {
+  const problems: string[] = []
+  const lineOf = (node: unknown) => lines.linePos((node as { range?: number[] | null } | null)?.range?.[0] ?? 0).line
+  visit(document, {
+    Node(_, node) {
+      if ('tag' in node && node.tag) problems.push(`Line ${lineOf(node)} has a tag, which isn't allowed: ${node.tag}`)
+    },
+  })
+  visit(document, {
+    Map(_, { items }) {
+      const seen = new Set<string>()
+      for (const { key } of items) {
+        const name = String(isScalar(key) ? key.value : key)
+        if (seen.has(name)) problems.push(`"${name}" is used twice in line ${lineOf(key)}.`)
+        seen.add(name)
+      }
+    },
+  })
+  return problems
+}
+
 export async function readAs<T extends z.ZodType>(schema: T, file: string): Promise<z.infer<T>> {
+  if ((await stat(file)).size > MOST_BYTES) throw new FormatError(['This is larger than 1 MB.'])
   return parseAs(schema, await readFile(file, 'utf8'))
 }
 
