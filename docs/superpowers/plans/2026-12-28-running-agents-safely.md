@@ -439,7 +439,7 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 **Found in the review of tasks 1–5:**
 - Jobs start when Studio itself is installed under `/home`. Tested.
 - OpenCode never uses a proxy for 127.0.0.1, and on Linux a job has a network of its own. The relay solves this. Tested with `curl`, not with OpenCode itself.
-- **Open:** `/tmp` is still readable for jobs. Hiding it also hides the sandbox package's sockets, so open those before adding `/tmp` to the private folders.
+- `/tmp` was readable for jobs. It's closed now, and only the sandbox package's two sockets are opened again. Tested.
 
 - [x] **Step 1: Write the workflow.** `ubuntu-latest` only for now, Node 24.5.0. The user agreed to leave macOS out, because it uses up GitHub's free minutes much faster and is tested on this Mac. Install `bubblewrap socat ripgrep`, check that Studio reports Ubuntu's block, allow the sandbox as `docs/linux.md` says. Then `npm test`. No secrets.
 - [x] **Step 2: Commit**

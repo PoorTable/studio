@@ -68,8 +68,9 @@ The same attempt was repeated on this branch against the real Ollama. Sent strai
 3. **A job couldn't reach its own server through the proxy.** With the relay, local addresses no longer go through it.
 4. **Two tests passed on more text than Linux allows in one variable.** Only the tests did that.
 
+5. **Jobs could read the temp folders.** They run as the same user, so that included private files of other programs. `/tmp`, `/var/tmp` and `/run/user` are now closed, as their counterparts are on macOS. A test for this found a second fault: when Studio's own temp folder was private, jobs lost their network.
+
 **What is different from macOS:**
 
 - A program that closes its output but keeps running isn't noticed. The sandbox's own processes keep the channel open, so the job ends at its time limit.
-- `/tmp` is readable for jobs. They run as the same user, so a job can read what that user's other programs keep there, private files included.
 - Studio can't list which files a job was refused, because Linux doesn't report them.

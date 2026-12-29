@@ -25,17 +25,13 @@ export interface Policy {
 
 export type FullPolicy = Policy & { privateRoots: string[] }
 
-/**
- * Folders that hold people's own files: home folders, attached drives and what other programs keep
- * in the temp folders. On Linux `/tmp` stays readable for now, because the sandbox package keeps
- * its own connections there and hiding it would cut them.
- */
+/** Folders that hold people's own files: home folders, attached drives and what other programs keep in the temp folders. */
 export function defaultPrivateRoots(home: string, platform: NodeJS.Platform): string[] {
   const parent = dirname(home)
   const homes = parent === '/' ? home : parent
   return [homes, ...(platform === 'darwin'
     ? ['/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders']
-    : ['/mnt', '/media'])]
+    : ['/mnt', '/media', '/tmp', '/var/tmp', '/run/user'])]
 }
 
 /** The sandbox package lets every job write here, so jobs could leave files for each other. */
@@ -74,10 +70,12 @@ export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = 
       allowWrite: literal(own),
       denyWrite: literal([join(workingCopy, '.git'), SHARED_TEMP, ...onlyHere.protected]),
     },
+    // On Linux the sandbox package opens this folder again for every job, unless it holds "credentials".
+    ...(platform === 'linux' && { credentials: { files: [{ path: SHARED_TEMP, mode: 'deny' as const }] } }),
   }
 }
 
 /** Marks paths as plain names. Otherwise a folder called `[app]` would be read as a pattern. */
-function literal(paths: string[]): { path: string; literal: true }[] {
+export function literal(paths: string[]): { path: string; literal: true }[] {
   return paths.map((path) => ({ path, literal: true }))
 }

@@ -10,7 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { allowOwnServers, takenPorts } from './own-servers.ts'
 import { isInside, nodePaths } from './paths.ts'
-import { defaultPrivateRoots, RELAY, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
+import { defaultPrivateRoots, literal, RELAY, toSandboxConfig, type FullPolicy, type Policy } from './policy.ts'
 import { shellQuote } from './quote.ts'
 import { refusalList, type Refusal } from './refusals.ts'
 
@@ -90,10 +90,14 @@ async function open(policy: FullPolicy): Promise<Boundary> {
       if (path) refused.add('file', path, timestamp.toISOString())
     }
   })
-  await SandboxManager.initialize(toSandboxConfig(policy), async ({ host, port }) => {
+  const { filesystem, ...config } = toSandboxConfig(policy)
+  await SandboxManager.initialize({ ...config, filesystem }, async ({ host, port }) => {
     refused.add('network', port === undefined ? host : `${host}:${port}`)
     return false
   }, true)
+  // Linux jobs reach the network through these files in the temp folder, which is closed to them.
+  const sockets = [SandboxManager.getLinuxHttpSocketPath(), SandboxManager.getLinuxSocksSocketPath()].filter((path) => path !== undefined)
+  const withSockets = { filesystem: { ...filesystem, allowRead: [...filesystem.allowRead ?? [], ...literal(sockets)] } }
 
   const running = new Set<ConfinedProcess>()
   let closing: Promise<void> | undefined
@@ -108,7 +112,7 @@ async function open(policy: FullPolicy): Promise<Boundary> {
       const inside = ['env', '-u', 'JAVA_TOOL_OPTIONS', `TMPDIR=${tempDir}`]
       // On Linux every job has a network of its own, without the ports of this computer.
       if (process.platform === 'linux' && policy.localPorts.length > 0) inside.push(real(process.execPath), RELAY, policy.localPorts.join())
-      let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash')
+      let line = await SandboxManager.wrapWithSandbox(shellQuote([...inside, ...command]), '/bin/bash', withSockets)
       // On Linux a job can do this anyway, in its own network.
       if (policy.ownServers && process.platform === 'darwin') line = allowOwnServers(line, await takenPorts())
       assertOpen()
