@@ -47,6 +47,14 @@ test('stop ends a program that also left the folder', async (t) => {
   await assertStopped(beat)
 })
 
+test('stop ends a program that keeps replacing itself', async (t) => {
+  // One process at a time, and never more than 20,000 in all.
+  const chain = 'open B, ">>", "beat"; for (1..20000) { exit if fork; syswrite B, "x"; select undef, undef, undef, 0.001 }'
+  const { child, beat } = await startBeating(t, ['perl', '-e', chain])
+  await child.stop()
+  await assertStopped(beat)
+})
+
 test('stop finds leftovers in a folder with accented letters', async (t) => {
   const { child, beat } = await startBeating(t, [process.execPath, '-e', LEAVE_GROUP], 'café ünï')
   await child.stop()

@@ -13,6 +13,7 @@ const NO_REPORT = 0x40000000 // Or every question would be logged as a refusal.
 const OWN_PROCESSES = 4
 const NO_SUCH_PROCESS = 3
 const LIMIT_MS = 5000
+const EXTRA_ROUNDS = 3
 
 ObjC.import('Foundation')
 // The name is there twice. It comes after a "...", which Apple's processors and Intel's pass on
@@ -24,7 +25,9 @@ ObjC.bindFunction('kill', ['int', ['int', 'int']])
 ObjC.bindFunction('__error', ['int *', []])
 
 const mayLookUp = (pid, name) => $.sandbox_check(pid, 'mach-lookup', GLOBAL_NAME | NO_REPORT, name, 0, 0, 0, 0, name) === 0
-const belongsTo = (job, pid) => mayLookUp(pid, `studio.job.${job}`) && !mayLookUp(pid, 'studio.nobody')
+// In this order: a process that has ended may look up nothing. Asked the other way round, one of the
+// user's that ends between the two questions would seem to belong to the job.
+const belongsTo = (job, pid) => !mayLookUp(pid, 'studio.nobody') && mayLookUp(pid, `studio.job.${job}`)
 const hasEnded = (pid) => $.kill(pid, 0) === -1 && $.__error()[0] === NO_SUCH_PROCESS
 
 /** The user's processes, newest first. */
@@ -39,10 +42,11 @@ function* everyProcess() {
 function end(job, grace) {
   const start = Date.now()
   const asked = new Set()
+  let extra = 0
   for (;;) {
     const age = Date.now() - start
     let found = false
-    let missed = false // Ended before the question, maybe after starting another.
+    let missed = false // Ended before the question, maybe after starting another. Mostly it's no part of the job.
     for (const pid of everyProcess()) {
       if (belongsTo(job, pid)) {
         found = true
@@ -53,9 +57,12 @@ function end(job, grace) {
         missed = true
       }
     }
-    if (!found && !missed) return true
+    if (!found && (!missed || extra++ === EXTRA_ROUNDS)) return true
     if (age > grace + LIMIT_MS) return false
-    if (found) $.NSThread.sleepForTimeInterval(0.03)
+    if (found) {
+      extra = 0
+      $.NSThread.sleepForTimeInterval(0.03)
+    }
   }
 }
 
