@@ -1,4 +1,4 @@
-import { pathOutside } from '@studio/project'
+import { gitCommand } from '@studio/project'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { buffer, text } from 'node:stream/consumers'
@@ -13,18 +13,10 @@ export interface Entry {
 /** Every file of a commit by path. */
 export type Tree = ReadonlyMap<string, Entry>
 
-/** Nothing in a repository may start a program or change what a file holds on its way out. */
-const SETTINGS = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.attributesFile=/dev/null', 'core.excludesFile=/dev/null', 'core.autocrlf=false', 'core.precomposeUnicode=true', 'gc.auto=0']
-
 /** Runs Git on a copy that no agent could reach, with settings of our own only. */
 export async function git(copy: string, args: string[], { input, index, allowed = [0] }: { input?: string; index?: string; allowed?: number[] } = {}): Promise<Buffer> {
-  const child = spawn('git', [...SETTINGS.flatMap((each) => ['-c', each]), `--git-dir=${join(copy, '.git')}`, `--work-tree=${copy}`, ...args], {
-    cwd: copy,
-    env: {
-      PATH: pathOutside(copy), HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_ATTR_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...(index && { GIT_INDEX_FILE: index }),
-    },
-  })
+  const { args: before, env } = gitCommand({ outside: copy, gitDir: join(copy, '.git'), workTree: copy })
+  const child = spawn('git', [...before, ...args], { cwd: copy, env: { ...env, ...(index && { GIT_INDEX_FILE: index }) } })
   child.stdin.on('error', () => {}) // It ended early, and its code says so.
   child.stdin.end(input)
   const ended = new Promise<number | null>((resolve, reject) => child.once('error', reject).once('close', resolve))
