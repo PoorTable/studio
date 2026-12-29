@@ -14,7 +14,8 @@ function headersWith(env: Record<string, string>): Map<string, string> {
 test('only pages on this computer can frame a preview, and nobody can frame the real site', () => {
   const policy = (env: Record<string, string>) => headersWith(env).get('Content-Security-Policy')!
   assert.match(policy({ STUDIO_PREVIEW: '1' }), /frame-ancestors http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\*$/)
-  for (const env of [{}, { NODE_ENV: 'development' }, { NODE_ENV: 'production' }, { STUDIO_PREVIEW: '' }]) assert.match(policy(env), /frame-ancestors 'none'$/)
+  const elsewhere: Record<string, string>[] = [{}, { NODE_ENV: 'development' }, { NODE_ENV: 'production' }, { STUDIO_PREVIEW: '' }]
+  for (const env of elsewhere) assert.match(policy(env), /frame-ancestors 'none'$/)
   assert.ok(!headersWith({ STUDIO_PREVIEW: '1' }).has('X-Frame-Options'))
 })
 

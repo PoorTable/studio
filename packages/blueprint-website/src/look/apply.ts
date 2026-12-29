@@ -1,7 +1,8 @@
 import type { Direction, Look } from '@studio/project'
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { folderIn, writePlain } from '../project-files.ts'
 import { STARTER } from '../starter.ts'
 import { brandFile, brandGuide, iconSvg, logoSvg } from './brand.ts'
 import { fontFolder, fontNamed, type Font } from './fonts.ts'
@@ -17,15 +18,15 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 
 export async function applyLook(folder: string, direction: Direction): Promise<void> {
   const tokens = tokensFor(direction)
-  const write = (name: string, text: string) => writeFile(join(folder, name), text)
-  await mkdir(join(folder, 'studio/design'), { recursive: true })
-  await write('studio/design/tokens.json', json(tokens))
-  await write('studio/design/brand.md', brandGuide(direction))
-  await write('studio/design/logo.svg', await logoSvg(direction))
-  await write('src/app/icon.svg', iconSvg(direction))
-  await write('src/ui/brand.json', json(brandFile(direction)))
-  await write('src/ui/tokens.css', toCss(tokens))
-  await write('src/ui/fonts.css', await copyFonts(join(folder, 'src/ui/fonts'), [direction], './fonts'))
+  const design = await folderIn(folder, 'studio/design')
+  await writePlain(join(design, 'tokens.json'), json(tokens))
+  await writePlain(join(design, 'brand.md'), brandGuide(direction))
+  await writePlain(join(design, 'logo.svg'), await logoSvg(direction))
+  await writePlain(join(await folderIn(folder, 'src/app'), 'icon.svg'), iconSvg(direction))
+  const ui = await folderIn(folder, 'src/ui')
+  await writePlain(join(ui, 'brand.json'), json(brandFile(direction)))
+  await writePlain(join(ui, 'tokens.css'), toCss(tokens))
+  await writePlain(join(ui, 'fonts.css'), await copyFonts(join(ui, 'fonts'), [direction], './fonts'))
 }
 
 /**
@@ -34,13 +35,13 @@ export async function applyLook(folder: string, direction: Direction): Promise<v
  * copy that is thrown away.
  */
 export async function addLookPages(copy: string, { directions, screen }: Look): Promise<string[]> {
-  const app = join(copy, 'src/app')
+  const app = await folderIn(copy, 'src/app')
   const pages = join(app, LOOK_PAGES)
   await rm(pages, { recursive: true, force: true })
-  await cp(join(TEMPLATES, 'layout.tsx'), join(app, 'layout.tsx'))
+  await writePlain(join(app, 'layout.tsx'), await readFile(join(TEMPLATES, 'layout.tsx'), 'utf8'))
   await cp(join(TEMPLATES, LOOK_PAGES), pages, { recursive: true })
-  await writeFile(join(pages, 'look.json'), json({ screen, directions: directions.map((direction) => ({ name: direction.name, brand: brandFile(direction) })) }))
-  await writeFile(join(pages, 'look.css'), [
+  await writePlain(join(pages, 'look.json'), json({ screen, directions: directions.map((direction) => ({ name: direction.name, brand: brandFile(direction) })) }))
+  await writePlain(join(pages, 'look.css'), [
     await copyFonts(join(pages, 'fonts'), directions, './fonts'),
     ...directions.map((direction, index) => toCss(tokensFor(direction), `:root:has([data-look='${index + 1}'])`)),
     '[data-look] { display: contents; }\n',
