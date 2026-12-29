@@ -241,7 +241,7 @@ fieldset > .remove { position: absolute; top: -4px; right: 6px; }
 .picks .said { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picks svg { flex: none; }
 .picks .failed { color: var(--warn); }
-.picks .open { color: var(--soft); }
+.picks .not-tested, .picks .by-hand { color: var(--soft); }
 .picks button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .proof { padding: clamp(18px, 2.6vw, 30px); gap: 22px; }
 .proof h2 { font-size: 26px; line-height: 1.15; letter-spacing: -.02em; }

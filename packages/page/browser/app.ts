@@ -41,7 +41,11 @@ export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null 
   const arrived = useRef(() => {})
   useEffect(() => arrived.current(), [app])
 
+  const acting = useRef(false)
   const act: Act = async (action) => {
+    // The second of two quick clicks can come before the buttons are drawn as busy.
+    if (acting.current) return false
+    acting.current = true
     setBusy(true)
     setProblem(null)
     // What it changes arrives by itself a moment later. Until then, the old buttons are still there.
@@ -54,6 +58,7 @@ export function AppScreen({ app, tab: chosen }: { app: PageApp; tab: Tab | null 
       setProblem((error as Error).message)
       return false
     } finally {
+      acting.current = false
       setBusy(false)
     }
   }

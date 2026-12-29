@@ -4,9 +4,9 @@ import { test } from 'node:test'
 import { changeChoices, choiceOf, onlyModel, theModel } from '../browser/choices.ts'
 import { idsOf, nextCriterion, nextRequirement } from '../browser/ids.ts'
 import { mix, tintOf } from '../browser/colors.ts'
-import { notTested, provenRequirements, requirementResult } from '../browser/results.ts'
+import { notTested, overall, requirementResult } from '../browser/results.ts'
 import { appLink, modelsLink, readRoute } from '../browser/route.ts'
-import { companies, dollars, duration, list, need, standing } from '../browser/words.ts'
+import { companies, dollars, duration, list, need, standing, toCheck } from '../browser/words.ts'
 import { HABIT_BRIEF, later, MODELS, passed, SETTINGS } from '../demo/content.ts'
 import { cardOf } from '../src/view.ts'
 import { appState, settings as claudeOnly } from './fixture.ts'
@@ -18,66 +18,67 @@ const brief: Brief = {
   requirements: [requirement('R1', criterion('R1.1'), criterion('R1.2')), requirement('R2', criterion('R2.1'), criterion('R2.2', 'by-hand'))],
 }
 
+const shots = [390, 1280].map((width) => ({ file: `${width}.png`, width, label: 'Start' }))
 function part(id: string, hour: number, outcomes: Record<string, CriterionResult['outcome']>, changes: Partial<TaskEvidence> = {}): TaskState {
-  const criteria = Object.entries(outcomes).map(([id, outcome]) => ({ id, outcome, tests: [`Test of ${id}`], screenshots: [], recording: null }))
+  const criteria = Object.entries(outcomes).map(([id, outcome]) => ({ id, outcome, tests: [`Test of ${id}`], screenshots: shots, recording: null }))
   return {
     ...later(id, id), status: 'done',
     evidence: {
       task: id, title: id, module: 'main', criteria, checks: passed(), builtBy: { model: 'claude', agentModel: null, attempts: 1 }, costUsd: null, hints: [],
-      finishedAt: `2026-12-29T${hour}:00:00Z`, words: Object.fromEntries(criteria.map(({ id }) => [id, `Text of ${id}`])), ...changes,
+      finishedAt: `2026-12-29T${hour}:00:00Z`, words: { R1: 'R1', R2: 'R2', ...Object.fromEntries(criteria.map(({ id }) => [id, `Text of ${id}`])) }, ...changes,
     },
   }
 }
 const [first, second] = brief.requirements as [Brief['requirements'][number], Brief['requirements'][number]]
 const both = { 'R1.1': 'passed', 'R1.2': 'passed' } as const
 
-test('a requirement only counts as shown when every criterion is proven', () => {
-  assert.equal(requirementResult(first, []).outcome, 'open')
-  assert.equal(requirementResult(first, [part('T1', 10, { 'R1.1': 'passed' })]).outcome, 'open')
-  assert.equal(requirementResult(first, [part('T1', 10, { 'R1.1': 'passed', 'R1.2': 'not-tested' })]).outcome, 'open')
+test('requirements are judged by the shared rule, with its reasons', () => {
+  assert.equal(requirementResult(first, []).outcome, 'not-tested')
+  assert.equal(requirementResult(first, [part('T1', 10, { 'R1.1': 'passed', 'R1.2': 'not-tested' })]).outcome, 'not-tested')
   assert.equal(requirementResult(first, [part('T1', 10, { 'R1.1': 'passed', 'R1.2': 'failed' })]).outcome, 'failed')
-  assert.equal(requirementResult(first, [part('T1', 10, both)]).outcome, 'passed')
+  const shown = requirementResult(first, [part('T1', 10, both)])
+  assert.deepEqual([shown.outcome, shown.why, shown.shown.length], ['passed', [], 2])
+  const unchecked = requirementResult(first, [part('T1', 10, both, { checks: [] })])
+  assert.deepEqual([unchecked.outcome, unchecked.criteria[0]!.why], ['not-tested', "The scope check didn't run."])
 })
 
-test('a result without named tests or with a failed check proves nothing, and says why', () => {
-  const nameless = part('T1', 10, both)
-  for (const each of nameless.evidence!.criteria) each.tests = []
-  assert.deepEqual(requirementResult(first, [nameless]).criteria.map(({ outcome, why }) => [outcome, why]), [['not-tested', 'No test covers it.'], ['not-tested', 'No test covers it.']])
-  const unchecked = part('T1', 10, both, { checks: [] })
-  assert.equal(requirementResult(first, [unchecked]).outcome, 'open')
-  const broken = part('T1', 10, both, { checks: passed().map((each) => (each.check === 'design' ? { ...each, outcome: 'failed' } : each)) })
-  assert.equal(requirementResult(first, [broken]).outcome, 'failed')
-  assert.equal(requirementResult(first, [broken]).criteria[0]!.why, 'The design check failed.')
+test('what is about the whole requirement is told apart from what is about one criterion', () => {
+  const reworded = requirementResult({ ...first, text: 'Something else' }, [part('T1', 10, both)])
+  assert.deepEqual([reworded.outcome, reworded.why], ['not-tested', ['Its description has changed since it was tested.']])
+  const mixed = requirementResult({ ...first, text: 'Something else' }, [part('T1', 10, { 'R1.1': 'passed', 'R1.2': 'not-tested' })])
+  assert.deepEqual([mixed.why, mixed.criteria[1]!.why], [['Its description has changed since it was tested.'], "The tests didn't check it."])
 })
 
-test('a criterion with other words than its test had is open again, and keeps no old proof', () => {
-  const reworded = { ...first, criteria: [{ ...first.criteria[0]!, text: 'Something new' }, first.criteria[1]!] }
-  const result = requirementResult(reworded, [part('T1', 10, both)])
-  assert.equal(result.outcome, 'open')
-  assert.deepEqual(result.criteria.map(({ outcome, why }) => [outcome, why]), [['not-tested', 'It has changed since it was tested.'], ['passed', null]])
-  assert.deepEqual(result.criteria[0]!.tests, [])
-  // Something else under an id that was used before shows nothing of the old one.
+test('a criterion with other words than its test had shows nothing of the old proof', () => {
+  const result = requirementResult({ ...first, criteria: [{ ...first.criteria[0]!, text: 'Something new' }, first.criteria[1]!] }, [part('T1', 10, both)])
+  assert.deepEqual(result.criteria.map(({ outcome, why, tests }) => [outcome, why, tests]), [['not-tested', 'It has changed since it was tested.', []], ['passed', null, ['Test of R1.2']]])
+  // Something else under an id that was used before.
   const reused = requirementResult({ ...first, criteria: first.criteria.map((each) => ({ ...each, text: 'Never built' })) }, [part('T1', 10, both)])
-  assert.deepEqual([reused.outcome, reused.evidence, reused.shown], ['open', [], []])
+  assert.deepEqual([reused.outcome, reused.evidence, reused.shown], ['not-tested', [], []])
 })
 
-test('the newest result counts, whatever the order of the parts', () => {
-  const tasks = [part('T2', 12, { 'R1.1': 'failed', 'R1.2': 'passed' }), part('T1', 10, both)]
-  assert.equal(requirementResult(first, tasks).outcome, 'failed')
-  assert.equal(provenRequirements(brief, tasks), 0)
-})
+test('what no test has shown is named with the reason, and what only a person can judge is named apart from it', () => {
+  const tasks = [part('T1', 10, { ...both, 'R2.1': 'passed', 'R2.2': 'passed' })]
+  assert.deepEqual(overall(brief, tasks), { all: 2, passed: 1, byHand: 1, check: ['Text of R2.2'] })
+  assert.deepEqual([requirementResult(second, tasks).outcome, notTested(brief, tasks)], ['by-hand', []])
 
-test('what no test has shown stays on the list with the reason, also what only a person can judge', () => {
-  const tasks = [part('T1', 10, { 'R1.1': 'passed', 'R1.2': 'not-tested', 'R2.1': 'passed', 'R2.2': 'passed' })]
-  assert.deepEqual(notTested(brief, tasks), [{ text: 'Text of R1.2', why: 'The tests didn\'t check it.' }, { text: 'Text of R2.2', why: 'Only a person can judge it.' }])
-  assert.equal(provenRequirements(brief, tasks), 1)
-  assert.equal(requirementResult(second, tasks).outcome, 'passed')
+  const open = [part('T1', 10, { 'R1.1': 'passed', 'R1.2': 'not-tested', 'R2.1': 'passed' })]
+  assert.deepEqual(notTested(brief, open), [{ text: 'Text of R1.2', why: "The tests didn't check it." }])
+  assert.deepEqual(overall(brief, open), { all: 2, passed: 0, byHand: 1, check: ['Text of R2.2'] })
+
+  const narrow = part('T1', 10, both)
+  for (const each of narrow.evidence!.criteria) each.screenshots = shots.slice(0, 1)
+  assert.deepEqual(notTested({ ...brief, requirements: [first] }, [narrow]), [{ text: 'Title of R1', why: 'There is no screenshot at 1280 px.' }])
 })
 
 test('an app is only called finished when it is, and only fully tested when that was shown', () => {
-  const card = { id: 'a', name: 'A', step: 'done', running: false, needsYou: false, look: null, waitingFor: null, parts: { done: 4, all: 4, stuck: 0 }, proven: { done: 4, all: 4 } } as const
+  const card = {
+    id: 'a', name: 'A', step: 'done', running: false, needsYou: false, look: null, waitingFor: null,
+    parts: { done: 4, all: 4, stuck: 0 }, proven: { all: 4, passed: 4, byHand: 0, check: [] as string[] },
+  } as const
   assert.equal(standing(card), 'Finished, every test passed')
-  assert.equal(standing({ ...card, proven: { done: 3, all: 4 } }), 'Finished, 3 of 4 requirements shown to work')
+  assert.equal(standing({ ...card, proven: { all: 4, passed: 3, byHand: 1, check: ['The tone'] } }), 'Finished, tested as far as possible')
+  assert.equal(standing({ ...card, proven: { all: 4, passed: 2, byHand: 1, check: ['The tone'] } }), 'Finished, 2 of 4 requirements shown to work')
   assert.equal(standing({ ...card, proven: null }), 'Finished')
   assert.equal(standing({ ...card, parts: { done: 3, all: 4, stuck: 1 } }), 'Not finished, 1 part is stuck')
   assert.equal(standing({ ...card, parts: { done: 1, all: 4, stuck: 2 } }), 'Not finished, 2 parts are stuck')
@@ -85,9 +86,17 @@ test('an app is only called finished when it is, and only fully tested when that
   assert.equal(need({ ...card, waitingFor: 'sign-in' }), 'Needs you to sign in')
 })
 
+test('a finished app names on Home what is left to check by hand', () => {
+  const card = { step: 'done', proven: { all: 4, passed: 3, byHand: 1, check: ['The tone', 'The sun'] as string[] } } as const
+  assert.equal(toCheck(card), 'Check by hand: The tone; The sun')
+  assert.equal(toCheck({ ...card, proven: { ...card.proven, check: ['a', 'b', 'c', 'd'] } }), 'Check by hand: a; b; and 2 more')
+  assert.equal(toCheck({ ...card, step: 'building' }), null)
+  assert.equal(toCheck({ ...card, proven: { ...card.proven, check: [] } }), null)
+})
+
 test('the overview counts by the same rule', () => {
   const app = appState({ step: 'done', brief, tasks: [part('T1', 10, { ...both, 'R2.1': 'passed' }), { ...later('T2', 'More'), status: 'stuck' }] })
-  assert.deepEqual([cardOf(app, app).proven, cardOf(app, app).parts], [{ done: 2, all: 2 }, { done: 1, all: 2, stuck: 1 }])
+  assert.deepEqual([cardOf(app, app).proven, cardOf(app, app).parts], [{ all: 2, passed: 1, byHand: 1, check: ['Text of R2.2'] }, { done: 1, all: 2, stuck: 1 }])
   assert.equal(standing(cardOf(app, app)), 'Not finished, 1 part is stuck')
 })
 

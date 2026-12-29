@@ -1,7 +1,7 @@
 // What the page gets to see of Studio's state.
 import type { AppState, AppSummary } from '@studio/project'
 import { homedir } from 'node:os'
-import { provenRequirements } from '../browser/results.ts'
+import { overall } from '../browser/results.ts'
 import type { Card, PageApp } from '../browser/types.ts'
 import { partsOf } from '../browser/words.ts'
 
@@ -12,7 +12,7 @@ export function cardOf(summary: AppSummary, app: AppState | undefined): Card {
     id, name, step, running, needsYou,
     waitingFor: app?.waiting?.for ?? null,
     parts: app && app.tasks.length > 0 ? partsOf(app.tasks) : null,
-    proven: app?.brief ? { done: provenRequirements(app.brief, app.tasks), all: app.brief.requirements.length } : null,
+    proven: app?.brief ? overall(app.brief, app.tasks) : null,
     look: direction ? { background: direction.colors.background, primary: direction.colors.primary, accent: direction.colors.accent, corners: direction.corners } : null,
   }
 }

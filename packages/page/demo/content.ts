@@ -89,7 +89,7 @@ export function finished(id: string, title: string, brief: Brief, covers: Record
     }))
   })
   const evidence: TaskEvidence = {
-    task: id, title, module: 'main', criteria, words: Object.fromEntries(brief.requirements.flatMap((each) => each.criteria).filter((each) => criteria.some(({ id }) => id === each.id)).map(({ id, text }) => [id, text])), checks: passed(), builtBy: by, costUsd: 0.31, hints: by.attempts > 1 ? ['Name colors, never write them'] : [], finishedAt: `2026-12-29T1${id.slice(1)}:00:00Z`,
+    task: id, title, module: 'main', criteria, words: Object.fromEntries(brief.requirements.filter(({ id }) => id in covers).flatMap((each) => [each, ...each.criteria]).map(({ id, text }) => [id, text])), checks: passed(), builtBy: by, costUsd: 0.31, hints: by.attempts > 1 ? ['Name colors, never write them'] : [], finishedAt: `2026-12-29T1${id.slice(1)}:00:00Z`,
   }
   return { id, title, status: 'done', attempt: by.attempts, model: by.model, checks: passed(), evidence }
 }

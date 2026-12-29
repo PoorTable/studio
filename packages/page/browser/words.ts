@@ -73,9 +73,19 @@ export function standing({ step, running, waitingFor, parts, proven }: Card): st
     case 'building': return paused ? `Paused${progress}` : parts ? `Building${progress}` : 'Planning the parts'
     case 'done': {
       if (parts && parts.done < parts.all) return ended(parts)
-      return !proven ? 'Finished' : proven.done === proven.all ? 'Finished, every test passed' : `Finished, ${proven.done} of ${proven.all} requirements shown to work`
+      if (!proven) return 'Finished'
+      if (proven.passed === proven.all) return 'Finished, every test passed'
+      if (proven.passed + proven.byHand === proven.all) return 'Finished, tested as far as possible'
+      return `Finished, ${proven.passed} of ${proven.all} requirements shown to work`
     }
   }
+}
+
+/** What only the user can judge in a finished app. */
+export function toCheck({ step, proven }: Pick<Card, 'step' | 'proven'>): string | null {
+  if (step !== 'done' || !proven || proven.check.length === 0) return null
+  const { check } = proven
+  return `Check by hand: ${check.length < 3 ? check.join('; ') : `${check[0]}; ${check[1]}; and ${check.length - 2} more`}`
 }
 
 /** What an app needs from the user, if it's more than an approval that `standing` names already. */

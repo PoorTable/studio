@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 import { html } from './html.ts'
 import { Icon, Said } from './pieces.ts'
-import { notTested, provenRequirements, requirementResult, type ShownRequirement } from './results.ts'
+import { notTested, overall, requirementResult, type ShownRequirement } from './results.ts'
 import type { ModelInfo, PageApp, TaskEvidence, TaskState } from './types.ts'
 import { count, ended, list, modelName, partsOf } from './words.ts'
 
@@ -9,20 +9,23 @@ import { count, ended, list, modelName, partsOf } from './words.ts'
 export function Outcome({ app }: { app: PageApp }) {
   const { brief, tasks } = app
   if (!brief) return null
-  const all = brief.requirements.length
-  const proven = provenRequirements(brief, tasks)
+  const { all, passed, byHand, check } = overall(brief, tasks)
   const parts = partsOf(tasks)
-  const some = `${proven} of ${all} requirements shown to work`
-  // What only a person can judge is listed below, so this doesn't promise it.
-  const every = notTested(brief, tasks).length > 0 ? 'passed' : 'work'
-  const verdict = proven < all ? some : all === 1 ? `The requirement ${every === 'work' ? 'works' : 'passed its tests'}` : `All ${all} requirements ${every === 'work' ? 'work' : 'passed their tests'}`
+  const some = `${passed} of ${all} requirements shown to work`
+  const verdict = passed < all ? some : all === 1 ? 'The requirement works' : `All ${all} requirements work`
   return html`
     <h2 class="verdict">${parts.done < parts.all ? ended(parts) : verdict}</h2>
     ${parts.done < parts.all && html`<p>${some}.</p>`}
-    ${proven > 0 && html`<p>I tested ${proven === 1 ? 'it' : proven === all ? 'each one' : 'those'} in a real browser. Pick one to see the proof.</p>`}
+    ${passed > 0 && html`<p>I tested ${passed === 1 ? 'it' : passed === all ? 'each one' : 'those'} in a real browser. Pick one to see the proof.</p>`}
     <${Unfinished} tasks=${tasks} />
     <${Failed} app=${app} />
     <${NotTested} app=${app} />
+    ${check.length > 0 && html`
+      <div class="card ask tight">
+        <h2>Check by hand</h2>
+        ${check.map((text) => html`<${Said} as="p">${text}<//>`)}
+        <span>Only you can judge ${check.length === 1 ? 'this' : 'these'}.${byHand > 0 && ` ${byHand === 1 ? 'One requirement is' : `${byHand} requirements are`} open only because of that.`}</span>
+      </div>`}
     <p class="muted">Your project is in <code class="said" title=${app.folder}>${short(app.folder)}</code></p>`
 }
 
@@ -62,12 +65,12 @@ function NotTested({ app }: { app: PageApp }) {
     <div class="card ask tight">
       <h2>${count(items.length, 'thing')} I couldn't test</h2>
       ${items.map(({ text, why }) => html`<p><${Said}>${text}<//>${reasons([{ why }])}</p>`)}
-      <span>Have a look at ${items.length === 1 ? 'it' : 'them'} yourself.</span>
+      <span>Have a look at ${items.length === 1 ? 'it' : 'them'} yourself, or ask for a test below.</span>
     </div>`
 }
 
-const ICONS = { passed: 'tick', failed: 'cross', open: 'dot' } as const
-const OUTCOMES = { 'passed': 'Passed', 'failed': 'Didn\'t pass', 'not-tested': 'Not tested', 'by-hand': 'For you to check' }
+const ICONS = { 'passed': 'tick', 'failed': 'cross', 'not-tested': 'dot', 'by-hand': 'eye' } as const
+const OUTCOMES = { 'passed': 'Passed', 'failed': 'Didn\'t pass', 'not-tested': 'Not tested', 'by-hand': 'Check by hand' }
 
 export function TestsTab({ app, models }: { app: PageApp; models: ModelInfo[] | null }) {
   const [picked, setPicked] = useState<string | null>(null)
@@ -80,7 +83,7 @@ export function TestsTab({ app, models }: { app: PageApp; models: ModelInfo[] | 
     <div class="picks" role="group" aria-label="Requirements">
       ${requirements.map(({ id, title, outcome }) => html`
         <button key=${id} type="button" class=${outcome} aria-pressed=${id === shown.id} title=${title} onClick=${() => setPicked(id)}>
-          <${Icon} name=${ICONS[outcome]} size=${18} /><${Said}>${title}<//><span class="hidden">, ${{ passed: 'passed', failed: 'didn\'t pass', open: 'not shown to work yet' }[outcome]}</span>
+          <${Icon} name=${ICONS[outcome]} size=${18} /><${Said}>${title}<//><span class="hidden">, ${{ 'passed': 'passed', 'failed': 'didn\'t pass', 'not-tested': 'not shown to work yet', 'by-hand': 'check by hand' }[outcome]}</span>
         </button>`)}
     </div>
     <${Proof} key=${shown.id} app=${app} requirement=${shown} models=${models} />
@@ -89,6 +92,7 @@ export function TestsTab({ app, models }: { app: PageApp; models: ModelInfo[] | 
 
 function Proof({ app, requirement, models }: { app: PageApp; requirement: ShownRequirement; models: ModelInfo[] | null }) {
   const results = requirement.shown
+  const tried = requirement.criteria.some((each) => each.tried)
   const address = (task: string, file: string) => ['/evidence', app.id, task, file].map((part, n) => (n === 0 ? part : encodeURIComponent(part))).join('/')
   const pictures = [...new Map(results.flatMap(({ task, screenshots }) => screenshots.map((each) => [`${task} ${each.file}`, { ...each, address: address(task, each.file) }] as const))).values()]
   const recordings = new Map(results.flatMap(({ task, recording, text }) => (recording ? [[address(task, recording), text] as const] : [])))
@@ -104,6 +108,7 @@ function Proof({ app, requirement, models }: { app: PageApp; requirement: ShownR
   return html`
     <article class="paper proof">
       <div class="heading"><${Said} as="h2">${requirement.title}<//><span class="muted">${requirement.id} in your brief</span></div>
+      ${requirement.why.length > 0 && tried && html`<p class="warn">Not shown to work yet. ${requirement.why.join(' ')}</p>`}
       ${first.length > 0 && html`<div class="pictures">${first.map(figure)}</div>`}
       ${others.length > 0 && html`<details><summary>${count(others.length, 'more screenshot')}</summary><div class="pictures">${others.map(figure)}</div></details>`}
       ${[...recordings].map(([each, text]) => html`<${Recording} key=${each} address=${each} text=${text} />`)}
