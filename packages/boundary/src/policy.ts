@@ -66,12 +66,13 @@ export function toSandboxConfig(policy: FullPolicy, platform: NodeJS.Platform = 
   // Linux hides a folder by mounting over it, which needs the folder to be there.
   const privateRoots = policy.privateRoots.filter((path) => platform !== 'linux' || existsSync(path))
   const own = [workingCopy, agentHome, tempDir]
+  const reachable = [...localPorts, ...(serves?.door ? [serves.door.port] : [])]
   const onlyHere = platform === 'darwin'
     ? { readable: [], protected: [`/private${SHARED_TEMP}`, join(agentHome, PIN), join(tempDir, PIN)] }
     : { readable: [LINUX_HELPER, RELAY, USED_BY_RELAY], protected: [] }
   return {
     network: {
-      allowedDomains: [...hosts, ...[...localPorts, ...(serves?.door ? [serves.door.port] : [])].map((port) => `127.0.0.1:${port}`)],
+      allowedDomains: [...hosts, ...reachable.map((port) => `127.0.0.1:${port}`)],
       deniedDomains: [],
       allowLocalPorts: localPorts,
     },
