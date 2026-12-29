@@ -50,13 +50,24 @@ export function words(text: string): string[] {
   return [...new Set(found)]
 }
 
+const telling = new Map<string, boolean>()
+
+function isTelling(word: string): boolean {
+  let known = telling.get(word)
+  if (known === undefined) {
+    known = words(word).some((each) => weight(each) === 1)
+    if (telling.size < 100_000) telling.set(word, known)
+  }
+  return known
+}
+
 /** Runs of three words as they stand that hold at least one telling word, such as `no such table`. */
 export function phrases(text: string): Set<string> {
   const whole = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
   const found = new Set<string>()
   for (let at = 0; at + 3 <= whole.length; at += 1) {
     const run = whole.slice(at, at + 3)
-    if (run.some((word) => words(word).some((each) => weight(each) === 1))) found.add(run.join(' '))
+    if (run.some(isTelling)) found.add(run.join(' '))
   }
   return found
 }

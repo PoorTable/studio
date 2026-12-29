@@ -19,7 +19,7 @@ export function score(t: Parameters<typeof store>[0], chosen: SampleSearch[]) {
     .map(({ id, title, text, library, major }) => ({ id, title, text, library, major, source: 'search set' }))
   const { knowledge, folder } = store(t, { guides })
   for (const { id, title, text, guide } of set.items) {
-    if (!guide) writeLesson(folder, id, JSON.stringify({ title, libraries: set.libraries }), text)
+    if (!guide) writeLesson(folder, id, JSON.stringify({ title, app: 'everyone', libraries: set.libraries }), text)
   }
   const result = { wanted: 0, found: 0, first: 0, given: 0, wrong: 0, empty: 0, rightlyEmpty: 0, misses: [] as string[] }
   for (const { text, want, also = [] } of chosen) {
