@@ -17,14 +17,14 @@ async function after(t: TestContext, leave: (copy: string, write: (path: string,
   const repository = openRepository(folder)
   await repository.create()
   const base = await repository.write({ parent: null, files: new Map(Object.entries(START).map(([path, text]) => [path, Buffer.from(text)])), message: 'Start', name: 'start' })
-  await repository.moveTo(base)
+  await repository.moveTo(base, null)
   await repository.copyTo(copy, base, { history: 1 })
   leave(copy, (path, content) => {
     mkdirSync(dirname(join(copy, path)), { recursive: true })
     writeFileSync(join(copy, path), content)
   })
-  const { files, problems } = await readResult(repository, base, copy, join(root, 'rules'))
-  return { root, repository, base, problems, files, changes: Object.fromEntries([...files].map(([path, content]) => [path, Buffer.isBuffer(content) ? content.toString() : content])) }
+  const { files, problems, isTooMuch } = await readResult(repository, base, copy, join(root, 'rules'))
+  return { root, repository, base, problems, files, isTooMuch, changes: Object.fromEntries([...files].map(([path, content]) => [path, Buffer.isBuffer(content) ? content.toString() : content])) }
 }
 
 test('finds what was added, changed and removed, and nothing else', async (t) => {
@@ -107,6 +107,24 @@ test('refuses names that would garble a page or a terminal, and files that are t
   assert.deepEqual([...files.keys()], ['src/fine name.ts'])
   assert.equal(problems.length, 3)
   assert.ok(problems.every((each) => !/[\u0000-\u001f]/.test(each)))
+})
+
+test('takes nothing when the changes are too large together, and stops reading then', async (t) => {
+  const { files, problems, isTooMuch } = await after(t, (_, write) => {
+    write('a.txt', 'new\n')
+    for (let number = 0; number < 40; number++) write(`src/large-${number}.bin`, String(number).padEnd(9 * 1024 * 1024))
+  })
+  assert.deepEqual([files.size, isTooMuch, problems.length], [0, true, 1])
+  assert.match(problems[0]!, /more than 50 MB/)
+})
+
+test('takes nothing when there are too many files', async (t) => {
+  const { files, problems, isTooMuch } = await after(t, (_, write) => {
+    write('a.txt', 'new\n')
+    for (let number = 0; number < 20_001; number++) write(`src/many/${number}`, '')
+  })
+  assert.deepEqual([files.size, isTooMuch, problems.length], [0, true, 1])
+  assert.match(problems[0]!, /more than 20000 files/)
 })
 
 test('refuses a folder that can not be read, and can still remove it', async (t) => {

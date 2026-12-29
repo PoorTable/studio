@@ -52,7 +52,7 @@ export async function checkWork(app: App, id: string): Promise<void> {
 
     await keepRecordings(app, id, request.evidence, proven)
     const work = await repository.write({ parent: commit, files: proven.files, message: 'Evidence', name: `${id}/evidence` })
-    const accepted = await repository.squash(work, request.base, `${id}: ${task.title}\n\nMakes these true: ${task.criteria.join(', ')}`)
+    const accepted = await repository.squash(work, request.base, `${id}: ${task.title}\n\nMakes these true: ${task.criteria.join(', ')}`, `${id}/accepted`)
     app.append({ is: 'task-done', task: id, evidence: proven.evidence, commit: accepted, fixed: await whatFixedIt(app, own, commit, last), ms })
   })
 }
@@ -123,7 +123,7 @@ async function inCheckCopy(app: App, { task }: TaskRecord, draft: { base: string
   const evidence = await workshop.fresh('evidence')
   try {
     signal.throwIfAborted() // Checks that start after a stop would never hear of it.
-    await use({ copy, base, task, plan: record.plan!, brief: record.brief!, evidence, finished: finishedBefore(app, task.id) }, commit)
+    await use({ copy, base, task, plan: record.plan!, brief: record.brief!, evidence, finished: finishedBefore(app, task.id), tested: stillTested(app) }, commit)
   } finally {
     await workshop.remove(copy)
     await workshop.remove(evidence)
@@ -142,6 +142,14 @@ function finishedBefore({ record }: App, id: string): string[] {
     && words?.[each] === now[each]
     && !done.some((other) => Date.parse(other.finishedAt) > Date.parse(finishedAt) && other.criteria.some((later) => later.id === each)))
   return done.filter((each) => each.task !== id && each.look === record.looks && isCurrent(each)).map(({ task }) => task)
+}
+
+/** Finished criteria that a machine tested as they're written now. Someone may have deleted a test since. */
+function stillTested({ record }: App): string[] {
+  const done = record.tasks.flatMap(({ evidence }) => (evidence?.words ? [evidence.words] : []))
+  return record.brief!.requirements.flatMap((requirement) => requirement.criteria
+    .filter(({ id, text, test }) => test === 'browser' && done.some((words) => words[id] === text && words[requirement.id] === requirement.text))
+    .map(({ id }) => id))
 }
 
 /** There is something to learn only if the checks refused earlier work and the work itself changed since. */

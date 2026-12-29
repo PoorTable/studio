@@ -2,40 +2,17 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, readFile, readlink, realpath } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { pathOutside } from '@studio/project'
+import { gitCommand } from '@studio/project'
 import { lookAt } from './files.ts'
 
 const run = promisify(execFile)
 const LARGEST_FILE = 100 * 1024 * 1024
 
-// The project's `.git/config` is untrusted. Each of these closes one way for it to start a program or hide a file.
-const SAFE = [
-  '--no-pager', '--literal-pathspecs',
-  '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.pager=cat', '-c', 'core.excludesFile=/dev/null',
-  '-c', 'core.precomposeUnicode=true', '-c', 'log.showSignature=false', '-c', 'protocol.allow=never', '-c', 'safe.bareRepository=explicit',
-]
-
 async function git(root: string, args: string[]): Promise<string> {
-  const { stdout } = await run('git', [...SAFE, '-C', root, ...args], {
-    // Nothing is taken over from the caller, and the project may bring a `git` of its own.
-    env: {
-      PATH: pathOutside(root),
-      LC_ALL: 'C',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CEILING_DIRECTORIES: dirname(root),
-      GIT_WORK_TREE: root,
-      GIT_ALLOW_PROTOCOL: 'none',
-      GIT_NO_LAZY_FETCH: '1',
-      GIT_NO_REPLACE_OBJECTS: '1',
-      GIT_OPTIONAL_LOCKS: '0',
-      GIT_TERMINAL_PROMPT: '0',
-    },
-    timeout: 20_000,
-    maxBuffer: 64 * 1024 * 1024,
-  })
+  const { args: before, env } = gitCommand({ outside: root, gitDir: join(root, '.git'), workTree: root })
+  const { stdout } = await run('git', [...before, '--literal-pathspecs', ...args], { cwd: root, env, timeout: 20_000, maxBuffer: 64 * 1024 * 1024 })
   return stdout
 }
 

@@ -67,7 +67,7 @@ export const run: Checks['run'] = async (request, onResult, signal) => {
       unit: () => work.unit,
       acceptance: async () => {
         const { tests, testProblems } = await work.read
-        const problems = [...testProblems, ...withoutTest(request, testable, tests)]
+        const problems = [...testProblems, ...withoutTest(request, [...new Set([...testable, ...request.tested])], tests)]
         if (problems.length > 0) return problems
         const [site, room] = await Promise.all([work.site, rooms.open('browser')])
         const pages = fixedPages(tree.keys())

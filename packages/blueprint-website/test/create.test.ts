@@ -20,7 +20,7 @@ test('a new project is complete and has its own name', async (t) => {
   const [manifest, lock] = ['package.json', 'package-lock.json'].map((name) => JSON.parse(read(folder, name)))
   assert.deepEqual([manifest.name, lock.name, lock.packages[''].name], ['two-two-habits', 'two-two-habits', 'two-two-habits'])
   assert.equal(JSON.parse(read(folder, 'src/ui/brand.json')).name, 'Two & Two — $& Habits')
-  assert.match(read(folder, '.gitignore'), /node_modules[^]*data/)
+  assert.match(read(folder, '.gitignore'), /node_modules[^]*data[^]*^\.env\*$/m)
 })
 
 test('a name without Latin letters works too', async (t) => {

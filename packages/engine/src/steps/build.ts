@@ -1,5 +1,6 @@
 import { toYaml, type CheckName } from '@studio/project'
 import type { App } from '../app.ts'
+import type { Outcome } from '../events.ts'
 import { hintPart, hintsFor } from '../hints.ts'
 import { hire, tried } from '../hire.ts'
 import { blobHash, readResult } from '../leftovers.ts'
@@ -56,13 +57,13 @@ export async function build(app: App, step: JobStep): Promise<void> {
   const rules = await workshop.fresh('rules')
   try {
     const ended = await hire(app, step, copy, prompt.text)
-    if (ended.outcome !== 'ok') {
-      // The files are thrown away, so the last try that left something still counts for the next one.
-      const problems = [...ended.problems, ...(isSame ? last.problems : [])]
-      return app.append(tried(step, { ...ended, problems }, { hints, draft: isSame ? last.draft : null }))
-    }
+    /** The files are thrown away, so the last try that left something still counts for the next one. */
+    const failed = (outcome: Outcome, problems: string[]) =>
+      app.append(tried(step, { ...ended, outcome, problems: [...problems, ...(isSame ? last.problems : [])] }, { hints, draft: isSame ? last.draft : null }))
+    if (ended.outcome !== 'ok') return failed(ended.outcome, ended.problems)
 
-    const { files, problems } = await readResult(repository, base, copy, rules)
+    const { files, problems, isTooMuch } = await readResult(repository, base, copy, rules)
+    if (isTooMuch) return failed('failed', problems)
     const dispute = files.get(DISPUTE)
     files.delete(DISPUTE)
     const [before, withTests] = [await repository.tree(base), await repository.tree(tests)]

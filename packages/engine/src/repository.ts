@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs'
-import { mkdir, rm, rmdir, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { git, GitError, gitLine, parts } from './git.ts'
-import { blobHash, readPlain } from './leftovers.ts'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { openBranch } from './branch.ts'
+import { git, gitLine, parts } from './git.ts'
 import type { Draft } from './record.ts'
 
 /** Files by path. Null means that the file is gone. A hash stands for content that the repository has. */
@@ -13,10 +13,13 @@ export type Tree = ReadonlyMap<string, { mode: string; hash: string }>
 
 export interface NewCommit { parent: string | null; files: Files; message: string; name: string }
 
-export type Repository = ReturnType<typeof openRepository>
+export type Repository = Core & ReturnType<typeof openBranch> & {
+  /** The same one, whose Git stops with the signal. What only takes a moment, such as moving the branch, still runs to its end. */
+  until(signal: AbortSignal): Repository
+}
 
-/** Big enough for any file of a website. */
-const FILE_LIMIT = 100 * 1024 * 1024
+/** What the project's branch is moved with. */
+export type Core = ReturnType<typeof openCommits>
 
 // Studio's own files, and recordings, which are too large for Git.
 const EXCLUDED = '/.studio/\n/studio/evidence/**/*.webm\n/studio/evidence/**/*.mp4\n'
@@ -25,16 +28,23 @@ const EXCLUDED = '/.studio/\n/studio/evidence/**/*.webm\n/studio/evidence/**/*.m
  * The project's own repository. Work becomes a commit here before the project's folder or branch changes,
  * so a stop in between loses nothing. `refs/studio/` keeps what isn't part of the branch yet.
  */
-export function openRepository(folder: string) {
+export function openRepository(folder: string, signal?: AbortSignal, trees: Trees = new Map()): Repository {
+  const commits = openCommits(folder, signal, trees)
+  return { ...commits, ...openBranch(commits, signal), until: (signal) => openRepository(folder, signal, trees) }
+}
+
+type Trees = Map<string, Promise<Tree>>
+
+function openCommits(folder: string, signal: AbortSignal | undefined, trees: Trees) {
   const place = { outside: folder, gitDir: join(folder, '.git'), workTree: folder }
+  /** Commands that touch no file of the project. */
+  const inside = { outside: folder, gitDir: place.gitDir }
 
   async function create(): Promise<void> {
     if (!existsSync(join(place.gitDir, 'HEAD'))) await git({ outside: folder }, ['init', '--quiet', '--template=', '--object-format=sha1', '-b', 'main', folder])
     await mkdir(join(place.gitDir, 'info'), { recursive: true })
     await writeFile(join(place.gitDir, 'info/exclude'), EXCLUDED)
   }
-
-  const trees = new Map<string, Promise<Tree>>()
 
   /** A commit never changes, so the latest few are kept. */
   function tree(commit: string): Promise<Tree> {
@@ -47,7 +57,7 @@ export function openRepository(folder: string) {
   }
 
   async function readTree(commit: string): Promise<Tree> {
-    return new Map(parts(await git(place, ['ls-tree', '-r', '-z', '--full-tree', commit])).map((line) => {
+    return new Map(parts(await git(inside, ['ls-tree', '-r', '-z', '--full-tree', commit])).map((line) => {
       const [about, path] = [line.slice(0, line.indexOf('\t')), line.slice(line.indexOf('\t') + 1)]
       const [mode, , hash] = about.split(' ')
       return [path, { mode: mode!, hash: hash! }]
@@ -57,7 +67,7 @@ export function openRepository(folder: string) {
   /** The content of a file, or null when the commit doesn't have it. */
   async function read(commit: string, path: string): Promise<Buffer | null> {
     const file = (await tree(commit)).get(path)
-    return file?.mode.startsWith('100') ? git(place, ['cat-file', 'blob', file.hash]) : null
+    return file?.mode.startsWith('100') ? git(inside, ['cat-file', 'blob', file.hash]) : null
   }
 
   /** Makes a commit from content, without the project's folder, its index or its branch. */
@@ -78,61 +88,28 @@ export function openRepository(folder: string) {
     }
     pieces.push('\nget-mark :1\ndone\n')
     const input = Buffer.concat(pieces.map((piece) => (typeof piece === 'string' ? Buffer.from(piece) : piece)))
-    return (await git(place, ['fast-import', '--quiet', '--done', '--force', '--date-format=raw'], { input })).toString('utf8').trim()
+    return (await git(inside, ['fast-import', '--quiet', '--done', '--force', '--date-format=raw'], { input, signal })).toString('utf8').trim()
   }
 
-  /** The files of `commit` as a single commit on top of `parent`. */
-  async function squash(commit: string, parent: string, message: string): Promise<string> {
-    return (await git(place, ['commit-tree', `${commit}^{tree}`, '-p', parent], { input: message })).toString('utf8').trim()
+  /** The files of `commit` as a single commit on top of `parent`. It has a name, or Git would remove it if it has to wait for long. */
+  async function squash(commit: string, parent: string, message: string, name: string): Promise<string> {
+    const single = await gitLine(inside, ['commit-tree', `${commit}^{tree}`, '-p', parent], { input: message })
+    await git(inside, ['update-ref', `refs/studio/${name}`, single])
+    return single
   }
 
   /** The commit that a draft was made on. */
   async function parentOf(commit: string): Promise<string> {
-    return gitLine(place, ['rev-parse', '--verify', `${commit}^`])
+    return gitLine(inside, ['rev-parse', '--verify', `${commit}^`])
+  }
+
+  async function messageOf(commit: string): Promise<string> {
+    const text = (await git(inside, ['cat-file', 'commit', commit])).toString('utf8')
+    return text.slice(text.indexOf('\n\n') + 2)
   }
 
   async function head(): Promise<string | null> {
-    return (await git(place, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allow: [1] })).toString('utf8').trim() || null
-  }
-
-  /**
-   * Brings the project's folder and branch to a commit that follows the current one. Can be cut off anywhere
-   * and repeated: each file may be as before or as after. Anything else is the user's, and is never overwritten.
-   */
-  async function moveTo(commit: string): Promise<void> {
-    const from = await head()
-    if (from === commit) return
-    const [before, after] = [from ? await tree(from) : new Map() as Tree, await tree(commit)]
-    const changed = differences(before, after)
-    for (const path of changed) {
-      const now = await contentHash(folder, path)
-      if (now !== null && now !== before.get(path)?.hash && now !== after.get(path)?.hash) {
-        throw new GitError(`You have just changed ${path}, and Studio wants to save its own work there. Undo your change or commit it, then continue.`)
-      }
-    }
-    await git(place, ['read-tree', commit])
-    const written = changed.filter((path) => after.has(path))
-    if (written.length > 0) await git(place, ['checkout-index', '--force', '-z', '--stdin'], { input: written.join('\0') })
-    for (const path of changed.filter((path) => !after.has(path))) await removeWithFolders(folder, path)
-    await git(place, ['update-ref', '-m', 'studio', 'HEAD', commit])
-  }
-
-  /** The commit that holds the user's own changes since `last`, or null when there are none. Commits what isn't yet. */
-  async function changedByUser(last: string): Promise<string | null> {
-    for (const [file, what] of Object.entries(UNFINISHED)) {
-      if (existsSync(join(place.gitDir, file))) throw new GitError(`The project in ${folder} is in the middle of a ${what}. Finish it, then continue.`)
-    }
-    const [now, status] = await Promise.all([head(), git(place, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=all'])])
-    if (now !== last) {
-      const shared = now && (await git(place, ['merge-base', now, last], { allow: [1] })).toString('utf8').trim()
-      if (shared !== last) {
-        throw new GitError(`The history of ${folder} no longer holds the work that Studio saved last (${last.slice(0, 10)}). Bring it back, for example with “git merge ${last.slice(0, 10)}”, then continue.`)
-      }
-    }
-    if (status.length === 0) return now === last ? null : now
-    await git(place, ['add', '--all', '--', '.'])
-    await git(place, ['commit', '--quiet', '--no-verify', '--allow-empty', '-m', 'Keep changes made by hand'])
-    return head()
+    return await gitLine(inside, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allow: [1] }) || null
   }
 
   /** Whether the folder or its branch holds anything else than this commit. Only looks. */
@@ -141,13 +118,14 @@ export function openRepository(folder: string) {
     return now !== commit || status.length > 0
   }
 
-  /** The same work on top of another commit. Null when both changed the same file. */
-  async function onto(base: string, draft: Draft, name: string): Promise<string | null> {
+  /** The same work on top of another commit. Null when both changed the same file in different ways. */
+  async function onto(base: string, draft: Draft, name: string, message = 'Work in progress'): Promise<string | null> {
     if (draft.base === base) return draft.commit
     const [old, work, current] = await Promise.all([tree(draft.base), tree(draft.commit), tree(base)])
     const changed = differences(old, work)
-    if (changed.some((path) => old.get(path)?.hash !== current.get(path)?.hash)) return null
-    return write({ parent: base, files: new Map(changed.map((path) => [path, work.get(path) ?? null])), message: 'Work in progress', name })
+    const isIn = (path: string, tree: Tree) => tree.get(path)?.hash === current.get(path)?.hash
+    if (changed.some((path) => !isIn(path, old) && !isIn(path, work))) return null
+    return write({ parent: base, files: new Map(changed.map((path) => [path, work.get(path) ?? null])), message, name })
   }
 
   /**
@@ -157,49 +135,31 @@ export function openRepository(folder: string) {
   async function copyTo(target: string, commit: string, { history, head }: { history: number | null; head?: string }): Promise<void> {
     const copy = { outside: folder, gitDir: join(target, '.git'), workTree: target }
     await git({ outside: folder }, ['init', '--quiet', '--template=', '--object-format=sha1', '-b', 'main', target])
-    await git(copy, ['fetch', '--quiet', '--no-tags', ...(history ? [`--depth=${history}`] : []), folder, commit, ...(head ? [head] : [])])
-    await git(copy, ['checkout', '--quiet', '-B', 'main', commit])
-    if (head) await git(copy, ['reset', '--quiet', '--mixed', head])
+    // The other side reads the project's settings. Not even an old Git may fetch there what a partial clone lacks.
+    const other = '--upload-pack=GIT_ALLOW_PROTOCOL=none git-upload-pack'
+    await git(copy, ['fetch', '--quiet', '--no-tags', other, ...(history ? [`--depth=${history}`] : []), folder, commit, ...(head ? [head] : [])], { mayCopy: true, signal })
+    await git(copy, ['checkout', '--quiet', '-B', 'main', commit], { signal })
+    if (head) await git(copy, ['reset', '--quiet', '--mixed', head], { signal })
     await Promise.all(['FETCH_HEAD', 'ORIG_HEAD', 'logs'].map((name) => rm(join(copy.gitDir, name), { recursive: true, force: true })))
   }
 
   /** What changed between two commits, as text for a packet. */
   async function difference(from: string, to: string): Promise<string> {
-    return (await git(place, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', from, to])).toString('utf8')
+    return (await git(place, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', from, to], { signal })).toString('utf8')
   }
 
   async function forgetDrafts(): Promise<void> {
-    const names = (await gitLine(place, ['for-each-ref', '--format=%(refname)', 'refs/studio/'])).split('\n').filter(Boolean)
-    if (names.length > 0) await git(place, ['update-ref', '--stdin'], { input: names.map((name) => `delete ${name}\n`).join('') })
+    const names = (await gitLine(inside, ['for-each-ref', '--format=%(refname)', 'refs/studio/'])).split('\n').filter(Boolean)
+    if (names.length > 0) await git(inside, ['update-ref', '--stdin'], { input: names.map((name) => `delete ${name}\n`).join('') })
   }
 
-  return { folder, place, create, tree, read, write, squash, parentOf, head, moveTo, changedByUser, differsFrom, onto, copyTo, difference, forgetDrafts }
+  return { folder, place, create, tree, read, write, squash, parentOf, messageOf, head, differsFrom, onto, copyTo, difference, forgetDrafts }
 }
-
-const UNFINISHED = { MERGE_HEAD: 'merge', CHERRY_PICK_HEAD: 'cherry-pick', REVERT_HEAD: 'revert', 'rebase-merge': 'rebase', 'rebase-apply': 'rebase' }
 
 /** The paths that two commits don't have in common. */
 export function differences(a: Tree, b: Tree): string[] {
   const paths = new Set([...a.keys(), ...b.keys()])
   return [...paths].filter((path) => a.get(path)?.hash !== b.get(path)?.hash || a.get(path)?.mode !== b.get(path)?.mode)
-}
-
-/** Null when there is nothing. A folder, a link or a pipe has no content that Studio could have written. */
-async function contentHash(folder: string, path: string): Promise<string | null> {
-  const found = await readPlain(folder, path, FILE_LIMIT)
-  if (found.bytes) return blobHash(found.bytes)
-  return found.missing ? null : 'not a file'
-}
-
-async function removeWithFolders(folder: string, path: string): Promise<void> {
-  await rm(join(folder, path), { force: true })
-  for (let above = dirname(path); above !== '.'; above = dirname(above)) {
-    try {
-      await rmdir(join(folder, above))
-    } catch {
-      return // It holds something else.
-    }
-  }
 }
 
 function data(content: Buffer): (string | Buffer)[] {

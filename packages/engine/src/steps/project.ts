@@ -26,9 +26,10 @@ export async function prepare(app: App): Promise<void> {
 /** Brings the project's folder to what the journal says is finished. */
 export async function save(app: App): Promise<void> {
   const commit = app.record.commit!
-  await app.repository.moveTo(commit)
-  await app.workshop.equipProject(commit, app.signal)
-  app.append({ is: 'moved', commit })
+  const now = await app.repository.moveTo(commit, app.record.moved)
+  await app.workshop.equipProject(now, app.signal)
+  // With a commit of the user's below the work, nobody has checked both together.
+  app.append(now === commit ? { is: 'moved', commit } : { is: 'adopted', commit: now })
   await forgetDrafts(app)
 }
 
@@ -76,7 +77,7 @@ export async function applyLook(app: App): Promise<void> {
   const { proposal, approved } = record.look!
   const direction = proposal.directions[approved!]!
   const brief = { ...record.brief!, name: record.brief!.name ?? direction.productName }
-  const copy = await workshop.copy('look', base)
+  const copy = await workshop.copy('look', base, { signal: app.signal })
   await options.blueprint.applyLook(copy, direction)
   const { files, problems } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
   if (problems.length > 0) throw new Error(`The look can't be saved: ${problems.join(' ')}`)
@@ -93,13 +94,14 @@ export async function report(app: App): Promise<void> {
     app.append({ is: 'reported', commit: null, problem: null })
     return forgetDrafts(app)
   }
-  const copy = await workshop.copy('report', base, { history: null })
+  const copy = await workshop.copy('report', base, { history: null, signal: app.signal })
   let problem: string | null = null
   try {
     // Recordings aren't in Git, but the reports link to those that are there.
     await cp(join(app.folder, EVIDENCE), join(copy, EVIDENCE), { recursive: true, force: false }).catch(() => {})
     await options.report(copy).catch((error: Error) => { problem = error.message })
-    const { files } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
+    const { files, problems, isTooMuch } = await inRules(app, (rules) => readResult(repository, base, copy, rules))
+    if (isTooMuch) problem ??= problems.join(' ')
     const isPage = (path: string) => path.startsWith(`${EVIDENCE}/`) && path.endsWith('.html')
     // The proof itself is saved, and pages can be written again. Old ones must not keep saying that all is well.
     const pages: Files = new Map(problem === null

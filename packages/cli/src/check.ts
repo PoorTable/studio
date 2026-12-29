@@ -19,9 +19,8 @@ export async function check(folder = process.cwd()): Promise<boolean | null> {
     throw error.constructor === Error || error.name === 'GitError' ? new SetupError(error.message) : error
   }), 'Stopping the checks…')
   if (!result) return null
-  const passed = result.checks.every(({ outcome }) => outcome === 'passed')
-  printEnd(result, passed)
-  return passed
+  console.log(`\n${conclusion(result)}`)
+  return result.passed
 }
 
 function printCheck({ check: name, outcome, failures, ms }: CheckResult): void {
@@ -31,9 +30,14 @@ function printCheck({ check: name, outcome, failures, ms }: CheckResult): void {
   for (const line of failures) console.log(plainText(line).split('\n').map((each) => `    ${each}`).join('\n'))
 }
 
-export function printEnd({ unbuilt, neverFailed, byHand }: ProjectChecks, passed: boolean): void {
-  console.log(passed ? '\nEvery check passed.' : '\nThis app has a problem. Fix it, then run studio check again.')
-  if (unbuilt.length > 0) console.log(`Not built yet, so not checked: ${plainText(unbuilt.join(', '))}`)
-  if (neverFailed.length > 0) console.log(`These tests pass, but nobody has seen them fail, because you said that it works already: ${plainText(neverFailed.join(', '))}`)
-  if (byHand.length > 0) console.log(`Only a person can judge: ${plainText(byHand.join(', '))}`)
+export function conclusion({ passed, checks, open, unbuilt, neverFailed, byHand }: Omit<ProjectChecks, 'name'>): string {
+  const isBroken = checks.some(({ outcome }) => outcome !== 'passed')
+  return [
+    passed ? 'Every check passed.' : isBroken ? 'This app has a problem. Fix it, then run studio check again.' : "No check failed, but they don't show that this app does what its brief says:",
+    // After a failure these would only say the same again.
+    ...(isBroken ? [] : open.map((line) => plainText(line).split('\n').map((each) => `    ${each}`).join('\n'))),
+    ...(unbuilt.length > 0 ? [`Not built yet, so not checked: ${plainText(unbuilt.join(', '))}`] : []),
+    ...(neverFailed.length > 0 ? [`These tests pass, but nobody has seen them fail, because you said that it works already: ${plainText(neverFailed.join(', '))}`] : []),
+    ...(byHand.length > 0 ? [`Only a person can judge: ${plainText(byHand.join(', '))}`] : []),
+  ].join('\n')
 }

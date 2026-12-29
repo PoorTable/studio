@@ -1,4 +1,4 @@
-import { pathOutside } from '@studio/project'
+import { gitCommand, type GitPlace } from '@studio/project'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,61 +10,86 @@ export class GitError extends Error {
   override readonly name = 'GitError'
 }
 
-/** Which repository a command is about. Always named, so that Git never looks for one itself. */
-export interface Place {
-  /** The project's folder. No program in it ever runs. */
-  outside: string
-  /** Missing only where there is no repository yet. */
-  gitDir?: string
-  workTree?: string
+/** With a `workTree`, a command reads or writes files, so the project's filters are switched off. */
+export type Place = GitPlace
+
+export interface GitOptions {
+  input?: Buffer | string
+  cwd?: string
+  /** Codes besides 0 that aren't an error. */
+  allow?: number[]
+  /** Another list of prepared files than the user's own. */
+  index?: string
+  mayCopy?: boolean
+  signal?: AbortSignal
 }
 
-// Overrides whatever a repository's own settings say. Nothing may start a program or change a file's content on the way.
-const SETTINGS = {
-  'core.hooksPath': '/dev/null', 'core.fsmonitor': 'false', 'core.attributesFile': '/dev/null', 'core.excludesFile': '/dev/null',
-  'core.autocrlf': 'false', 'core.protectHFS': 'true', 'core.protectNTFS': 'true', 'core.quotePath': 'false', 'core.precomposeUnicode': 'true',
-  'commit.gpgSign': 'false', 'gc.auto': '0', 'maintenance.auto': 'false', 'submodule.recurse': 'false', 'fetch.recurseSubmodules': 'false',
-  'credential.helper': '', 'advice.detachedHead': 'false', 'protocol.version': '2',
-}
+const STUDIO = { GIT_AUTHOR_NAME: 'Studio', GIT_AUTHOR_EMAIL: 'studio@localhost', GIT_COMMITTER_NAME: 'Studio', GIT_COMMITTER_EMAIL: 'studio@localhost' }
 
-const STUDIO = { NAME: 'Studio', EMAIL: 'studio@localhost' }
-
-function environment(path: string): Record<string, string> {
-  const own = ['HOME', 'TMPDIR', 'DEVELOPER_DIR'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))
-  return {
-    ...Object.fromEntries(own), PATH: path,
-    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1', GIT_NO_REPLACE_OBJECTS: '1',
-    GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'file', LC_ALL: 'C',
-    GIT_AUTHOR_NAME: STUDIO.NAME, GIT_AUTHOR_EMAIL: STUDIO.EMAIL, GIT_COMMITTER_NAME: STUDIO.NAME, GIT_COMMITTER_EMAIL: STUDIO.EMAIL,
-  }
-}
+/** How long a stopped Git may take to tidy up. */
+const PATIENCE_MS = 2000
 
 /**
  * Runs Git with settings of our own only, not with those of the computer, the user or the project.
  * Never use it on a folder that an agent or generated code could write to.
  */
-export async function git(place: Place, args: string[], options: { input?: Buffer | string; cwd?: string; allow?: number[] } = {}): Promise<Buffer> {
-  const where = [...(place.gitDir ? [`--git-dir=${place.gitDir}`] : []), ...(place.workTree ? [`--work-tree=${place.workTree}`] : [])]
-  const path = pathOutside(place.outside)
-  const settings = Object.entries(SETTINGS).flatMap(([name, value]) => ['-c', `${name}=${value}`])
-  const child = spawn(await programIn(path), [...settings, ...where, ...args], {
-    env: environment(path), cwd: options.cwd ?? place.workTree ?? place.gitDir, stdio: ['pipe', 'pipe', 'pipe'],
+export async function git(place: Place, args: string[], options: GitOptions = {}): Promise<Buffer> {
+  const { signal, index, mayCopy } = options
+  const command = gitCommand(place, { mayCopy, settings: place.gitDir && place.workTree ? await programsOff(place) : {} })
+  const program = await programIn(command.env)
+  if (signal?.aborted) throw new GitError('Git was stopped.')
+  const child = spawn(program, [...command.args, ...args], {
+    env: { ...command.env, ...STUDIO, ...(index && { GIT_INDEX_FILE: index }) }, cwd: options.cwd ?? place.workTree ?? place.gitDir, stdio: ['pipe', 'pipe', 'pipe'],
   })
   child.stdin.on('error', () => {}) // It ended early, which its code reports.
   child.stdin.end(options.input)
-  const code = new Promise<number | null>((resolve, reject) => child.once('error', reject).once('close', resolve))
-  const [output, errors, ended] = await Promise.all([buffer(child.stdout), text(child.stderr), code]).catch((error: NodeJS.ErrnoException) => {
-    throw new GitError(error.code === 'ENOENT' ? 'Studio needs Git. Install it, then continue.' : error.message)
-  })
-  if (ended === 0 || options.allow?.includes(ended ?? -1)) return output
-  throw new GitError(`git ${args[0]}: ${errors.trim().slice(-2000) || `ended with ${ended}`}`)
+  const stopped = Promise.withResolvers<never>()
+  const stop = () => {
+    const force = setTimeout(() => child.kill('SIGKILL'), PATIENCE_MS)
+    // Not `close`, because a program that Git started may hold on to the output for longer.
+    child.once('exit', () => {
+      clearTimeout(force)
+      stopped.reject(new GitError('Git was stopped.'))
+      child.stdout.destroy()
+      child.stderr.destroy()
+    })
+    child.kill()
+  }
+  signal?.addEventListener('abort', stop)
+  try {
+    const code = new Promise<number | null>((resolve, reject) => child.once('error', reject).once('close', resolve))
+    const [output, errors, ended] = await Promise.race([stopped.promise, Promise.all([buffer(child.stdout), text(child.stderr), code])])
+    if (ended === 0 || options.allow?.includes(ended ?? -1)) return output
+    throw new GitError(`git ${args[0]}: ${errors.trim().slice(-2000) || `ended with ${ended}`}`)
+  } catch (error) {
+    if (error instanceof GitError) throw error
+    throw new GitError((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'Studio needs Git. Install it, then continue.' : (error as Error).message)
+  } finally {
+    signal?.removeEventListener('abort', stop)
+  }
+}
+
+/** Every setting that would switch off a program of the project's own, wherever its attributes are written. */
+async function programsOff(place: Place): Promise<Record<string, string>> {
+  const names = parts(await git({ ...place, workTree: undefined }, ['config', '--includes', '--name-only', '-z', '--list']))
+  const off: Record<string, string> = {}
+  for (const name of names) {
+    const [, driver] = /^(filter\.[^]+|hook\.[^]+)\.[^.]+$/.exec(name) ?? []
+    if (driver === undefined) continue
+    // Git would take what follows the sign for the value, and leave the program on.
+    if (driver.includes('=')) throw new GitError(`The Git settings of ${place.outside} name a program in a way that Studio can't switch off: ${driver}. Remove it from .git/config, then continue.`)
+    if (driver.startsWith('hook.')) off[`${driver}.enabled`] = 'false'
+    else Object.assign(off, { [`${driver}.clean`]: '', [`${driver}.smudge`]: '', [`${driver}.process`]: '', [`${driver}.required`]: 'false' })
+  }
+  return off
 }
 
 const programs = new Map<string, Promise<string>>()
 
 /** The real program. What macOS has in `/usr/bin` looks for it each time, which takes longer than most commands. */
-function programIn(path: string): Promise<string> {
-  const known = programs.get(path) ?? promisify(execFile)('git', ['--exec-path'], { env: environment(path) }).then(({ stdout }) => {
+function programIn(env: Record<string, string>): Promise<string> {
+  const path = env.PATH!
+  const known = programs.get(path) ?? promisify(execFile)('git', ['--exec-path'], { env }).then(({ stdout }) => {
     const real = join(stdout.trim(), 'git')
     return existsSync(real) ? real : 'git'
   }, () => 'git')
@@ -73,8 +98,8 @@ function programIn(path: string): Promise<string> {
 }
 
 /** What a command prints, as one line of text. */
-export async function gitLine(place: Place, args: string[]): Promise<string> {
-  return (await git(place, args)).toString('utf8').trim()
+export async function gitLine(place: Place, args: string[], options?: GitOptions): Promise<string> {
+  return (await git(place, args, options)).toString('utf8').trim()
 }
 
 /** What a command prints with `-z`. */

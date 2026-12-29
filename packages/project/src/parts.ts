@@ -51,6 +51,8 @@ export interface CheckRequest {
   evidence: string
   /** Earlier tasks whose appearance must not change. */
   finished: string[]
+  /** Finished criteria of the whole project that need their test still, whatever the task is about. */
+  tested: string[]
 }
 
 export interface Checks {

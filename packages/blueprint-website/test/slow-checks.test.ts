@@ -62,7 +62,7 @@ test('the checks on a real project', { skip, timeout: 30 * 60_000 }, async (t) =
     const evidence = join(place, 'evidence')
     rmSync(evidence, { recursive: true, force: true })
     mkdirSync(evidence)
-    return { copy: folder, base, task, plan, brief, evidence, finished }
+    return { copy: folder, base, task, plan, brief, evidence, finished, tested: finished.includes('T1') ? first.criteria : [] }
   }
   interface Round { base: string; task: Task; finished?: string[]; work?: () => void }
   const round = async (name: string, { base, task, finished = [], work = () => {} }: Round) => {
@@ -175,6 +175,8 @@ test('R2.3: the menu works', async ({ page }) => {
   }))
   const broken = await fails('a finished part that no longer works', 'acceptance', [/^tests\/acceptance\/R1\.spec\.ts:\d+ \[390 px, 1280 px\] "R1\.3: ticking a habit counts for the week" failed: .*Ticked 1 time/], on({ 'src/features/week/index.ts': week.replace('Ticked ${count}', 'Ticked about ${count}') }))
   assert.equal(broken.failures.length, 1, broken.failures.join('\n'))
+  const untested = save(done, () => rmSync(join(folder, 'tests/acceptance/R2.spec.ts')))
+  await fails('a finished part whose tests are gone', 'acceptance', [/^tests\/acceptance\/R2\.spec\.ts:1 There is no test for R2\.1/], { base: untested, task: second, finished: ['T1'] })
   await fails('a page that breaks', 'acceptance', [/^src\/app\/stats\/page\.tsx:1 \[390 px, 1280 px\] \/stats answers with 500/, /The site reported an error while the tests ran: .*no such table: weeks/], on({
     'src/features/week/weeks.ts': "import { rows } from '@/database'\n\nexport const weeks = () => rows<{ id: number }>('SELECT id FROM weeks').length\n",
     'src/features/week/index.ts': `export { weeks } from './weeks'\n${week}`, 'src/app/stats/page.tsx': page('<p>{weeks()}</p>', "import { weeks } from '@/features/week'\n"),

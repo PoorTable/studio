@@ -10,6 +10,8 @@ import type { Files, Repository, Tree } from './repository.ts'
 const LARGEST_FILE = 10 * 1024 * 1024
 const MOST_FILES = 20_000
 const MOST_CHANGES = 1_000
+/** All changed files together. A part of a website takes far less, and all of it is held in memory. */
+const MOST_BYTES = 50 * 1024 * 1024
 
 /** Folders where Studio and the project's tools keep their own files. */
 const SKIPPED = ['node_modules', '.studio']
@@ -36,15 +38,24 @@ export async function readPlain(folder: string, path: string, limit: number): Pr
   }
 }
 
-/** What changed in `copy` since `base`. With any problem, the whole result is unusable. */
-export async function readResult(repository: Repository, base: string, copy: string, rules: string): Promise<{ files: Files; problems: string[] }> {
+export interface Result {
+  files: Files
+  /** With any problem, the whole result is unusable. */
+  problems: string[]
+  /** Reading was given up, so `files` is empty and says nothing about what is there. */
+  isTooMuch: boolean
+}
+
+/** What changed in `copy` since `base`. */
+export async function readResult(repository: Repository, base: string, copy: string, rules: string): Promise<Result> {
   const before = await repository.tree(base)
   const folders = foldersOf(before)
   const isIgnored = await ignoring(repository, base, before, rules)
   const files: Files = new Map()
   const problems: string[] = []
   const seen = new Set<string>()
-  let count = 0
+  const tooMuch = (what: string): Result => ({ files: new Map(), problems: [`${what} Leave only what belongs to the project.`], isTooMuch: true })
+  let [count, bytesChanged] = [0, 0]
 
   for (let level = ['']; level.length > 0;) {
     const found: { path: string; entry: Dirent }[] = []
@@ -57,7 +68,7 @@ export async function readResult(repository: Repository, base: string, copy: str
       }
     }
     count += found.length
-    if (count > MOST_FILES) return { files, problems: [...problems, `There are more than ${MOST_FILES} files. Remove what doesn't belong to the project.`] }
+    if (count > MOST_FILES) return tooMuch(`There are more than ${MOST_FILES} files.`)
     const unknown = found.filter(({ path }) => !before.has(path) && !folders.has(path))
     const ignored = await isIgnored(unknown.map(({ path, entry }) => ({ path, isFolder: entry.isDirectory() })))
 
@@ -76,7 +87,11 @@ export async function readResult(repository: Repository, base: string, copy: str
       } else {
         const { bytes, problem } = await readPlain(copy, path, LARGEST_FILE)
         if (problem) problems.push(problem)
-        else if (blobHash(bytes!) !== known?.hash) files.set(path, bytes!)
+        else if (blobHash(bytes!) !== known?.hash) {
+          files.set(path, bytes!)
+          bytesChanged += bytes!.length
+          if (bytesChanged > MOST_BYTES) return tooMuch(`The new and changed files hold more than ${MOST_BYTES / 1024 / 1024} MB together.`)
+        }
       }
     }
   }
@@ -84,7 +99,7 @@ export async function readResult(repository: Repository, base: string, copy: str
   const twice = sameOnSomeComputers([...seen])
   if (twice) problems.push(`${shown(twice)} differs from another name only in capital letters. Rename one of them.`)
   if (files.size > MOST_CHANGES) problems.push(`${files.size} files changed, which is far more than one part needs.`)
-  return { files, problems }
+  return { files, problems, isTooMuch: false }
 }
 
 /** Every file of a folder that only Studio's own code has written to. */

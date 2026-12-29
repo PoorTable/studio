@@ -97,7 +97,8 @@ export function fakeBlueprint(changes: Partial<Blueprint> = {}, seen: { serving:
         check('code', feature(request).split('\n').flatMap((line, index) => (line.includes('BROKEN') ? [`src/features/${request.task.module}/index.ts:${index + 1} ${line}`] : [])))
         for (const name of ['modules', 'design', 'unit'] as const) check(name, [])
         const works = (id: string) => [feature(request), get(request.copy, `src/features/part-${/\d+/.exec(id)![0]}/index.ts`)].some((text) => text?.includes(`works ${id};`))
-        check('acceptance', request.task.criteria.filter((id) => !works(id)).map((id) => `${id}: nothing there`))
+        const hasTest = (id: string) => get(request.copy, `tests/acceptance/${id.split('.')[0]}.spec.ts`)?.includes(`${id}: `)
+        check('acceptance', [...request.tested.filter((id) => !hasTest(id)).map((id) => `There is no test for ${id}.`), ...request.task.criteria.filter((id) => !works(id)).map((id) => `${id}: nothing there`)])
         for (const name of ['accessibility', 'appearance'] as const) check(name, [])
         const criteria = request.task.criteria.map((id) => {
           for (const { file } of screenshots(id)) put(request.evidence, file, PICTURE)
