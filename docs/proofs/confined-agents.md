@@ -71,5 +71,5 @@ The same attempt was repeated on this branch against the real Ollama. Sent strai
 **What is different from macOS:**
 
 - A program that closes its output but keeps running isn't noticed. The sandbox's own processes keep the channel open, so the job ends at its time limit.
-- `/tmp` is readable for jobs, so a job can read what other programs leave there for everyone.
+- `/tmp` is readable for jobs. They run as the same user, so a job can read what that user's other programs keep there, private files included.
 - Studio can't list which files a job was refused, because Linux doesn't report them.
