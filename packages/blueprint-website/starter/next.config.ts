@@ -8,6 +8,9 @@ const isDev = process.env.NODE_ENV === 'development'
 // `next dev` asks this server whether there's a newer version. Nothing answers here, so it stays quiet.
 if (isDev) process.env.npm_config_registry = 'http://127.0.0.1:9/'
 
+/** Studio sets this when it shows the site in a frame of its own page. Without it, no page can frame the site. */
+const isPreview = process.env.STUDIO_PREVIEW === '1'
+
 /** The browser may load and send things here only, so nothing on a page can reach another server. */
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -18,8 +21,7 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-  // While you build, a page on this computer may show the site in a frame.
-  `frame-ancestors ${isDev ? "'self' http://localhost:* http://127.0.0.1:*" : "'none'"}`,
+  `frame-ancestors ${isPreview ? 'http://localhost:* http://127.0.0.1:*' : "'none'"}`,
 ].join('; ')
 
 const config: NextConfig = {

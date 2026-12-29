@@ -9,7 +9,7 @@ export { expect } from '@playwright/test'
 
 /** Like Playwright's own `test`. Every test starts with the data that the migrations put into the database, and nothing else. */
 export const test = base.extend<{ freshData: void; accessible: void }>({
-  freshData: [async ({}, use) => {
+  freshData: [async ({}, run) => {
     const file = process.env.DATABASE_FILE!
     mkdirSync(dirname(file), { recursive: true })
     const fresh = open(':memory:')
@@ -17,12 +17,24 @@ export const test = base.extend<{ freshData: void; accessible: void }>({
     // The running site has this file open, and sees the new content.
     await backup(fresh, file)
     fresh.close()
-    await use()
+    await run()
   }, { auto: true }],
 
+  // Next.js tells screen readers about page changes with an alert of its own. Hidden here, so that
+  // `getByRole('alert')` finds only what the site says.
+  page: async ({ page }, run) => {
+    await page.addInitScript(() => {
+      const attachShadow = Element.prototype.attachShadow
+      Element.prototype.attachShadow = function (init) {
+        return attachShadow.call(this, this.localName === 'next-route-announcer' ? { ...init, mode: 'closed' } : init)
+      }
+    })
+    await run(page)
+  },
+
   // For `npm run check:accessibility`, which also looks at every page that an acceptance test ends on.
-  accessible: [async ({ page }, use, { status }) => {
-    await use()
+  accessible: [async ({ page }, run, { status }) => {
+    await run()
     if (process.env.CHECK === 'accessibility' && status === undefined && page.url() !== 'about:blank') await expectAccessible(page)
   }, { auto: true }],
 })

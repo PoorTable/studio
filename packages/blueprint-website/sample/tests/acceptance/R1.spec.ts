@@ -8,7 +8,7 @@ test('R1.1 a new habit is on the list and stays there', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Water the plants is on the list.')
   await expect(page.getByLabel('Name')).toHaveValue('')
   await page.reload()
-  await expect(page.getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1)
 })
 
 test('R1.2 a habit without a name is not added', async ({ page }) => {
