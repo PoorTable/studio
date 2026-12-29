@@ -1,4 +1,4 @@
-import type { Direction, Look } from '@studio/project'
+import type { Direction, Look, LookChange } from '@studio/project'
 
 type Colors = Direction['colors']
 
@@ -20,6 +20,13 @@ export const CHOIR_LOOKS: Direction[] = [
   choir({ name: 'Evening concert', idea: 'Deep and warm, like the hall before it starts', corners: 'round', colors: colors('#3f2150', '#573a68', '#fdeee8', '#dcc3d6', '#ffb59c', '#3f2150', '#f4d58d', '#3f2150') }, 'Fraunces'),
   choir({ name: 'Song book', idea: 'Cream paper and dark green cloth', corners: 'soft', colors: colors('#f6efdf', '#e9dfc6', '#23301f', '#5a6350', '#2c5b3f', '#ffffff', '#b4492d', '#ffffff') }, 'Lora'),
   choir({ name: 'Rehearsal room', idea: 'Light, quick and easy to read from the back row', corners: 'sharp', colors: colors('#e9f1fb', '#ffffff', '#10233f', '#44566f', '#1746a2', '#ffffff', '#ffc93c', '#10233f') }, 'Outfit'),
+]
+
+/** As if Studio had moved two colors so that their text can be read. */
+export const CHOIR_CHANGES: LookChange[] = [
+  { direction: 1, color: 'text-muted', from: '#8d9683', to: '#5a6350' },
+  { direction: 1, color: 'on-accent', from: '#f3b8a8', to: '#ffffff' },
+  { direction: 2, color: 'on-primary', from: '#8fb0ee', to: '#ffffff' },
 ]
 
 export const PLOT_LOOK: Direction = {

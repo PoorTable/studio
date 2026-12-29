@@ -70,7 +70,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
     change(id, { step: 'look' })
     await work(id, 2, 'Making three looks')
     say(id, 'studio', 'The brief is approved. Here are three looks on a real page of your app, so what you pick is what gets built.')
-    change(id, { look: { proposal: lookOf(HABIT_LOOKS), pages: HABIT_LOOKS.map((_, n) => `${site}/look/twosome/${n}`), approved: null }, costUsd: 0.19 })
+    change(id, { look: { proposal: lookOf(HABIT_LOOKS), changed: [], pages: HABIT_LOOKS.map((_, n) => `${site}/look/twosome/${n}`), approved: null }, costUsd: 0.19 })
     for (;;) {
       const given = await ask(id, { for: 'look' })
       if (given?.do === 'approve-look') {

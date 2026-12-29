@@ -6,7 +6,7 @@ import { idsOf, nextCriterion, nextRequirement } from '../browser/ids.ts'
 import { mix, tintOf } from '../browser/colors.ts'
 import { notTested, overall, requirementResult } from '../browser/results.ts'
 import { appLink, modelsLink, readRoute } from '../browser/route.ts'
-import { companies, dollars, duration, list, need, standing, toCheck } from '../browser/words.ts'
+import { changedColors, companies, dollars, duration, list, need, standing, toCheck } from '../browser/words.ts'
 import { HABIT_BRIEF, later, MODELS, passed, SETTINGS } from '../demo/content.ts'
 import { cardOf } from '../src/view.ts'
 import { appState, settings as claudeOnly } from './fixture.ts'
@@ -156,4 +156,11 @@ test('the start page promises nothing before a model is chosen', () => {
   const only = (id: string) => whereItGoes(onlyModel(nothing, choiceOf(id, nothing, MODELS)), MODELS)
   assert.equal(only('claude'), 'Your idea and code will go to Anthropic.')
   assert.equal(only('local'), 'Nothing leaves this computer.')
+})
+
+test('changed colors are named by what they are for', () => {
+  const change = (color: Parameters<typeof changedColors>[0][number]['color'], from = '#777777', to = '#767676') => ({ color, from, to })
+  assert.equal(changedColors([change('text-muted')]), "Studio made the quieter text darker, so that it's easy to read.")
+  assert.equal(changedColors([change('on-primary', '#8fb0ee', '#ffffff')]), "Studio made the text on the main color lighter, so that it's easy to read.")
+  assert.equal(changedColors([change('text'), change('on-accent', '#cccccc', '#ffffff'), change('on-danger')]), "Studio made the text and the text on warnings darker and the text on the accent color lighter, so that it's easy to read.")
 })

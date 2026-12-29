@@ -29,6 +29,18 @@ export function Said({ children, as: Tag = 'span', class: name = '' }: { childre
   return html`<${Tag} class=${`said ${name}`}>${children}<//>`
 }
 
+/** The same with buttons below it. However long it is, they stay in view and the text scrolls. */
+export function LongSaid({ children, as: Tag }: { children: Children; as: string }) {
+  const text = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const { current } = text
+    // Not every browser lets a keyboard into something that scrolls.
+    if (current && current.scrollHeight > current.clientHeight) current.tabIndex = 0
+    else current?.removeAttribute('tabindex')
+  })
+  return html`<${Tag} ref=${text} class="said long">${children}<//>`
+}
+
 /** A heading that gets the focus when a new screen opens, so that keyboards and screen readers start there. */
 export function Heading({ children, class: name = '', focus = true }: { children: Children; class?: string; focus?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null)

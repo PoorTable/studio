@@ -87,7 +87,7 @@ test('the page only gets addresses of confined sites on this computer, under a n
   await next()
   await next()
   const shown = async (preview: string | null, pages: string[]) => {
-    fake.apps[0] = appState({ preview, look: { proposal, pages, approved: null } })
+    fake.apps[0] = appState({ preview, look: { proposal, changed: [], pages, approved: null } })
     changed('twosome')
     await next()
     const { data } = await next()
@@ -101,7 +101,7 @@ test('the page only gets addresses of confined sites on this computer, under a n
 
 test('the overview takes colors from the look, and says what an app waits for', async (t) => {
   const fake = fakeStudio([
-    appState({ look: { proposal, pages: [], approved: 1 }, waiting: { for: 'limit', detail: 'x' } }),
+    appState({ look: { proposal, changed: [], pages: [], approved: 1 }, waiting: { for: 'limit', detail: 'x' } }),
     appState({ id: 'b', look: null }),
   ])
   const { port, own } = await openPage(t, fake)

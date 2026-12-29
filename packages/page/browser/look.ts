@@ -2,8 +2,8 @@ import type { Act } from './app.ts'
 import { html } from './html.ts'
 import { Said } from './pieces.ts'
 import { NoSite, Site } from './site.ts'
-import type { Direction, PageApp } from './types.ts'
-import { CORNERS, count } from './words.ts'
+import type { ColorChange, Direction, PageApp } from './types.ts'
+import { changedColors, CORNERS, count } from './words.ts'
 
 type Look = NonNullable<PageApp['look']>
 
@@ -46,9 +46,11 @@ export function LookTab({ app, direction, act, busy }: { app: PageApp; direction
   const approved = look.approved !== null
   const shown = look.proposal.directions[look.approved ?? direction]
   const page = look.pages[look.approved ?? direction]
+  const changes = look.changed.filter((each) => each.direction === (look.approved ?? direction))
   if (!shown) return null
   return html`
     ${page ? html`<${Site} address=${page} title=${`${shown.name}, on a page of your app`} />` : html`<${Card} direction=${shown} />`}
+    ${changes.length > 0 && html`<${Changes} changes=${changes} />`}
     ${approved ? html`<p class="under"><span>You approved <${Said} as="strong">${shown.name}<//>. Every page and later feature follows this look.</span></p>` : html`
       <div class="under">
         <span>Every page and later feature follows this look. After you approve, Studio builds without you.</span>
@@ -56,6 +58,15 @@ export function LookTab({ app, direction, act, busy }: { app: PageApp; direction
           ? html`<button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act({ do: 'approve-look', direction })}>Approve and build</button>`
           : html`<span>You can approve it when Studio has finished changing it.</span>`}
       </div>`}`
+}
+
+/** Before and after, so that nobody approves a color without knowing that Studio chose it. */
+function Changes({ changes }: { changes: ColorChange[] }) {
+  return html`
+    <p class="changes">
+      ${changes.map(({ color, from, to }) => html`<span key=${color} aria-hidden="true"><i style=${{ background: from }}></i>→<i style=${{ background: to }}></i></span>`)}
+      ${changedColors(changes)}
+    </p>`
 }
 
 /** For when the page of a look isn't running, such as after it was approved. */

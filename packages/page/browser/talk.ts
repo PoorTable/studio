@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Act } from './app.ts'
 import { html } from './html.ts'
 import { Directions } from './look.ts'
-import { Composer, Doing, Said } from './pieces.ts'
+import { Composer, Doing, LongSaid, Said } from './pieces.ts'
 import { Parts } from './parts.ts'
 import { appLink, modelsLink, type Tab } from './route.ts'
 import { Outcome } from './tests.ts'
@@ -98,7 +98,7 @@ function HelpCard({ app, waiting: { question, choices }, act, busy, own, writeOw
   const answer = (text: string) => act({ do: 'help', answer: text })
   return html`
     <div class="card ask">
-      <h2><${Said}>${question}<//></h2>
+      <${LongSaid} as="h2">${question}<//>
       ${choices.length > 0 && html`<div class="buttons">
         ${choices.map((choice, n) => html`<button type="button" class=${n === 0 ? 'dark' : 'light'} aria-disabled=${busy} onClick=${() => busy || answer(choice)}><${Said}>${choice}<//></button>`)}
       </div>`}
@@ -119,7 +119,7 @@ function StopCard({ id, waiting, act, busy }: { id: string; waiting: Stop; act: 
   return html`
     <div class="card ask">
       <h2>${title}</h2>
-      <${Said} as="p">${waiting.detail}<//>
+      <${LongSaid} as="p">${waiting.detail}<//>
       <div class="buttons">
         ${waiting.for === 'limit' && html`<a class="button dark" href=${modelsLink(id)}>Change the limits</a>`}
         ${go}

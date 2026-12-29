@@ -6,6 +6,7 @@ import type { partsOf } from './words.ts'
 
 export type { Brief, Question, Requirement } from '../../project/src/brief.ts'
 export type { CheckName, CheckResult, CriterionResult, TaskEvidence } from '../../project/src/evidence.ts'
+export type { ColorChange } from '../../project/src/contrast.ts'
 export type { Direction } from '../../project/src/look.ts'
 export type { Lesson } from '../../project/src/parts.ts'
 export type { Action, AppState, Message, ModelChoice, ModelInfo, Settings, Stage, TaskState, Waiting } from '../../project/src/studio.ts'
