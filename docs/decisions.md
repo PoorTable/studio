@@ -23,3 +23,7 @@ What was decided while Studio was built, and why. Newest at the bottom of each d
 15. **A lesson file with an unknown field in its head is skipped**, because a mistyped `app:` would otherwise share it with every app. A lesson that seems to hold a key is listed but never given to an agent.
 16. **Builders' commits name the model that wrote them**, so some say Sonnet instead of Opus.
 17. **Evidence is green only with full proof:** a passed, named test for each requirement, all eight checks, screenshots at both widths, and a result that is committed and unchanged. A missing recording is mentioned but doesn't count, because recordings stay out of Git.
+18. **Previews on Linux come through one shared connection** (HTTP/2 through the sandbox's proxy). One tunnel per visitor lost the end of large answers in every trial, because of the package's proxy.
+19. **Previews use ports 20000 to 31999**, which agents on macOS can't reach. Agents that run servers of their own may only use 49152 and up.
+20. **macOS can't keep a job's server to this computer only**, so Studio refuses a server that also answers on the network address. It checks once, when the server is ready. Known gap: generated code could open up later.
+21. **Stopping a job on macOS spares programs older than the job and those in a terminal.** Before, a user's own terminal in the project's folder would have been ended too.
