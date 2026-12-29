@@ -25,4 +25,4 @@ export function html(strings: TemplateStringsArray, ...values: Part[]): Markup {
 }
 
 /** A relative address for a file in the same folder, whatever its name is. */
-export const address = (file: string) => `./${file.split('/').map(encodeURIComponent).join('/')}`
+export const address = (file: string) => `./${file.toWellFormed().split('/').map(encodeURIComponent).join('/')}`
