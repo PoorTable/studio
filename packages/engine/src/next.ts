@@ -152,7 +152,7 @@ function ask(record: TaskRecord, about: AskedAbout, decision: Extract<Decision, 
 function askAboutPassing({ task }: TaskRecord, tried: string): Step {
   return note({
     is: 'stuck', task: task.id, about: 'tests', choices: [TRY_AGAIN],
-    question: `The new tests for “${task.title}” pass already, although nothing is built for them. ${tried} Either it works already, or the tests look at the wrong thing. How should it go on?`,
+    question: `The new tests for “${task.title}” pass already, although nothing is built for them. ${tried} Does it work already, or do the tests look at the wrong thing?`,
   })
 }
 

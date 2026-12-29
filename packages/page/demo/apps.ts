@@ -70,7 +70,7 @@ export function everyState(site: string): AppState[] {
       ...building, id: 'works-already', name: 'Maybe it works already', running: false,
       waiting: {
         for: 'help', task: 'T4', choices: ['Try again'], leaveOut: { criteria: textsOf('R3'), parts: [] }, worksAlready: textsOf('R3'),
-        question: 'The new tests for “Week, side by side” pass already, although nothing is built for them. Claude (3 times) tried. Either it works already, or the tests look at the wrong thing. How should it go on?',
+        question: 'The new tests for “Week, side by side” pass already, although nothing is built for them. Claude (3 times) tried. Does it work already, or do the tests look at the wrong thing?',
       },
       tasks: parts({ ...later('T4', 'Week, side by side'), status: 'stuck', model: 'claude' }),
     },

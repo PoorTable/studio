@@ -40,7 +40,7 @@ export function Talk({ app, tab, act, busy, direction, choose }: { app: PageApp;
       </div>
       ${waiting?.for === 'help' && html`<${HelpCard} key=${waiting.question} app=${app} waiting=${waiting} act=${act} busy=${busy} way=${way} go=${(way: Way) => setPicked({ question: waiting.question, way })} />`}
       ${waiting && 'detail' in waiting && html`<${StopCard} id=${app.id} waiting=${waiting} act=${act} busy=${busy} />`}
-      ${way !== 'own' && way !== 'change' && html`<${Say} app=${app} act=${act} busy=${busy} direction=${direction} tab=${tab} />`}
+      ${waiting?.for !== 'help' && html`<${Say} app=${app} act=${act} busy=${busy} direction=${direction} tab=${tab} />`}
       <p class="hidden" role="status">${newsOf(app)}</p>
     </section>`
 }
@@ -99,35 +99,45 @@ function QuestionCard({ waiting: { question, number, atMost }, act, busy }: { wa
 /** A question about a stuck part. Whatever the answer, there's always a way to go on without that part. */
 function HelpCard({ app, waiting, act, busy, way, go }: { app: PageApp; waiting: Help; act: Act; busy: boolean; way: Way; go(way: Way): void }) {
   const { task, question, choices, leaveOut, worksAlready } = waiting
-  const leave = useRef<HTMLButtonElement>(null)
+  const ways = { leave: useRef<HTMLButtonElement>(null), change: useRef<HTMLButtonElement>(null) }
   const from = useRef(way)
   useEffect(() => {
-    if (from.current === 'leave' && way === null) leave.current?.focus()
+    // Whoever turns back is where they were before.
+    if (from.current === 'leave' || from.current === 'change') ways[from.current].current?.focus()
     from.current = way
   }, [way])
-  if (way === 'leave' && leaveOut) return html`<${LeaveOut} leaveOut=${leaveOut} act=${() => act({ do: 'leave-out', task })} busy=${busy} back=${() => go(null)} />`
+  const back = () => go(choices.length === 0 ? 'own' : null)
+  if (way === 'change') return html`<${ChangeBrief} id=${app.id} act=${act} busy=${busy} back=${back} />`
+  if (way === 'leave' && leaveOut) return html`<${LeaveOut} leaveOut=${leaveOut} act=${() => act({ do: 'leave-out', task })} busy=${busy} back=${back} />`
   const answer = (text: string) => act({ do: 'help', answer: text })
   return html`
     <div class="card ask">
       <${LongSaid} as="h2">${question}<//>
       ${worksAlready.length > 0 && html`
-        <div>These tests pass already:<ul>${worksAlready.map((text) => html`<${Said} as="li">${text}<//>`)}</ul></div>
-        <span>If you say that it works, Studio runs every check now. The result will say that nobody has seen these tests fail.</span>`}
+        <div>What they test:<ul>${worksAlready.map((text) => html`<${Said} as="li">${text}<//>`)}</ul></div>
+        <span>If it works, Studio runs every check now. The result will say that nobody has seen these tests fail.</span>`}
       ${(choices.length > 0 || worksAlready.length > 0) && html`<div class="buttons">
         ${worksAlready.length > 0 && html`<button type="button" class="dark" aria-disabled=${busy} onClick=${() => busy || act({ do: 'works-already', task })}>It works already</button>`}
         ${choices.map((choice, n) => html`<button type="button" class=${n === 0 && worksAlready.length === 0 ? 'dark' : 'light'} aria-disabled=${busy} onClick=${() => busy || answer(choice)}><${Said}>${choice}<//></button>`)}
       </div>`}
-      ${way === 'own' && html`<${Composer} key="own" about=${`${app.id} help ${question}`} label="Your own answer" placeholder="Answer in your own words" busy=${busy} send=${answer} focus=${choices.length > 0} />`}
-      ${way === 'change' && html`
-        <${Composer} key="change" about=${`${app.id} change`} label="What should be different in the brief" placeholder="What should be different in the brief?" busy=${busy} send=${(text: string) => act({ do: 'change', text })} focus />
-        <span>Studio writes the brief again, and you approve it before anything else gets built. Finished parts are kept.</span>`}
+      ${way === 'own' && html`<${Composer} about=${`${app.id} help ${question}`} label="Your own answer" placeholder="Answer in your own words" busy=${busy} send=${answer} focus=${choices.length > 0} />`}
       <div class="buttons">
         ${way !== 'own' && html`<button type="button" class="link" onClick=${() => go('own')}>${choices.length > 0 ? 'Something else' : 'Answer in your own words'}</button>`}
-        ${way !== 'change' && html`<button type="button" class="link" onClick=${() => go('change')}>Change the brief</button>`}
-        ${leaveOut && html`<button type="button" class="link" ref=${leave} onClick=${() => go('leave')}>Leave this out</button>`}
+        <button type="button" class="link" ref=${ways.change} onClick=${() => go('change')}>Change the brief</button>
+        ${leaveOut && html`<button type="button" class="link" ref=${ways.leave} onClick=${() => go('leave')}>Leave this out</button>`}
       </div>
       ${!leaveOut && html`<span>Nothing would be left of your app without this part, so it can't be left out. You can change the brief instead.</span>`}
       ${app.running && html`<span>The rest carries on.</span>`}
+    </div>`
+}
+
+function ChangeBrief({ id, act, busy, back }: { id: string; act: Act; busy: boolean; back(): void }) {
+  return html`
+    <div class="card ask">
+      <h2>What should be different in the brief?</h2>
+      <${Composer} about=${`${id} change`} label="What should be different in the brief" placeholder="Drop, change or add something" busy=${busy} send=${(text: string) => act({ do: 'change', text })} focus />
+      <span>Studio writes the brief again, and you approve it before anything else gets built. Finished parts are kept.</span>
+      <div class="buttons"><button type="button" class="light" onClick=${back}>Leave the brief as it is</button></div>
     </div>`
 }
 

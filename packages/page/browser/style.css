@@ -146,6 +146,7 @@ select:disabled { opacity: 1; color: var(--muted); cursor: default; }
 .card.ask { background: var(--ask); border: 0; box-shadow: none; }
 .card.ask h2 { font-size: 17px; line-height: 1.35; }
 .card.ask.tight { gap: 6px; }
+.card.ask .link { min-height: 44px; margin-right: 8px; }
 .card.ask ul { padding-left: 20px; list-style: disc; max-height: 24dvh; overflow-y: auto; }
 .long { max-height: 32dvh; overflow-y: auto; }
 .long[tabindex] { min-height: 3lh; }
@@ -314,7 +315,8 @@ th:nth-child(1) { width: 18%; } th:nth-child(2) { width: 24%; } th:nth-child(3) 
   .talk { flex: none; width: clamp(340px, 26vw, 420px); }
   .said-so-far, .side { overflow-y: auto; min-height: 0; }
   .side > * { flex-shrink: 0; }
-  .talk > .card { flex: none; max-height: 55%; overflow-y: auto; }
+  .talk > .card { flex: none; max-height: 65%; overflow-y: auto; }
+  .talk > .card > .long { flex-shrink: 0; }
 }
 
 /* Below that, one side follows the other. The tabs stay at the top, because the work begins far below them. */
@@ -341,6 +343,7 @@ th:nth-child(1) { width: 18%; } th:nth-child(2) { width: 24%; } th:nth-child(3) 
   .composer, .talk > .card { margin: 0 14px 16px; }
   .ask .composer { margin: 0; }
   .facts a:nth-child(2) { order: 1; }
+  .results .works-already { flex-direction: column; gap: 4px; }
   .order { grid-template-columns: auto minmax(0, 1fr) 46px; }
   .order > :nth-child(n) { grid-column: auto; }
   .order > select:first-child { grid-column: 1 / -1; }

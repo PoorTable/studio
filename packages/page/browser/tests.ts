@@ -159,7 +159,7 @@ function BuiltBy({ evidence, models }: { evidence: TaskEvidence[]; models: Model
   return html`
     <div class="muted">
       ${evidence.map(({ task, title, builtBy, costUsd }) => html`
-        <p key=${task}>"<${Said}>${title}<//>" ${builtBy.attempts === 0 ? 'worked already, so nothing was built for it' : html`was built by ${modelName(builtBy.model, models)}${builtBy.agentModel && html` (<${Said}>${builtBy.agentModel}<//>)`} on try ${builtBy.attempts}`}${costUsd !== null && `, for $${costUsd.toFixed(2)}`}.</p>`)}
+        <p key=${task}>"<${Said}>${title}<//>" ${builtBy.attempts === 0 ? html`worked already, so nothing was built for it${costUsd !== null && `. Its tests cost $${costUsd.toFixed(2)}`}` : html`was built by ${modelName(builtBy.model, models)}${builtBy.agentModel && html` (<${Said}>${builtBy.agentModel}<//>)`} on try ${builtBy.attempts}${costUsd !== null && `, for $${costUsd.toFixed(2)}`}`}.</p>`)}
       ${hints.length > 0 && html`<p>It was given ${hints.length === 1 ? 'this hint' : 'these hints'}: <${Said}>${list(hints)}<//>.</p>`}
     </div>`
 }
