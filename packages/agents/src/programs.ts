@@ -83,22 +83,21 @@ export async function installAgent(id: AgentId, { signal, local }: {
   local?: { port: number; list: string }
 } = {}): Promise<void> {
   const programs = programsFolder()
-  const cache = join(studioHome(), 'npm', 'cache')
-  await Promise.all([programs, cache].map((folder) => mkdir(folder, { recursive: true, mode: 0o700 })))
+  await mkdir(programs, { recursive: true, mode: 0o700 })
   // What a Studio that was killed left behind. Only one install of an agent runs at a time.
   for (const old of await readdir(programs)) if (old.startsWith(`.${id}-`)) await rm(join(programs, old), { recursive: true, force: true })
   const place = join(programs, `.${id}-${randomUUID()}`)
   await using temp = await mkdtempDisposable(join(tmpdir(), 'studio-job-'))
-  const home = join(temp.path, 'home')
+  // With npm's cache, which would take as much room again if it stayed.
+  await using home = await mkdtempDisposable(join(tmpdir(), 'studio-job-'))
   try {
     await cp(local?.list ?? join(LISTS, id), place, { recursive: true })
-    await mkdir(home)
-    const policy = { workingCopy: place, agentHome: cache, tempDir: temp.path, readable: [], hosts: local ? [] : [REGISTRY], localPorts: local ? [local.port] : [] }
-    const env = { HOME: home, npm_config_cache: cache, npm_config_update_notifier: 'false', ...SHORT_WAITS, ...(local && { npm_config_registry: `http://127.0.0.1:${local.port}/` }) }
+    const policy = { workingCopy: place, agentHome: home.path, tempDir: temp.path, readable: [], hosts: local ? [] : [REGISTRY], localPorts: local ? [local.port] : [] }
+    const env = { HOME: home.path, npm_config_update_notifier: 'false', ...SHORT_WAITS, ...(local && { npm_config_registry: `http://127.0.0.1:${local.port}/` }) }
     const { code, timedOut, output } = await runConfined(policy, INSTALL_COMMAND, { env, timeLimitMs: TIME_LIMIT_MS, signal })
     if (timedOut) throw new SetupError(`Installing ${AGENTS[id].name} took longer than ${TIME_LIMIT_MS / 60_000} minutes. Check your internet connection and try again.`)
     if (code !== 0) throw new SetupError(`${AGENTS[id].name} couldn't be installed. Check your internet connection and try again. npm said:\n${plainText(output).trim().slice(0, 600)}`)
-    await assertComplete(id, place, cache, signal)
+    await assertComplete(id, place, home.path, signal)
     await rm(join(programs, nameOf(id)), { recursive: true, force: true })
     await rename(place, join(programs, nameOf(id)))
   } finally {
@@ -108,7 +107,7 @@ export async function installAgent(id: AgentId, { signal, local }: {
 }
 
 /** npm can end well without the part for this computer, because it counts as optional. */
-async function assertComplete(id: AgentId, place: string, cache: string, signal?: AbortSignal): Promise<void> {
+async function assertComplete(id: AgentId, place: string, home: string, signal?: AbortSignal): Promise<void> {
   const { name, commands, proof } = AGENTS[id]
   const incomplete = () => new SetupError(`npm said that it installed ${name}, but it doesn't start. Try again.`)
   for (const command of commands) {
@@ -121,6 +120,6 @@ async function assertComplete(id: AgentId, place: string, cache: string, signal?
   if (!proof) return
   await using temp = await mkdtempDisposable(join(tmpdir(), 'studio-job-'))
   const [command, ...args] = proof
-  const { code } = await runConfined({ workingCopy: place, agentHome: cache, tempDir: temp.path, readable: [], hosts: [], localPorts: [] }, [join(binOf(id, place), command!), ...args], { env: { HOME: temp.path }, timeLimitMs: 60_000, signal })
+  const { code } = await runConfined({ workingCopy: place, agentHome: home, tempDir: temp.path, readable: [], hosts: [], localPorts: [] }, [join(binOf(id, place), command!), ...args], { env: { HOME: home }, timeLimitMs: 60_000, signal })
   if (code !== 0) throw incomplete()
 }

@@ -12,12 +12,12 @@ ownTempFolder()
 
 test('says what would help a local model to build, or that nothing would', () => {
   const advice = (kind: ModelServer['kind'], loaded: number | null, most: number | null) => buildingAdvice(kind, { loaded, most })
-  const restart = 'Context is 4,096 tokens. Building needs at least 64,000. Restart Ollama with: OLLAMA_CONTEXT_LENGTH=64000 ollama serve'
+  const restart = 'Context is 4,096 tokens. Building needs at least 64,000. Raise the context length in Ollama\'s settings, or restart it with: OLLAMA_CONTEXT_LENGTH=64000 ollama serve'
   const tooSmall = 'This model takes in at most 40,960 tokens. Building needs at least 64,000, so choose another model for building.'
   const forTheRest = 'It has 4,096 now. To give it all of them for other steps, which takes more memory,'
   assert.deepEqual(advice('ollama', 4096, null), { canBuild: false, warning: restart })
   assert.deepEqual(advice('ollama', 4096, 262_144), { canBuild: false, warning: restart })
-  assert.deepEqual(advice('ollama', 4096, 40_960), { canBuild: false, warning: `${tooSmall} ${forTheRest} restart Ollama with: OLLAMA_CONTEXT_LENGTH=40960 ollama serve` })
+  assert.deepEqual(advice('ollama', 4096, 40_960), { canBuild: false, warning: `${tooSmall} ${forTheRest} raise the context length in Ollama's settings, or restart it with: OLLAMA_CONTEXT_LENGTH=40960 ollama serve` })
   assert.deepEqual(advice('ollama', 40_960, 40_960), { canBuild: false, warning: tooSmall })
   assert.deepEqual(advice('ollama', null, 40_960), { canBuild: false, warning: tooSmall })
   assert.deepEqual(advice('lmstudio', 4096, 131_072), { canBuild: false, warning: 'Context is 4,096 tokens. Building needs at least 64,000. Raise the context length in LM Studio and load the model again.' })
