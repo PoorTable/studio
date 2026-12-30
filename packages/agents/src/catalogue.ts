@@ -1,9 +1,9 @@
 import { isInside } from '@studio/boundary'
-import { accessSync, constants, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, sep } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { studioHome } from './home.ts'
 import { serverFor } from './model-servers.ts'
+import { AGENTS, findCommand, type AgentId } from './programs.ts'
 import type { Launch } from './run-job.ts'
 import { SetupError } from './setup-error.ts'
 
@@ -15,38 +15,42 @@ export interface ModelEntry {
   label: string
   /** Who receives the project's text. Null when it stays on this computer. */
   company: string | null
-  command: string[]
-  install: string
+  /** The program that runs it. */
+  agent: AgentId
+  command: readonly string[]
   /** The vendor's own sign-in command, where a plan can be used instead of a key. */
   signIn: {
     command: string[]
     /** Where it saves the sign-in, inside HOME. */
     file: string
+    /** Where the vendor's own page lies. */
+    site: string
     /** Variables that would lead it to the user's own settings and sign-in. */
     ownVariables: RegExp
   } | null
   suggestedEnv: string | null
+  /** Where the user makes a key. */
+  keyPage: string | null
   /** The agent runs a server of its own on this computer, and can't start without it. */
   ownServers?: boolean
 }
 
-const OPENCODE = { command: ['opencode', 'acp'], install: 'npm install -g @opencode/cli@2.6.7', ownServers: true }
+const OPENCODE = { agent: 'opencode', command: ['opencode', 'acp'], ownServers: true } as const satisfies Partial<ModelEntry>
 
 export const MODELS: Record<ModelId, ModelEntry> = {
   claude: {
     id: 'claude', label: 'Claude', company: 'Anthropic',
-    command: ['claude-agent-acp'],
-    install: 'npm install -g @agentclientprotocol/claude-agent-acp@0.120.1',
-    signIn: null, suggestedEnv: 'ANTHROPIC_API_KEY',
+    agent: 'claude', command: ['claude-agent-acp'],
+    signIn: null, suggestedEnv: 'ANTHROPIC_API_KEY', keyPage: 'https://platform.claude.com/settings/keys',
   },
   chatgpt: {
     id: 'chatgpt', label: 'ChatGPT', company: 'OpenAI',
-    command: ['codex-acp'],
-    install: 'npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0',
-    signIn: { command: ['codex', 'login'], file: '.codex/auth.json', ownVariables: /^(CODEX|OPENAI)_/ }, suggestedEnv: 'OPENAI_API_KEY',
+    agent: 'codex', command: ['codex-acp'],
+    signIn: { command: ['codex', 'login'], file: '.codex/auth.json', site: 'https://auth.openai.com/', ownVariables: /^(CODEX|OPENAI)_/ },
+    suggestedEnv: 'OPENAI_API_KEY', keyPage: 'https://platform.openai.com/api-keys',
   },
-  deepseek: { id: 'deepseek', label: 'DeepSeek', company: 'DeepSeek', ...OPENCODE, signIn: null, suggestedEnv: 'DEEPSEEK_API_KEY' },
-  local: { id: 'local', label: 'Local model', company: null, ...OPENCODE, signIn: null, suggestedEnv: null },
+  deepseek: { id: 'deepseek', label: 'DeepSeek', company: 'DeepSeek', ...OPENCODE, signIn: null, suggestedEnv: 'DEEPSEEK_API_KEY', keyPage: 'https://platform.deepseek.com/api_keys' },
+  local: { id: 'local', label: 'Local model', company: null, ...OPENCODE, signIn: null, suggestedEnv: null, keyPage: null },
 }
 
 export interface LaunchOptions {
@@ -90,14 +94,15 @@ export function agentHomeFor(id: ModelId): string {
 
 /** Finds a model's agent, or says how to install it. */
 export function programFor(id: ModelId, env: NodeJS.ProcessEnv = process.env): string {
-  const program = findProgram(MODELS[id].command[0]!, env.PATH)
+  const { agent, command } = MODELS[id]
+  const program = findCommand(agent, command[0]!, env.PATH)
   if (!program) throw notInstalled(id)
   return program
 }
 
 export function notInstalled(id: ModelId): SetupError {
-  const { label, install } = MODELS[id]
-  return new SetupError(`${label} needs a program that isn't installed. Install it with: ${install}`)
+  const { label, agent } = MODELS[id]
+  return new SetupError(`${label} needs a program that isn't installed. Install it with: npm install -g ${AGENTS[agent].packages.join(' ')}`)
 }
 
 type Access = Pick<Launch, 'env' | 'hosts' | 'localModel' | 'agentModel'>
@@ -135,20 +140,6 @@ function accessFor(id: ModelId, localModel: string | undefined, passEnv: string[
       }
     }
   }
-}
-
-function findProgram(name: string, path = ''): string | null {
-  for (const folder of path.split(delimiter)) {
-    if (!isAbsolute(folder)) continue
-    const file = join(folder, name)
-    try {
-      accessSync(file, constants.X_OK)
-      if (statSync(file).isFile()) return realpathSync.native(file)
-    } catch {
-      // Not here.
-    }
-  }
-  return null
 }
 
 /** Everything the program needs to load: the packages next to it, or its own folder. */

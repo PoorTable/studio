@@ -51,7 +51,7 @@ export const MODEL_SERVERS: Record<ModelServer['kind'], ServerKind> = {
       const most = Object.entries(about?.model_info ?? {}).find(([name]) => name.endsWith('.context_length'))?.[1]
       return { loaded, most: typeof most === 'number' ? most : null }
     },
-    raiseContext: (tokens) => `restart Ollama with: OLLAMA_CONTEXT_LENGTH=${tokens} ollama serve`,
+    raiseContext: (tokens) => `raise the context length in Ollama's settings, or restart it with: OLLAMA_CONTEXT_LENGTH=${tokens} ollama serve`,
     // Ollama lists models that run in its cloud next to local ones, and passes the prompt on to them.
     async runsElsewhere({ port, model }) {
       const host = (await ask<OllamaList>(port, '/api/tags'))?.models?.find(({ name }) => isSameModel(name, model))?.remote_host
@@ -85,6 +85,15 @@ export function serverFor(name: string): ModelServer {
 /** The name that `serverFor` finds it by. */
 export function nameOf({ kind, model }: ModelServer): string {
   return kind === 'lmstudio' ? `lmstudio/${model}` : model
+}
+
+/** The models that a server on this computer has, as `serverFor` finds them. Null when it isn't running. */
+export async function modelsOn(kind: ModelServer['kind'], port = MODEL_SERVERS[kind].port): Promise<string[] | null> {
+  const { list, nameField } = MODEL_SERVERS[kind]
+  const found = await ask<{ models?: Record<string, unknown>[] }>(port, list.split(' ')[1]!)
+  if (!found) return null
+  const names = (Array.isArray(found.models) ? found.models : []).map((model) => model?.[nameField])
+  return names.filter((name) => typeof name === 'string').slice(0, 100).map((model) => nameOf({ kind, port, model }))
 }
 
 /** Ollama adds `:latest` to a name without a version. */
