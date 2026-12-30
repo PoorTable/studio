@@ -47,10 +47,11 @@ async function madeUp(t: TestContext, isAsListed: boolean) {
   const list = join(root, 'list')
   mkdirSync(list)
   const dependencies = { [name]: version }
+  // The list names this registry itself. The oldest npm that Studio supports would ask another one over https.
   const integrity = `sha512-${createHash('sha512').update(isAsListed ? archive : 'something else').digest('base64')}`
   writeFileSync(join(list, 'package.json'), JSON.stringify({ private: true, dependencies }))
   writeFileSync(join(list, 'package-lock.json'), JSON.stringify({ name: 'opencode', lockfileVersion: 3, requires: true, packages: {
-    '': { dependencies }, [`node_modules/${name}`]: { version, resolved: `https://registry.npmjs.org/${name}/-/cli-${version}.tgz`, integrity, hasInstallScript: true, bin },
+    '': { dependencies }, [`node_modules/${name}`]: { version, resolved: `http://127.0.0.1:${port}/${name}/-/cli-${version}.tgz`, integrity, hasInstallScript: true, bin },
   } }))
   return { root, asked, local: { port, list } }
 }
