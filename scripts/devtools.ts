@@ -67,7 +67,21 @@ export function startWatched(program: string, args: string[], env: NodeJS.Proces
     return {
       read,
       async click(selector) {
-        const [x, y] = await read(`(() => { const each = document.querySelector(${JSON.stringify(selector)}); each.scrollIntoView({ block: 'center' }); const { x, y, width, height } = each.getBoundingClientRect(); return [x + width / 2, y + height / 2] })()`)
+        // The page may still be scrolling or growing, and then the click would land next to it.
+        const place = () => read(`(() => {
+          const each = document.querySelector(${JSON.stringify(selector)})
+          each.scrollIntoView({ block: 'center', behavior: 'instant' })
+          const { x, y, width, height } = each.getBoundingClientRect()
+          const middle = [x + width / 2, y + height / 2]
+          return { middle, isOnTop: each.contains(document.elementFromPoint(...middle)) }
+        })()`)
+        const [x, y] = await until(async () => {
+          const before = await place()
+          await wait(100)
+          const { middle, isOnTop } = await place()
+          if (!isOnTop || String(middle) !== String(before.middle)) throw new Error(`${selector} doesn't stand still, or something covers it.`)
+          return middle
+        })
         for (const type of ['mousePressed', 'mouseReleased']) await own('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
       },
       async picture(file, width = 1360, height = 860) {
