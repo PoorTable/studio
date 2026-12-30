@@ -49,6 +49,24 @@ export const LOCATOR_OPTIONS = new Set(['has', 'hasNot'])
 /** These take a function, and give it this. */
 export const TAKES_FUNCTION: Record<string, 'site' | 'data'> = { on: 'site', once: 'site', waitForEvent: 'site', waitForRequest: 'site', waitForResponse: 'site', waitForURL: 'data' }
 
+/** Methods of text and lists that call a function at once, and don't keep it. It stands at this place. */
+export const CALLS_AT_ONCE = new Map([
+  ...names('every filter find findIndex findLast findLastIndex flatMap map reduce reduceRight some sort toSorted').map((name) => [name, 0] as const), ...names('replace replaceAll').map((name) => [name, 1] as const),
+])
+/** With these, what is given decides what comes out. */
+export const CHOOSES = new Set(names('at charAt charCodeAt codePointAt get padEnd padStart repeat slice splice substr substring with every filter find findIndex findLast findLastIndex some sort toSorted'))
+/** These compare two things. */
+export const COMPARES_DATA = new Set(names('endsWith has includes indexOf lastIndexOf localeCompare match matchAll search startsWith test'))
+export const CHANGES_DATA = /^(?:add|append|fill|push|set\w*|splice|unshift)$/
+/** These only find something. Everything else on the page does something. */
+export const FINDS = /^(?:getBy\w+|locator|frameLocator|contentFrame|owner|first|last|nth|filter|and|or|page|context|mainFrame)$/
+/** With a number that the clock makes, these come true by waiting. */
+export const COUNTS = new Set(['toBeCloseTo', 'toBeGreaterThan', 'toBeGreaterThanOrEqual', 'toHaveCount', 'toHaveLength'])
+
+/** Methods that every list or object has. As something to hand on, they'd keep or call whatever others give them. */
+export const BUILT_IN_METHODS = new Set([Array.prototype, Map.prototype, Set.prototype, Object.prototype, Object.getPrototypeOf(Object.getPrototypeOf([].values())) as object]
+  .flatMap((each) => Object.entries(Object.getOwnPropertyDescriptors(each)).filter(([, { value }]) => typeof value === 'function').map(([name]) => name)))
+
 /** What a second visitor may bring along. Other settings change where the browser goes, what it holds or what it writes. */
 export const VISITOR_OPTIONS = new Set(['colorScheme', 'geolocation', 'hasTouch', 'isMobile', 'locale', 'permissions', 'reducedMotion', 'timezoneId', 'viewport'])
 

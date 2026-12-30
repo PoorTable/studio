@@ -4,10 +4,13 @@
 // so a new way of writing something is never a way around.
 import ts from 'typescript'
 import {
-  EXPECTATIONS, LOCATOR_OPTIONS, MADE_WITH_NEW, MAY_SHOW_NOTHING, neverProblem, OWN_GLOBALS, PURE_FUNCTIONS, SHOWS_NOTHING, SITE_METHODS, SITE_PARTS, STAND_INS, STATIC_MEMBERS,
+  BUILT_IN_METHODS, CALLS_AT_ONCE, CHANGES_DATA, CHOOSES, COMPARES_DATA, COUNTS, EXPECTATIONS, FINDS, LOCATOR_OPTIONS, MADE_WITH_NEW, MAY_SHOW_NOTHING,
+  neverProblem, OWN_GLOBALS, PURE_FUNCTIONS, SHOWS_NOTHING, SITE_METHODS, SITE_PARTS, STAND_INS, STATIC_MEMBERS,
   TAKES_FUNCTION, TAKES_LOCATOR, unlistedProblem, VISITOR_OPTIONS,
 } from './test-words.ts'
-import { anyNumberOf, DATA, isPlain, join, listOf, MIXED, NOTHING, objectOf, same, SEALED, SITE, UNKNOWN, type OwnFunction, type Value } from './values.ts'
+import {
+  anyNumberOf, CLOCK, DATA, data, decidedBy, fromOf, isPlain, join, listOf, MIXED, NOTHING, objectOf, PAGE, PICKED, PICKED_SITE, same, SEALED, SITE, UNKNOWN, type OwnFunction, type Value,
+} from './values.ts'
 
 export interface Followed {
   problems: { node: ts.Node; text: string }[]
@@ -21,6 +24,15 @@ const UNCLEAR = 'This can\'t be followed, because it is something from the page 
 const FIXTURES: Value = { is: 'object', fields: new Map(['page', 'context', 'browser'].map((name) => [name, SITE])) }
 const ASSIGNS = new Set([ts.SyntaxKind.EqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken])
 const COMPARES = new Set([ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken])
+
+const CHANGING = CLOCK | PICKED
+
+/** Where the outcome of comparing two things is from. That the page shows today's date is something about the page. */
+function compared(a: number, b: number, isForEqual: boolean): number {
+  const both = a | b
+  if (!(both & CHANGING)) return both
+  return isForEqual && !(both & PICKED) && [a, b].some((each) => each === PAGE) ? PAGE : both | PICKED
+}
 
 /** Reads a file until there's nothing more to learn about what its names stand for, and returns what is wrong in it. */
 export function follow(text: string): { source: ts.SourceFile } & Followed {
@@ -45,6 +57,14 @@ class Reader {
   #calls: { from: ts.Node; to: OwnFunction }[] = []
   #positives: ts.Node[] = []
   readonly #around: OwnFunction[] = []
+  /** What decides whether the code that is being read runs: conditions around it, and those around the calls of its function. */
+  #conditions = 0
+  readonly #conditionsOf = new Map<OwnFunction, number>()
+  /** After the clock or chance decided to leave a function early, or to do something else on the page. */
+  #isCut = false
+  #isElsewhere = false
+  readonly #goElsewhere = new Set<OwnFunction>()
+  #allGoElsewhere = false
   readonly #types: ts.TypeChecker
 
   constructor(types: ts.TypeChecker) {
@@ -56,10 +76,12 @@ class Reader {
     this.hasLearned = false
     this.#calls = []
     this.#positives = []
+    this.#isCut = this.#isElsewhere = false
     source.statements.forEach((each) => this.#statement(each))
   }
 
   positivesIn(test: ts.Node): number[] {
+    if (this.#allGoElsewhere) return []
     const reached = new Set<ts.Node>([test])
     const isIn = (node: ts.Node, place: ts.Node) => node.pos >= place.pos && node.end <= place.end
     for (const place of reached) for (const { from, to } of this.#calls) if (isIn(from, place)) reached.add(to)
@@ -85,16 +107,34 @@ class Reader {
     }
   }
 
+  /** Reads what runs only if something from here says so. */
+  #under<Result>(from: number, read: () => Result): Result {
+    const before = this.#conditions
+    this.#conditions |= from
+    const result = read()
+    this.#conditions = before
+    return result
+  }
+
   // What names stand for.
 
   #learn(name: ts.Node, value: Value): void {
     const symbol = this.#types.getSymbolAtLocation(name)
     if (!symbol) return
     const before = this.#names.get(symbol)
-    const now = join([before ?? UNKNOWN, value])
+    const now = join([before ?? UNKNOWN, decidedBy(value, this.#conditions)])
     if (same(before ?? UNKNOWN, now)) return
     this.#names.set(symbol, now)
     this.hasLearned = true
+  }
+
+  /** Something is added to data: `names.push(name)`. */
+  #addTo(owner: ts.Expression, from: number): void {
+    let to = bare(owner)
+    while (ts.isPropertyAccessExpression(to) || ts.isElementAccessExpression(to)) to = bare(to.expression)
+    if (!ts.isIdentifier(to)) return
+    const value = this.#named(to)
+    if (value.is === 'data') this.#learn(to, data(from, value.own))
   }
 
   #named(node: ts.Identifier, symbol = this.#types.getSymbolAtLocation(node)): Value {
@@ -111,7 +151,7 @@ class Reader {
       if (!isPlain(value) && value.is !== 'list') return void this.#misused(name.parent, value)
       name.elements.forEach((each, index) => {
         if (ts.isOmittedExpression(each)) return
-        if (value.is !== 'list') return this.#bind(each.name, value)
+        if (value.is !== 'list') return this.#bind(each.name, value.is === 'data' ? data(value.from) : value)
         if (each.dotDotDotToken) return this.#bind(each.name, value.items ? listOf(value.items.slice(index)) : anyNumberOf(value.each))
         this.#bind(each.name, value.items ? value.items[index] ?? NOTHING : value.each)
       })
@@ -122,9 +162,9 @@ class Reader {
       const from = each.propertyName ?? each.name
       const problem = ts.isIdentifier(from) || ts.isStringLiteral(from) ? neverProblem(from.text) : 'Write names out instead of putting them together in […].'
       if (problem) this.#refuse(from, problem)
-      else if (value.is !== 'object') this.#bind(each.name, value)
+      else if (value.is !== 'object') this.#bind(each.name, this.#field(from, (from as ts.Identifier).text, value))
       else if (each.dotDotDotToken) this.#misused(each, SITE)
-      else this.#bind(each.name, value.fields.get((from as ts.Identifier).text) ?? NOTHING)
+      else this.#bind(each.name, this.#field(from, (from as ts.Identifier).text, value))
     }
   }
 
@@ -147,7 +187,10 @@ class Reader {
       const owner = this.#value(to.expression)
       if (!isPlain(owner)) this.#misused(to, owner)
       else if (!isPlain(value)) this.#misused(to, value)
-      else this.#part(to, owner)
+      else {
+        this.#part(to, owner)
+        this.#addTo(to.expression, fromOf(value))
+      }
     } else if (ts.isArrayLiteralExpression(to) && (isPlain(value) || value.is === 'list')) {
       to.elements.forEach((each, index) => (ts.isSpreadElement(each) ? this.#refuse(each, 'Take the rest of a list with .slice(…).') : this.#assign(each, value.is === 'list' ? value.items?.[index] ?? value.each : value)))
     } else this.#refuse(to, 'This can\'t be followed. Give each name its value in a line of its own.')
@@ -167,6 +210,7 @@ class Reader {
     if (ts.isExpressionStatement(node)) return void this.#value(node.expression)
     if (ts.isReturnStatement(node)) {
       const value = node.expression ? this.#value(node.expression) : NOTHING
+      this.#leave()
       const around = this.#around.at(-1)
       return around && this.#return(around, value)
     }
@@ -174,32 +218,42 @@ class Reader {
     if (ts.isForInStatement(node)) {
       const over = this.#value(node.expression)
       if (!isPlain(over)) this.#misused(node.expression, over)
-      this.#each(node.initializer, DATA)
+      this.#each(node.initializer, data(fromOf(over)))
       return this.#statement(node.statement)
     }
     if (ts.isForStatement(node)) {
       if (node.initializer) ts.isVariableDeclarationList(node.initializer) ? this.#statement(node.initializer) : this.#value(node.initializer)
-      for (const each of [node.condition, node.incrementor]) if (each) this.#value(each)
-      return this.#statement(node.statement)
+      const from = node.condition ? fromOf(this.#value(node.condition)) : 0
+      if (node.incrementor) this.#value(node.incrementor)
+      return this.#under(from, () => this.#statement(node.statement))
     }
     if (ts.isIfStatement(node) || ts.isWhileStatement(node) || ts.isDoStatement(node)) {
-      this.#value(node.expression)
-      for (const each of ts.isIfStatement(node) ? [node.thenStatement, node.elseStatement] : [node.statement]) if (each) this.#statement(each)
+      const from = fromOf(this.#value(node.expression))
+      for (const each of ts.isIfStatement(node) ? [node.thenStatement, node.elseStatement] : [node.statement]) if (each) this.#under(from, () => this.#statement(each))
       return
     }
     if (ts.isSwitchStatement(node)) {
-      this.#plain(node.expression)
+      let from = fromOf(this.#plain(node.expression))
       for (const each of node.caseBlock.clauses) {
-        if (ts.isCaseClause(each)) this.#plain(each.expression)
-        each.statements.forEach((inner) => this.#statement(inner))
+        if (ts.isCaseClause(each)) from |= fromOf(this.#plain(each.expression))
+        this.#under(from, () => each.statements.forEach((inner) => this.#statement(inner)))
       }
       return
     }
     if (ts.isBlock(node)) return node.statements.forEach((each) => this.#statement(each))
     if (ts.isLabeledStatement(node)) return this.#statement(node.statement)
-    if (ts.isThrowStatement(node)) return void this.#plain(node.expression)
-    if (ts.isEmptyStatement(node) || ts.isBreakOrContinueStatement(node)) return
+    if (ts.isThrowStatement(node)) {
+      if (this.#conditions & CHANGING) this.#isElsewhere = true
+      return void this.#plain(node.expression)
+    }
+    if (ts.isBreakOrContinueStatement(node)) return this.#leave()
+    if (ts.isEmptyStatement(node)) return
     this.#refuse(node, 'Tests can\'t be followed through this. Write them with const, let, functions, if and for … of only. A helper is a function that takes page.')
+  }
+
+  /** Whatever comes after this runs only if the conditions around it weren't so. */
+  #leave(): void {
+    if (this.#conditions & CHANGING) this.#isCut = true
   }
 
   #declaration({ name, initializer, parent }: ts.VariableDeclaration): void {
@@ -212,8 +266,8 @@ class Reader {
   #forOf(node: ts.ForOfStatement): void {
     const over = this.#value(node.expression)
     if (!isPlain(over) && over.is !== 'list') this.#misused(node.expression, over)
-    this.#each(node.initializer, over.is === 'list' ? over.each : over.is === 'unknown' ? over : DATA)
-    this.#statement(node.statement)
+    this.#each(node.initializer, over.is === 'list' ? over.each : over.is === 'unknown' ? over : data(fromOf(over)))
+    this.#under(fromOf(over) & (PAGE | PICKED), () => this.#statement(node.statement))
   }
 
   #each(name: ts.ForInitializer, value: Value): void {
@@ -232,17 +286,25 @@ class Reader {
       this.#defaults(name)
       if (initializer) this.#bind(name, this.#value(initializer))
     }
+    const before = [this.#conditions, this.#isCut, this.#isElsewhere] as const
+    this.#conditions = this.#conditionsOf.get(node) ?? 0
+    this.#isCut = this.#isElsewhere = false
     this.#around.push(node)
     if (node.body && ts.isBlock(node.body)) {
       this.#statement(node.body)
       this.#return(node, NOTHING)
     } else if (node.body) this.#return(node, this.#value(node.body))
     this.#around.pop()
+    if (this.#isElsewhere && !this.#goElsewhere.has(node)) {
+      this.#goElsewhere.add(node)
+      this.hasLearned = true
+    }
+    ;[this.#conditions, this.#isCut, this.#isElsewhere] = before
   }
 
   #return(from: OwnFunction, value: Value): void {
     const before = this.#returns.get(from) ?? UNKNOWN
-    const now = join([before, value])
+    const now = join([before, decidedBy(value, this.#conditions)])
     if (same(before, now)) return
     this.#returns.set(from, now)
     this.hasLearned = true
@@ -251,7 +313,14 @@ class Reader {
   /** Calls functions of the test's own. `others` is what any further parameter gets. */
   #run(from: ts.Node, nodes: Iterable<OwnFunction>, given: Value[], others: Value = NOTHING): Value {
     return join([...nodes].map((node) => {
-      this.#calls.push({ from, to: node })
+      // An expectation that the clock lets run or not proves nothing.
+      if (!(this.#conditions & CHANGING)) this.#calls.push({ from, to: node })
+      const conditions = this.#conditionsOf.get(node) ?? 0
+      if ((conditions | this.#conditions) !== conditions) {
+        this.#conditionsOf.set(node, conditions | this.#conditions)
+        this.hasLearned = true
+      }
+      if (this.#goElsewhere.has(node)) this.#isElsewhere = true
       node.parameters.forEach(({ name, dotDotDotToken }, index) => {
         const rest = given.slice(index)
         this.#bind(name, !dotDotDotToken ? rest[0] ?? others : others.is === 'nothing' ? listOf(rest) : anyNumberOf(join([...rest, others])))
@@ -285,21 +354,20 @@ class Reader {
     if (ts.isObjectLiteralExpression(node)) return this.#object(node)
     if (ts.isBinaryExpression(node)) return this.#binary(node)
     if (ts.isConditionalExpression(node)) {
-      this.#value(node.condition)
-      return join([this.#value(node.whenTrue), this.#value(node.whenFalse)])
+      const from = fromOf(this.#value(node.condition))
+      return this.#under(from, () => decidedBy(join([this.#value(node.whenTrue), this.#value(node.whenFalse)]), from))
     }
     if (ts.isTemplateExpression(node)) {
-      node.templateSpans.forEach(({ expression }) => this.#plain(expression))
-      return DATA
+      return data(fromOf(...node.templateSpans.map(({ expression }) => this.#plain(expression))))
     }
     if (ts.isTypeOfExpression(node) || ts.isVoidExpression(node)) {
-      this.#value(node.expression)
-      return ts.isVoidExpression(node) ? NOTHING : DATA
+      const value = this.#value(node.expression)
+      return ts.isVoidExpression(node) ? NOTHING : data(fromOf(value))
     }
     if (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) {
-      if (node.operator === ts.SyntaxKind.ExclamationToken) this.#value(node.operand)
-      else this.#plain(node.operand)
-      return DATA
+      const value = data(fromOf(node.operator === ts.SyntaxKind.ExclamationToken ? this.#value(node.operand) : this.#plain(node.operand)))
+      if (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken) this.#assign(node.operand, value)
+      return value
     }
     if (ts.isDeleteExpression(node)) {
       this.#assign(node.expression, NOTHING)
@@ -320,19 +388,22 @@ class Reader {
       return value
     }
     if (kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment) {
-      this.#plain(left)
-      this.#plain(right)
-      return DATA
+      const value = data(fromOf(this.#plain(left), this.#plain(right)))
+      this.#assign(left, value)
+      return value
     }
-    const [a, b] = [this.#value(left), this.#value(right)]
+    const a = this.#value(left)
+    const isChoice = [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(kind)
+    const b = isChoice ? this.#under(fromOf(a), () => decidedBy(this.#value(right), fromOf(a))) : this.#value(right)
     if (kind === ts.SyntaxKind.CommaToken) return b
     // On the left of &&, what counts as false is never something from the page.
     if (kind === ts.SyntaxKind.AmpersandAmpersandToken) return a.is === 'unknown' ? a : a.is === 'data' ? join([a, b]) : b
     if (kind === ts.SyntaxKind.BarBarToken || kind === ts.SyntaxKind.QuestionQuestionToken) return join([a, b])
-    if (COMPARES.has(kind) && (a.is === 'nothing' || b.is === 'nothing')) return DATA
+    if (COMPARES.has(kind) && (a.is === 'nothing' || b.is === 'nothing')) return data(fromOf(a, b))
     if (!isPlain(a)) this.#misused(left, a)
     if (!isPlain(b)) this.#misused(right, b)
-    return DATA
+    const isOrder = kind >= ts.SyntaxKind.LessThanToken && kind <= ts.SyntaxKind.GreaterThanEqualsToken
+    return data(isOrder || COMPARES.has(kind) ? compared(fromOf(a), fromOf(b), !isOrder) : fromOf(a, b))
   }
 
   #list(node: ts.ArrayLiteralExpression): Value {
@@ -342,7 +413,7 @@ class Reader {
       const value = this.#value(each.expression)
       if (value.is === 'list' && value.items) return value.items
       isCounted = false
-      return [value.is === 'list' ? value.each : value.is === 'unknown' ? value : isPlain(value) ? DATA : this.#misused(each, value)]
+      return [value.is === 'list' ? value.each : value.is === 'unknown' ? value : isPlain(value) ? data(fromOf(value)) : this.#misused(each, value)]
     })
     return isCounted ? listOf(items) : anyNumberOf(join(items))
   }
@@ -350,9 +421,11 @@ class Reader {
   #object(node: ts.ObjectLiteralExpression): Value {
     const fields = new Map<string, Value>()
     let spread: ts.Node | undefined
+    let from = 0
     for (const each of node.properties) {
       if (ts.isSpreadAssignment(each)) {
         const value = this.#value(each.expression)
+        from |= fromOf(value)
         if (value.is === 'object') value.fields.forEach((field, name) => fields.set(name, field))
         else if (!isPlain(value)) this.#misused(each, value)
         else if (value.is !== 'nothing') spread = value.is === 'data' ? each : spread
@@ -374,12 +447,21 @@ class Reader {
       else fields.set(name, value)
     }
     const whole = objectOf(fields)
-    return spread && !isPlain(whole) ? this.#refuse(spread, 'Name each part here instead of using …, because this object also holds something from the page or a function.') : whole
+    return spread && !isPlain(whole) ? this.#refuse(spread, 'Name each part here instead of using …, because this object also holds something from the page or a function.') : whole.is === 'data' ? data(whole.from | from, whole.own) : whole
   }
 
   #method(node: ts.MethodDeclaration): Value {
     this.#function(node)
     return { is: 'function', nodes: new Set([node]) }
+  }
+
+  /** A part of an object or of data, by its name. */
+  #field(at: ts.Node, name: string, of: Value): Value {
+    const known = of.is === 'object' ? of.fields.get(name) : undefined
+    if (known) return known
+    if (of.is === 'unknown' || (of.is === 'data' && of.own?.has(name))) return of.is === 'data' ? data(of.from) : of
+    if (BUILT_IN_METHODS.has(name)) return this.#refuse(at, `${name} is also a method of lists and objects, so this can't be followed. Call it right here, as in ${name}(…), or give the field another name.`)
+    return of.is === 'data' ? data(of.from) : NOTHING
   }
 
   /** `list.length`, `list[0]` or `page.keyboard`: a part that isn't called. */
@@ -390,18 +472,18 @@ class Reader {
     const problem = neverProblem(name)
     if (problem) return this.#refuse(at, problem)
     switch (of.is) {
-      case 'unknown': case 'nothing': case 'data': return of
+      case 'unknown': case 'nothing': case 'data': case 'object': return this.#field(at, name, of)
       case 'site':
         if (SITE_PARTS.has(name)) return SITE
         // Of an error in the page.
-        if (name === 'message') return DATA
+        if (name === 'message') return data(fromOf(of))
         return this.#refuse(at, SITE_METHODS.has(name) ? `Call ${name} right here: ${name}(…).` : unlistedProblem(name))
-      case 'object': return of.fields.get(name) ?? NOTHING
-      case 'list': return ts.isNumericLiteral(at) ? of.items?.[Number(name)] ?? of.each : name === 'length' ? DATA : this.#misused(node, SITE)
-      case 'expectation': return name === 'not' ? { is: 'expectation', negated: !of.negated } : name === 'resolves' ? of : this.#refuse(at, EXPECTATIONS.has(name) ? `Call ${name}: expect(…).${name}().` : unlistedProblem(name))
+      case 'list': return ts.isNumericLiteral(at) ? of.items?.[Number(name)] ?? of.each : name === 'length' ? data(fromOf(of)) : this.#misused(node, SITE)
+      case 'expectation': return name === 'not' ? { ...of, negated: !of.negated } : name === 'resolves' ? of : this.#refuse(at, EXPECTATIONS.has(name) ? `Call ${name}: expect(…).${name}().` : unlistedProblem(name))
       case 'builtin':
         if (of.name === 'expect' && name === 'not') return of
-        return STATIC_MEMBERS[of.name]?.includes(name) ? DATA : this.#refuse(at, this.#notOf(of.name, name))
+        if (!STATIC_MEMBERS[of.name]?.includes(name)) return this.#refuse(at, this.#notOf(of.name, name))
+        return /^[A-Z_]+$/.test(name) && name !== 'UTC' ? DATA : { is: 'builtin', name: `${of.name}.${name}` }
       default: return this.#misused(node.expression, of)
     }
   }
@@ -418,7 +500,7 @@ class Reader {
     return (node.arguments ?? []).map((each) => {
       if (!ts.isSpreadElement(each)) return this.#value(each)
       const value = this.#value(each.expression)
-      return isPlain(value) ? DATA : this.#misused(each, value)
+      return isPlain(value) ? data(fromOf(value)) : this.#misused(each, value)
     })
   }
 
@@ -436,8 +518,10 @@ class Reader {
     const isKnown = ts.isIdentifier(made) ? this.#isBuiltin(made, MADE_WITH_NEW)
       : ts.isPropertyAccessExpression(made) && ts.isIdentifier(made.expression) && this.#isBuiltin(made.expression, new Set(['Intl'])) && STATIC_MEMBERS.Intl!.includes(made.name.text)
     if (!isKnown) return this.#refuse(node, `new ${made.getText().slice(0, 40)}(…) isn't for tests. They make only ${[...MADE_WITH_NEW].join(', ')} and the formats of Intl.`)
-    this.#check(node, this.#given(node))
-    return DATA
+    const given = this.#given(node)
+    this.#check(node, given)
+    const isNow = made.getText() === 'Intl.DateTimeFormat' || (made.getText() === 'Date' && (given.length === 0 || node.arguments!.some(ts.isSpreadElement)))
+    return data(fromOf(...given) | (isNow ? CLOCK : 0))
   }
 
   #isBuiltin(node: ts.Identifier, names: Set<string>): boolean {
@@ -462,27 +546,34 @@ class Reader {
     if (name === 'followMenu') {
       if (given[0] && given[0].is !== 'site') this.#refuse(node, "Write it as followMenu(page, 'About').")
       this.#check(node, given, (value) => value === given[0])
+      if ((fromOf(...given) & PICKED) || (this.#conditions & CHANGING)) this.#isElsewhere = true
       return SEALED
     }
     if (!PURE_FUNCTIONS.has(name)) return this.#misused(node.expression, { is: 'builtin', name })
     this.#check(node, given)
-    return DATA
+    return data(fromOf(...given) | (name === 'Date' ? CLOCK : 0))
   }
 
   /** A test, or a group, a step or what comes before each test. */
-  #test(node: ts.CallExpression, isStep = false): Value {
-    return join(node.arguments.map((each) => {
+  #test(node: ts.CallExpression, kind = 'test'): Value {
+    const isStep = kind === 'step'
+    const before = this.#isElsewhere
+    const result = join(node.arguments.map((each) => {
       const value = this.#value(each)
       if (value.is === 'function') return this.#run(node, value.nodes, isStep ? [] : [FIXTURES], SEALED)
       if (!isPlain(value)) this.#misused(each, value)
       return NOTHING
     }))
+    if (isStep) return result
+    if (kind === 'beforeEach' && this.#isElsewhere && !this.#allGoElsewhere) this.#allGoElsewhere = this.hasLearned = true
+    this.#isElsewhere = before
+    return result
   }
 
   #expect(node: ts.CallExpression, given: Value[]): Value {
     this.#check(node, given, (value) => value === given[0] && (value.is === 'site' || (value.is === 'list' && value.each.is === 'site') || value.is === 'function'))
-    if (given[0]?.is === 'function') this.#run(node, given[0].nodes, [], SEALED)
-    return { is: 'expectation', negated: false }
+    const seen = given[0]?.is === 'function' ? this.#run(node, given[0].nodes, [], SEALED) : given[0]
+    return { is: 'expectation', negated: false, shows: !!seen && fromOf(seen) === PAGE }
   }
 
   #callPart(node: ts.CallExpression, called: ts.PropertyAccessExpression | ts.ElementAccessExpression): Value {
@@ -498,54 +589,80 @@ class Reader {
     const given = this.#given(node)
     const problem = neverProblem(name)
     if (problem) return this.#refuse(at, problem)
-    if (of.is === 'site') return this.#callSite(node, at, given)
-    if (of.is === 'expectation') return this.#callExpectation(node, at, given, of.negated)
+    if (of.is === 'site') return this.#callSite(node, at, given, of)
+    if (of.is === 'expectation') return this.#callExpectation(node, at, given, of)
     if (of.is === 'object') {
       const own = of.fields.get(name)
       return own?.is === 'function' ? this.#run(node, own.nodes, given) : this.#misused(called, own ?? of)
     }
-    return of.is === 'list' ? this.#callList(node, at, given, of) : this.#callData(node, at, given)
+    return of.is === 'list' ? this.#callList(node, at, given, of) : this.#callData(node, at, given, called.expression, fromOf(of))
   }
 
-  #callSite(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[]): Value {
+  #callSite(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[], of: Value): Value {
     const name = at.text
     const brings = SITE_METHODS.get(name)
     if (!brings) return this.#refuse(at, unlistedProblem(name))
     const gives = TAKES_FUNCTION[name]
     this.#check(node, given, (value, field) => value.is === 'sealed' || (value.is === 'function' && !!gives && given.includes(value)) || (value.is === 'site' && TAKES_LOCATOR.has(name) && (field === undefined ? given.includes(value) : LOCATOR_OPTIONS.has(field))))
-    given.forEach((value) => value.is === 'function' && this.#run(node, value.nodes, [gives === 'data' ? DATA : SITE], SEALED))
+    // They run when something happens on the page.
+    this.#under(PAGE, () => given.forEach((value) => value.is === 'function' && this.#run(node, value.nodes, [gives === 'data' ? data(PAGE) : SITE], SEALED)))
     if (name === 'newContext' || name === 'newPage') {
       const [options] = node.arguments
       const unknown = !options ? [] : ts.isObjectLiteralExpression(options) ? options.properties.filter((each) => !each.name || !VISITOR_OPTIONS.has(each.name.getText())) : [options]
       unknown.forEach((each) => this.#refuse(each, `A second visitor may only have ${[...VISITOR_OPTIONS].join(', ')}, written right here.`))
     }
-    return brings === 'site' ? SITE : brings === 'sites' ? anyNumberOf(SITE) : DATA
+    const all = fromOf(of, ...given)
+    const isPicked = (all & PICKED) !== 0 || (name === 'nth' && (all & CLOCK) !== 0)
+    if (brings === 'site' && !FINDS.test(name)) {
+      if (isPicked || (this.#conditions & CHANGING)) this.#isElsewhere = true
+      return SITE
+    }
+    const found = isPicked ? PICKED_SITE : SITE
+    // The site's answer also has the time in its headers.
+    return brings === 'site' ? found : brings === 'sites' ? anyNumberOf(found) : data(fromOf(found) | (/header/i.test(name) ? CLOCK : 0))
   }
 
-  #callExpectation(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[], negated: boolean): Value {
+  #callExpectation(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[], { negated, shows }: Value & { is: 'expectation' }): Value {
     const name = at.text
     if (!EXPECTATIONS.has(name)) return this.#refuse(at, unlistedProblem(name))
     this.#check(node, given, (value) => value.is === 'sealed' || (value.is === 'function' && name === 'toHaveURL'))
     given.forEach((value) => value.is === 'function' && this.#run(node, value.nodes, [DATA], SEALED))
-    if (!negated && !SHOWS_NOTHING.has(name) && !expectsNothing(name, node.arguments[0])) this.#positives.push(at)
+    const wanted = fromOf(...given)
+    const isTimed = COUNTS.has(name) || given.some((value) => value.is === 'data' && value.own?.has('timeout'))
+    const isSteady = !(wanted & PICKED) && !(isTimed && (wanted & CLOCK)) && !(this.#conditions & CHANGING) && !this.#isCut && !this.#isElsewhere
+    if (shows && isSteady && !negated && !SHOWS_NOTHING.has(name) && !expectsNothing(name, node.arguments[0])) this.#positives.push(at)
     return SEALED
   }
 
   /** `names.map((name) => …)`: a method of the test's own data. */
-  #callData(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[]): Value {
-    return this.#callWithFunctions(node, given, [], DATA, ['map', 'flatMap'].includes(at.text))
+  #callData(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[], owner: ts.Expression, from: number): Value {
+    const name = at.text
+    const place = CALLS_AT_ONCE.get(name)
+    const kept = given.findIndex((value, index) => (value.is === 'function' || value.is === 'builtin') && index !== place)
+    if (kept !== -1) return this.#refuse(node.arguments[kept]!, `${name} would keep this function, and then nobody can tell what it is called with. Write it as a const, call it by its name, or give it to map, filter or the like.`)
+    if (place !== undefined && given[place] && !isPlain(given[place])) return this.#callWithFunctions(node, given, [], data(from), ['map', 'flatMap'].includes(name), place, from, CHOOSES.has(name))
+    this.#check(node, given)
+    const args = fromOf(...given)
+    if (CHANGES_DATA.test(name)) this.#addTo(owner, args)
+    if (COMPARES_DATA.has(name)) return data(compared(from, args, true))
+    return data(from | args | (CHOOSES.has(name) && (args & CLOCK) ? PICKED : 0))
   }
 
-  #callWithFunctions(node: ts.CallExpression, given: Value[], gives: Value[], others: Value, keepsAll: boolean): Value {
-    this.#check(node, given, (value) => given.includes(value) && (value.is === 'function' || (value.is === 'builtin' && PURE_FUNCTIONS.has(value.name))))
-    const brought = join(given.map((value) => (value.is === 'function' ? this.#run(node, value.nodes, gives, others) : NOTHING)))
-    if (isPlain(brought) && !keepsAll) return DATA
-    return keepsAll ? anyNumberOf(brought) : this.#misused(node, brought)
+  /** Something that calls a function at once, and forgets it. */
+  #callWithFunctions(node: ts.CallExpression, given: Value[], gives: Value[], others: Value, keepsAll: boolean, place: number, from = 0, isChoice = false): Value {
+    const called = given[place]
+    const isKnown = called?.is === 'function' || (called?.is === 'builtin' && (PURE_FUNCTIONS.has(called.name) || /^(?:Math|Number)\./.test(called.name)))
+    this.#check(node, given.map((value, index) => (index === place && isKnown ? DATA : value)))
+    const brought = called?.is === 'function' ? this.#run(node, called.nodes, gives, others) : called?.is === 'builtin' && ['Date', 'Math.random'].includes(called.name) ? data(CLOCK) : NOTHING
+    if (!isPlain(brought)) return keepsAll ? anyNumberOf(brought) : this.#misused(node, brought)
+    if (brought.is === 'unknown') return brought
+    const all = from | fromOf(brought, ...given.filter((_, index) => index !== place))
+    return data(all | (isChoice && (fromOf(brought) & CLOCK) ? PICKED : 0))
   }
 
   /** A list with something from the page in it. */
   #callList(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, given: Value[], list: Value & { is: 'list' }): Value {
-    if (at.text === 'map') return this.#callWithFunctions(node, given, [list.each, DATA], list, true)
+    if (at.text === 'map') return this.#callWithFunctions(node, given, [list.each, DATA], list, true, 0)
     this.#check(node, given)
     switch (at.text) {
       case 'at': return list.each
@@ -557,7 +674,7 @@ class Reader {
 
   #callStatic(node: ts.CallExpression, at: ts.Identifier | ts.PrivateIdentifier, owner: string): Value {
     const name = at.text
-    if (owner === 'test') return this.#test(node, name === 'step')
+    if (owner === 'test') return this.#test(node, name)
     const given = this.#given(node)
     if (owner === 'expect') {
       if (name === 'soft' || name === 'poll') return this.#expect(node, given)
@@ -569,11 +686,13 @@ class Reader {
     if (owner === 'Promise') {
       if (given[0]?.is === 'list' || given[0]?.is === 'unknown') return given[0]
       this.#check(node, given)
-      return DATA
+      return data(fromOf(...given))
     }
-    if (owner === 'Array' && name === 'from') return this.#callWithFunctions(node, given, [DATA, DATA], DATA, true)
+    if (owner === 'Array' && name === 'from') return this.#callWithFunctions(node, given, [data(fromOf(given[0] ?? DATA)), DATA], DATA, true, 1, fromOf(given[0] ?? DATA))
     this.#check(node, given)
-    return owner === 'Buffer' ? SEALED : DATA
+    const from = fromOf(...given)
+    if (`${owner}.${name}` === 'Date.now' || `${owner}.${name}` === 'Math.random') return data(CLOCK)
+    return owner === 'Buffer' ? SEALED : data(from | (['max', 'min', 'sign'].includes(name) && (from & CLOCK) ? PICKED : 0))
   }
 }
 
