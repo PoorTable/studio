@@ -91,6 +91,10 @@ const TRAPS: Record<string, (project: Project) => void> = {
     gitIn(folder, '-c', 'user.name=me', '-c', 'user.email=me@x', 'commit', '-qm', 'Attributes')
     for (const kind of ['clean', 'smudge']) set(`filter.Evil.One.${kind}`, trap)
   },
+  'a filter without a name': ({ trap, folder }) => {
+    appendFileSync(join(folder, '.git/config'), `[filter ""]\n\tclean = ${trap}\n\tsmudge = ${trap}\n`)
+    writeFileSync(join(folder, '.git/info/attributes'), '* filter=\n')
+  },
   'include.path': ({ set, trap, folder }) => {
     writeFileSync(join(folder, '.git/more'), `[core]\n\tfsmonitor = ${trap}\n[filter "evil"]\n\tclean = ${trap}\n\tsmudge = ${trap}\n`)
     set('include.path', 'more')

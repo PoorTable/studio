@@ -1,6 +1,6 @@
 // The project's folder and its branch, where the user works as well. Nothing of theirs may get lost here.
 import { existsSync } from 'node:fs'
-import { link, mkdir, rename, rm, rmdir, unlink } from 'node:fs/promises'
+import { link, mkdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { git, GitError, gitLine, parts, type GitOptions } from './git.ts'
 import { blobHash, readPlain, shown } from './leftovers.ts'
@@ -86,13 +86,19 @@ export function openBranch({ folder, place, tree, head, onto, messageOf }: Core,
       for (const { hash } of [before.get(path), after.get(path)].filter((each) => each !== undefined)) hashes.add(hash)
       known.set(path.toLowerCase(), hashes)
     }
-    const isKnown = (path: string, hash: string) => known.get(path.toLowerCase())!.has(hash)
+    const isKnown = (path: string, hash: string) => known.get(path.toLowerCase())?.has(hash) ?? false
     const isTheirs = (path: string) => new GitError(`You changed ${shown(path)} while Studio worked on the same file. Your version is still there, and Studio's is saved as ${commit.slice(0, 10)}. Undo your change, or commit it and bring both together with “git merge ${commit.slice(0, 10)}”. Then continue.`)
 
+    /** Also when only the line ends differ, because the project's own rules say how Git writes them. */
+    const isExpected = async (where: string, name: string, path = name) => {
+      const { bytes, missing } = await readPlain(where, name, FILE_LIMIT)
+      if (!bytes) return missing
+      return isKnown(path, blobHash(bytes)) || isKnown(path, await gitLine(place, ['hash-object', `--path=${path}`, '--stdin'], { input: bytes }))
+    }
     const prepared = new Map(parts(await git(place, ['ls-files', '--stage', '-z'])).map((line) => [line.slice(line.indexOf('\t') + 1), line.split(' ')[1]!]))
+    await bringBack(isKnown)
     for (const path of changed) {
-      const now = await contentHash(folder, path)
-      if ((now !== null && !isKnown(path, now)) || (prepared.has(path) && !isKnown(path, prepared.get(path)!))) throw isTheirs(path)
+      if (!(await isExpected(folder, path)) || (prepared.has(path) && !isKnown(path, prepared.get(path)!))) throw isTheirs(path)
     }
 
     // In Git's own folder, which is on the same disk and can't be a link that a project brought.
@@ -111,10 +117,10 @@ export function openBranch({ folder, place, tree, head, onto, messageOf }: Core,
         const target = join(folder, path)
         // Taken away first and looked at then, so that even an edit from the last moment is found.
         const aside = join(ready, 'aside')
+        await writeFile(join(ready, 'aside-from'), path)
         await rename(target, aside).catch(ignoreMissing)
-        const old = await contentHash(ready, 'aside')
-        if (old !== null && !isKnown(path, old)) {
-          await put(aside, target)
+        if (!(await isExpected(ready, 'aside', path))) {
+          await giveBack(aside, target)
           throw isTheirs(path)
         }
         await rm(aside, { force: true })
@@ -130,18 +136,34 @@ export function openBranch({ folder, place, tree, head, onto, messageOf }: Core,
     }
   }
 
+  /** When Studio was cut off right after it took a file away, and that held an edit from the last moment, it goes back. */
+  async function bringBack(isKnown: (path: string, hash: string) => boolean): Promise<void> {
+    const ready = join(place.gitDir, 'studio-next')
+    const path = await readFile(join(ready, 'aside-from'), 'utf8').catch(() => null)
+    const { bytes } = await readPlain(ready, 'aside', FILE_LIMIT)
+    if (path === null || !bytes || isKnown(path, blobHash(bytes))) return
+    await mkdir(dirname(join(folder, path)), { recursive: true })
+    await giveBack(join(ready, 'aside'), join(folder, path))
+  }
+
   /** The commit that holds the user's own changes since `last`, or null when there are none. Commits what isn't yet. */
   async function changedByUser(last: string): Promise<string | null> {
     for (let tries = 1; tries <= MOST_TRIES; tries++) {
-      const now = await current()
+      let now = await current()
       if (now !== last && !(await holds(now, last))) throw await isGone(last)
-      const theirs = now === last ? null : now
+      let theirs = now === last ? null : now
       const open = parts(await git(place, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all'], { signal }))
       if (open.length === 0) return theirs
       const saved = await tree(now!)
       const secret = (paths: string[]) => paths.filter((path) => !saved.has(path) && looksSecret(path))
       assertNoSecrets(secret(open.map((line) => line.slice(3))))
 
+      // What they prepared for a commit and changed again since would be in no commit.
+      if (open.some((line) => /^[MTAC][MTD] /.test(line))) {
+        const prepared = await gitLine(place, ['commit-tree', await gitLine(place, ['write-tree']), '-p', now!, '-m', 'Keep changes prepared by hand'])
+        if (!(await advance(prepared, now))) continue
+        theirs = now = prepared
+      }
       await changeIndex(['add', '--all', '--', '.'], { signal })
       const files = await gitLine(place, ['write-tree'])
       const late = secret([...(await tree(files)).keys()])
@@ -172,13 +194,6 @@ export function openBranch({ folder, place, tree, head, onto, messageOf }: Core,
   return { moveTo, changedByUser }
 }
 
-/** Null when there is nothing. A folder, a link or a pipe has no content that Studio could have written. */
-async function contentHash(folder: string, path: string): Promise<string | null> {
-  const found = await readPlain(folder, path, FILE_LIMIT)
-  if (found.bytes) return blobHash(found.bytes)
-  return found.missing ? null : 'not a file'
-}
-
 /** Moves a file to a place where nothing is. False when something is there by now. */
 async function put(from: string, to: string): Promise<boolean> {
   try {
@@ -189,6 +204,11 @@ async function put(from: string, to: string): Promise<boolean> {
     await rename(from, to) // Not every disk can give a file two names.
   }
   return true
+}
+
+/** Puts the user's file where it was, or next to it when they have saved another one there by now. */
+async function giveBack(from: string, to: string): Promise<void> {
+  for (let number = 0; !(await put(from, number === 0 ? to : `${to}.yours-${number}`)); number++);
 }
 
 function ignoreMissing(error: NodeJS.ErrnoException): void {

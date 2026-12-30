@@ -13,8 +13,15 @@ test('Studio\'s page may only go to itself', () => {
 })
 
 test('a frame in the page may only show websites on this computer', () => {
-  for (const url of ['http://localhost:20001/', 'about:blank', 'about:srcdoc']) assert.ok(mayFrame(url), url)
-  for (const url of [`${PAGE}/`, 'https://example.com/', 'file:///etc/passwd', 'studio-app://status/', 'http://localhost.example.com:20001/', 'http://localhost/']) assert.ok(!mayFrame(url), url)
+  for (const url of ['http://localhost:20001/', 'about:blank', 'about:srcdoc']) assert.ok(mayFrame(url, null), url)
+  for (const url of [`${PAGE}/`, 'https://example.com/', 'file:///etc/passwd', 'studio-app://status/', 'http://localhost.example.com:20001/', 'http://localhost/']) assert.ok(!mayFrame(url, null), url)
+})
+
+test('a site in a frame can only go on within itself', () => {
+  const from = 'http://localhost:20001/week'
+  assert.ok(mayFrame('http://localhost:20001/', from))
+  for (const url of ['http://localhost:20002/', 'http://localhost:3000/delete?data=1', `${PAGE}/`, 'https://example.com/']) assert.ok(!mayFrame(url, from), url)
+  assert.ok(!mayFrame('http://localhost:20001/', ''))
 })
 
 test('what the page may open in a window of its own, or in the user\'s browser', () => {

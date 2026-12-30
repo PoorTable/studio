@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -126,9 +127,21 @@ test('what a job started ends when the program that opened its boundary is kille
     await boundary.start(['sh', '-c', process.argv[2]], {})`
   // In the background and with a time limit of its own, so that nothing stays if this fails.
   const loop = '(for i in $(seq 200); do echo x >> beat; sleep 0.1; done) </dev/null >/dev/null 2>&1 & cat'
+  const before = process.platform === 'linux' ? bridges() : []
   const studio = spawn(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(policy), loop], { stdio: ['ignore', 'ignore', 'inherit'] })
   t.after(() => studio.kill('SIGKILL'))
   await t.waitFor(() => assert.ok(existsSync(beat)), { timeout: 15_000 })
   studio.kill('SIGKILL')
   await t.waitFor(() => assertStopped(beat), { timeout: 8000 })
+  if (process.platform === 'linux') await t.waitFor(() => assert.deepEqual(bridges().filter((each) => !before.includes(each)), []), { timeout: 8000 })
+})
+
+/** What the sandbox package runs next to jobs on Linux. */
+const bridges = () => readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((pid) => {
+  try {
+    const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')
+    return command.includes('UNIX-LISTEN:') && command.includes(tmpdir()) ? [`${pid} ${command}`] : []
+  } catch {
+    return []
+  }
 })

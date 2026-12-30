@@ -7,7 +7,7 @@ import { fromPage, mayFrame, staysInPage } from './addresses.ts'
 import type { AppPlace } from './channel.ts'
 import { appOf, CALLS, isAllowed } from './calls.ts'
 import { startEngine, type EngineProcess } from './engine-process.ts'
-import { guardEveryWindow, isClicked, limit, setRules } from './fence.ts'
+import { guardEveryWindow, limit, setRules, useClick } from './fence.ts'
 import { setMenu } from './menu.ts'
 import { placeFor, SMALLEST_SIZE } from './place.ts'
 import { PROOF_SCHEME } from './proof-files.ts'
@@ -61,14 +61,16 @@ function openWindow(): void {
   setRules(webContents, {
     mayGo: (url) => page !== null && staysInPage(url, page.origin),
     mayFrame,
-    opens(url, isClick) {
+    opens(url) {
       if (url === AGAIN && webContents.getURL() === STATUS) return engine ? openPage() : startStudio()
       const opening = page && fromPage(url, page.origin)
       if (opening?.open === 'site') void views.openSite(opening.port)
       else if (opening?.open === 'proof') void appCalled(opening.app).then((app) => app && views.openProof(app, opening.file))
-      else openOutside(opening, isClick)
+      else if (opening && useClick(webContents)) openOutside(opening)
     },
   })
+  // Going back would lead to an address that is used up, or to a message that isn't true any more.
+  webContents.on('did-navigate', () => webContents.navigationHistory.clear())
   let crashed = -Infinity
   webContents.on('render-process-gone', () => {
     if (leaving !== 'not') return
@@ -96,7 +98,7 @@ function startStudio(): void {
     onAddress(address) {
       if (leaving !== 'not') return
       page = { origin: new URL(address).origin, address }
-      if (!wasOpen) openPage()
+      if (!wasOpen) void forgetPreviews(page.origin).then(openPage)
       wasOpen = true
     },
     onEnd(problem) {
@@ -109,6 +111,9 @@ function startStudio(): void {
     },
   })
 }
+
+/** The next preview may get the address of another app's, and shouldn't find what that one has kept. */
+const forgetPreviews = (origin: string) => session.fromPartition('persist:studio').clearData({ excludeOrigins: [origin] }).catch(() => {})
 
 /** The first visit uses the address up. The engine sends the next one at once. */
 const openPage = () => void (page && window.webContents.loadURL(page.address).catch(() => {}))
@@ -164,7 +169,7 @@ const appCalled = async (id: string): Promise<AppPlace | null> => appOf([id], aw
 for (const call of CALLS) {
   ipcMain.handle(call, async ({ sender, senderFrame }, ...given: unknown[]) => {
     const caller = { url: senderFrame?.url ?? null, isWindow: sender === window.webContents, isMainFrame: senderFrame?.parent === null }
-    const called = isAllowed(caller, page?.origin ?? null) && isClicked(sender) ? appOf(given, await engine?.apps() ?? []) : null
+    const called = isAllowed(caller, page?.origin ?? null) && useClick(sender) ? appOf(given, await engine?.apps() ?? []) : null
     if (!called) throw new Error('Studio doesn\'t do this.')
     if (call === 'open-report') views.openProof(called, ['index.html'])
     // Shown in the folder around it, not opened. An agent could make the folder look like a program.

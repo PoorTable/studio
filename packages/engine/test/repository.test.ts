@@ -245,3 +245,42 @@ test("never runs a program from the project, although `npm run` puts those first
   await repository.copyTo(join(tempFolder(t), 'copy'), next, { history: 1 })
   assert.ok(!existsSync(trace))
 })
+
+test('a project may write its files with other line ends', async (t) => {
+  const { folder, repository, first, git, read } = await project(t, { 'a.txt': 'one\n', '.gitattributes': '*.txt text eol=crlf\n' })
+  const next = await repository.write({ parent: first, files: text({ 'a.txt': 'two\n' }), message: 'Next', name: 'work' })
+  await repository.moveTo(next, first)
+  assert.equal(read('a.txt'), 'two\r\n')
+  const last = await repository.write({ parent: next, files: text({ 'a.txt': 'three\n' }), message: 'Last', name: 'work' })
+  await repository.moveTo(last, next)
+  assert.deepEqual([read('a.txt'), git('status', '--porcelain')], ['three\r\n', ''])
+  const more = await repository.write({ parent: last, files: text({ 'a.txt': 'four\n' }), message: 'More', name: 'work' })
+  writeFileSync(join(folder, 'a.txt'), 'mine\r\n')
+  await assert.rejects(repository.moveTo(more, last), /You changed a\.txt/)
+})
+
+test('keeps both what the user prepared for a commit and what they changed after that', async (t) => {
+  const { folder, repository, first, git, read } = await project(t)
+  writeFileSync(join(folder, 'a.txt'), 'prepared\n')
+  git('add', 'a.txt')
+  writeFileSync(join(folder, 'a.txt'), 'tried out\n')
+  const mine = (await repository.changedByUser(first))!
+  assert.deepEqual([git('show', `${mine}~:a.txt`), git('show', `${mine}:a.txt`), git('rev-parse', `${mine}~2`)], ['prepared', 'tried out', first])
+  assert.deepEqual([read('a.txt'), git('status', '--porcelain'), git('rev-parse', 'HEAD')], ['tried out\n', '', mine])
+})
+
+for (const [name, saved, expected] of [['', null, ['edited\n', null]], [' and saved the file again', 'again\n', ['again\n', 'edited\n']]] as const) {
+  test(`an edit that was set aside when Studio was killed comes back${name && ', also when the user has gone on'}${name}`, async (t) => {
+    const { folder, repository, first } = await project(t)
+    const next = await repository.write({ parent: first, files: text({ 'a.txt': 'new\n' }), message: 'Next', name: 'work' })
+    const ready = join(folder, '.git/studio-next')
+    mkdirSync(ready)
+    writeFileSync(join(ready, 'aside-from'), 'a.txt')
+    writeFileSync(join(ready, 'aside'), 'edited\n')
+    rmSync(join(folder, 'a.txt'))
+    if (saved) writeFileSync(join(folder, 'a.txt'), saved)
+    await assert.rejects(repository.moveTo(next, first), /You changed a\.txt/)
+    const now = ['a.txt', 'a.txt.yours-1'].map((path) => (existsSync(join(folder, path)) ? readFileSync(join(folder, path), 'utf8') : null))
+    assert.deepEqual(now, expected)
+  })
+}

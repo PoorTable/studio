@@ -77,7 +77,7 @@ async function programsOff(place: Place): Promise<Record<string, string>> {
   const names = parts(await git({ ...place, workTree: undefined }, ['config', '--includes', '--name-only', '-z', '--list']))
   const off: Record<string, string> = {}
   for (const name of names) {
-    const [, driver] = /^(filter\.[^]+|hook\.[^]+)\.[^.]+$/.exec(name) ?? []
+    const [, driver] = /^(filter\.[^]*|hook\.[^]*)\.[^.]+$/.exec(name) ?? []
     if (driver === undefined) continue
     // Git would take what follows the sign for the value, and leave the program on.
     if (driver.includes('=')) throw new GitError(`The Git settings of ${place.outside} name a program in a way that Studio can't switch off: ${driver}. Remove it from .git/config, then continue.`)

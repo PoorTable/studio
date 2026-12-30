@@ -1,8 +1,8 @@
 // Windows besides Studio's own: a generated website, or something from an app's report. Neither gets anything from Studio.
-import { BrowserWindow, session, shell, type Session, type WebPreferences } from 'electron'
+import { BrowserWindow, dialog, session, shell, type Session, type WebPreferences } from 'electron'
 import { fromSite, type Opening } from './addresses.ts'
 import type { AppPlace } from './channel.ts'
-import { limit, setRules } from './fence.ts'
+import { limit, setRules, useClick } from './fence.ts'
 import { answerProof, PROOF_SCHEME, proofAddress } from './proof-files.ts'
 import { STATUS, STATUS_HEADERS, STATUS_SCHEME, statusPage } from './status-page.ts'
 
@@ -23,6 +23,7 @@ export interface Views {
 export function viewsFor(apps: () => Promise<AppPlace[]>, isQuiet: boolean): Views {
   const open = new Map<string, BrowserWindow>()
   const sessions = new Map<string, Session>()
+  const asking = new Set<string>()
 
   const proofs = session.fromPartition('proof')
   limit(proofs, ['fullscreen'], 'never')
@@ -58,6 +59,22 @@ export function viewsFor(apps: () => Promise<AppPlace[]>, isQuiet: boolean): Vie
     return own
   }
 
+  /** A site may not send anything out. An address can hold data, so the user sees it before it leaves Studio. */
+  async function askFirst({ id, name }: AppPlace, url: string): Promise<void> {
+    const window = open.get(`site ${id}`)
+    if (!window || asking.has(id)) return
+    asking.add(id)
+    try {
+      const { response } = await dialog.showMessageBox(window, {
+        message: url.startsWith('mailto:') ? 'Write a mail?' : 'Open this in your browser?', detail: `“${name}” wants to open:\n${inShort(url)}`,
+        buttons: ['Open', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+      })
+      if (response === 0) openOutside({ open: 'browser', url })
+    } finally {
+      asking.delete(id)
+    }
+  }
+
   return {
     async openSite(port) {
       const app = (await apps()).find(({ site }) => site === port)
@@ -73,10 +90,10 @@ export function viewsFor(apps: () => Promise<AppPlace[]>, isQuiet: boolean): Vie
       const site = () => URL.parse(webContents.getURL())?.origin ?? ''
       setRules(webContents, {
         mayGo: (url) => fromSite(url, site())?.open === 'here',
-        opens(url, isClick) {
+        opens(url) {
           const opening = fromSite(url, site())
           if (opening?.open === 'here') webContents.loadURL(opening.url).catch(() => {})
-          else openOutside(opening, isClick)
+          else if (opening?.open === 'browser' && useClick(webContents)) void askFirst(app, opening.url)
         },
       })
       webContents.on('did-fail-load', async (_event, code, _text, url, isMainFrame) => {
@@ -101,7 +118,10 @@ export function viewsFor(apps: () => Promise<AppPlace[]>, isQuiet: boolean): Vie
   }
 }
 
-/** Another website or a mail, in the user's own programs. */
-export function openOutside(opening: Opening | null, isClick: boolean): void {
-  if (opening?.open === 'browser' && isClick) void shell.openExternal(opening.url).catch(() => {})
+/** The start says where it leads. */
+const inShort = (url: string) => (url.length > 300 ? `${url.slice(0, 300)}… (${url.length} characters)` : url)
+
+/** Another website or a mail, in the user's own programs. Only after a click. */
+export function openOutside(opening: Opening | null): void {
+  if (opening?.open === 'browser') void shell.openExternal(opening.url).catch(() => {})
 }

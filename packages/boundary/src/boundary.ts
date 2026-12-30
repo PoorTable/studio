@@ -147,7 +147,7 @@ async function open(policy: FullPolicy, onRefusal?: (refusal: Refusal) => void):
         if (policy.browser) line = allowBrowser(line)
       }
       assertOpen()
-      const watch = given === undefined ? watchOver(job) : undefined
+      const watch = given === undefined ? watchOver(job, sockets) : undefined
       const child = spawn(line, {
         shell: '/bin/bash',
         detached: true,

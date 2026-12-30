@@ -3,9 +3,10 @@ import { app, Menu, type MenuItemConstructorOptions, type Session, type WebConte
 
 export interface Rules {
   mayGo(url: string): boolean
-  mayFrame?(url: string): boolean
+  /** `from` is what the frame shows already, when it wants to go on by itself. Null when the page around it decides. */
+  mayFrame?(url: string, from: string | null): boolean
   /** An address that the window may not go to by itself, or that wants a window of its own. */
-  opens(url: string, isClick: boolean): void
+  opens(url: string): void
 }
 
 /** After this long, whatever happens isn't what the user clicked. */
@@ -16,11 +17,22 @@ const rules = new WeakMap<WebContents, Rules>()
 const clicks = new WeakMap<WebContents, number>()
 
 export const setRules = (contents: WebContents, own: Rules) => void rules.set(contents, own)
-export const isClicked = (contents: WebContents) => performance.now() - (clicks.get(contents) ?? -Infinity) < CLICK_MS
+
+/** Whether the user has just clicked. One click is good for one thing, or a site could do a hundred with it. */
+export function useClick(contents: WebContents): boolean {
+  const isClicked = performance.now() - (clicks.get(contents) ?? -Infinity) < CLICK_MS
+  clicks.delete(contents)
+  return isClicked
+}
 
 export function guardEveryWindow(): void {
   app.on('web-contents-created', (_event, contents) => {
-    const opens = (url: string) => rules.get(contents)?.opens(url, isClicked(contents))
+    const opens = (url: string) => rules.get(contents)?.opens(url)
+    const mayGo = ({ url, isMainFrame, frame, initiator }: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams | Electron.WebContentsWillRedirectEventParams>) => {
+      const own = rules.get(contents)
+      if (isMainFrame) return own?.mayGo(url)
+      return own?.mayFrame?.(url, initiator && initiator === contents.mainFrame ? null : frame?.url || initiator?.url || '')
+    }
     contents.on('input-event', (_event, { type }) => {
       if (CLICKS.includes(type)) clicks.set(contents, performance.now())
     })
@@ -29,14 +41,12 @@ export function guardEveryWindow(): void {
       return { action: 'deny' }
     })
     contents.on('will-frame-navigate', (event) => {
-      const own = rules.get(contents)
-      if (event.isMainFrame ? own?.mayGo(event.url) : own?.mayFrame?.(event.url)) return
+      if (mayGo(event)) return
       event.preventDefault()
       if (event.isMainFrame) opens(event.url)
     })
     contents.on('will-redirect', (event) => {
-      const own = rules.get(contents)
-      if (event.isMainFrame ? own?.mayGo(event.url) : own?.mayFrame?.(event.url)) return
+      if (mayGo(event)) return
       event.preventDefault()
       if (event.isMainFrame) opens(event.url)
     })
@@ -60,6 +70,6 @@ export function limit(session: Session, allowed: Permission[], downloads: 'ask' 
   session.setDevicePermissionHandler(() => false)
   // Without a place to save to, Electron asks for one. A site can't make it ask by itself.
   session.on('will-download', (event, _item, contents) => {
-    if (downloads === 'never' || !contents || !isClicked(contents)) event.preventDefault()
+    if (downloads === 'never' || !contents || !useClick(contents)) event.preventDefault()
   })
 }

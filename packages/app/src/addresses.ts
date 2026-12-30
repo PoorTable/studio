@@ -17,9 +17,14 @@ export function staysInPage(address: string, page: string): boolean {
   return url?.origin === page && url.pathname === '/'
 }
 
-/** The frames in Studio's page show the preview and the looks. */
-export function mayFrame(address: string): boolean {
-  return ['about:blank', 'about:srcdoc'].includes(address) || sitePort(address) !== null
+/**
+ * The frames in Studio's page show the preview and the looks. The page chooses which. A site in a frame may
+ * only go on within itself, because other addresses of this computer can belong to anything.
+ */
+export function mayFrame(address: string, from: string | null): boolean {
+  if (['about:blank', 'about:srcdoc'].includes(address)) return true
+  const port = sitePort(address)
+  return port !== null && (from === null || port === sitePort(from))
 }
 
 /** What a link in Studio's page opens. */
