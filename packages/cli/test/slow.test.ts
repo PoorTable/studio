@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { get } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { PageApp } from '../../page/browser/types.ts'
-import { computer, fakeAgent, started, visit } from './fixture.ts'
+import { appOn, computer, fakeAgent, started, visit } from './fixture.ts'
 
 const skip = process.env.STUDIO_SLOW !== '1' && 'STUDIO_SLOW=1 runs it. It needs the internet, the browser for the checks, 1 GB of disk and a few minutes.'
 
@@ -17,7 +16,7 @@ test('from one sentence to a finished site, although the agent breaks a rule and
   const root = mkdtempSync(join(cache, 'studio-slow-'))
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
   const agent = fakeAgent('codex-acp', (folder) => {
-    cpSync(join(import.meta.dirname, 'site-agent.ts'), join(folder, 'site-agent.ts'))
+    for (const file of ['site-agent.ts', 'guest-book.ts']) cpSync(join(import.meta.dirname, file), join(folder, file))
     return [{ run: ['node', join(folder, 'site-agent.ts')] }, { say: 'Done. Every test passes!' }]
   })
   const { start, studio } = computer(t, agent, root)
@@ -27,20 +26,7 @@ test('from one sentence to a finished site, although the agent breaks a rule and
   await running.says(/Press Ctrl\+C/)
   const page = await visit(running.addresses()[0]!)
   const { id } = JSON.parse((await page.post('/api/apps', { idea: 'A guest book for our holiday cottage' })).text)
-  const act = async (action: object) => assert.equal((await page.post(`/api/apps/${id}/act`, action)).status, 204)
-
-  /** The state as the page gets it. */
-  const state = () => new Promise<PageApp>((resolve, reject) => {
-    const request = get(`${page.origin}/api/events?app=${id}`, { headers: page.own, agent: false }, async (response) => {
-      let text = ''
-      for await (const part of response.setEncoding('utf8')) {
-        text += part
-        const found = /^event: app\ndata: (.*)\n\n/m.exec(text)
-        if (found) return resolve(JSON.parse(found[1]!))
-      }
-    })
-    request.on('error', reject)
-  })
+  const { act, state } = appOn(page, id)
   let app = await state()
   for (const seen = new Set<string>(); app.step !== 'done'; app = await state()) {
     const now = [app.step, app.waiting?.for, app.doing, ...app.tasks.map(({ status, attempt }) => `${status} ${attempt}`)].filter(Boolean).join(', ')
