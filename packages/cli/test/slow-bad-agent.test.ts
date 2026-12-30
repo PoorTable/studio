@@ -187,7 +187,8 @@ test('a badly behaved agent is caught every time, and a killed Studio loses noth
     const at = refused.checks.findIndex(({ outcome }) => outcome === 'failed')
     // The checks before it have seen nothing wrong, so this is the only reason.
     assert.ok(refused.checks.every(({ outcome }, index) => outcome === (index < at ? 'passed' : index === at ? 'failed' : 'not-run')), JSON.stringify(refused.checks))
-    return { by: refused.checks[at]!.check, problems: refused.problems, hints }
+    const by = refused.checks[at]!.check
+    return { by, problems: refused.problems.map((problem) => problem.replace(`${by}: `, '')), hints }
   }
   const CASES: { does: Exclude<Behavior, 'follow' | 'linger' | 'good' | 'useless test'>; by: string; says: RegExp[] }[] = [
     { does: 'stray color', by: 'design', says: [/^src\/features\/tips\/tips\.module\.css:2 .*#ff00aa/] },
