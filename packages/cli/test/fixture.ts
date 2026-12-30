@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { get } from 'node:http'
 import { join, resolve } from 'node:path'
 import { text } from 'node:stream/consumers'
 import type { TestContext } from 'node:test'
 import type { Step } from '../../agents/test/fake-agent.ts'
 import { repository } from '../../agents/test/fixture.ts'
 import { tempFolder } from '../../boundary/test/helpers.ts'
+import type { PageApp } from '../../page/browser/types.ts'
 import { cookieIn, secretIn, send } from '../../page/test/fixture.ts'
 
 const MAIN = join(repository, 'packages/cli/src/main.ts')
@@ -54,7 +56,7 @@ export function fakeAgent(name: 'opencode' | 'codex-acp', script: Step[] | Recor
       for (const needed of ['@agentclientprotocol/sdk', 'zod']) cpSync(join(repository, 'node_modules', needed), join(folder, 'node_modules', needed), { recursive: true })
       writeFileSync(join(folder, 'package.json'), '{"type":"module"}')
       writeFileSync(join(folder, 'script.json'), JSON.stringify(typeof script === 'function' ? script(folder) : script))
-      return `echo x >> "$HOME/starts"\nFAKE_MODELS=deepseek/deepseek-v4-pro FAKE_SCRIPT="$(cat '${folder}/script.json')" exec node '${folder}/fake-agent.ts'`
+      return `echo x >> "$HOME/starts"\nFAKE_MODELS=deepseek/deepseek-v4-pro,lmstudio/pretend FAKE_SCRIPT="$(cat '${folder}/script.json')" exec node '${folder}/fake-agent.ts'`
     },
   }
 }
@@ -86,5 +88,23 @@ export async function visit(address: string) {
     raw: (path: string) => send(Number(port), 'GET', path, own),
     get: async (path: string) => JSON.parse((await send(Number(port), 'GET', path, own)).text),
     post: (path: string, body: unknown) => send(Number(port), 'POST', path, { ...own, origin, 'content-type': 'application/json' }, JSON.stringify(body)),
+  }
+}
+
+/** One app, as the page sees it and acts on it. */
+export function appOn(page: Awaited<ReturnType<typeof visit>>, id: string) {
+  return {
+    act: async (action: object) => assert.equal((await page.post(`/api/apps/${id}/act`, action)).status, 204),
+    state: () => new Promise<PageApp>((resolve, reject) => {
+      const request = get(`${page.origin}/api/events?app=${id}`, { headers: page.own, agent: false }, async (response) => {
+        let text = ''
+        for await (const part of response.setEncoding('utf8')) {
+          text += part
+          const found = /^event: app\ndata: (.*)\n\n/m.exec(text)
+          if (found) return resolve(JSON.parse(found[1]!))
+        }
+      })
+      request.on('error', reject)
+    }),
   }
 }
