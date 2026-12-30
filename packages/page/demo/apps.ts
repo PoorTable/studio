@@ -79,7 +79,7 @@ export function everyState(site: string): AppState[] {
       waiting: { for: 'help', task: 'T1', question: 'Studio can’t finish “Add, rename and remove habits”. Claude (3 times) tried. This stands in the way:\nR1.1: The new habit is gone after reopening the site.\nHow should it go on?', choices: ['Try again', 'Write new tests'], leaveOut: null, worksAlready: [] },
       tasks: [{ ...later('T1', 'Add, rename and remove habits'), status: 'stuck', model: 'claude', attempt: 3 }],
     },
-    { ...building, id: 'sign-in', name: 'Signed out', running: false, waiting: { for: 'sign-in', detail: 'ChatGPT isn’t signed in. In another terminal, run: studio signin chatgpt' } },
+    { ...building, id: 'sign-in', name: 'Signed out', running: false, waiting: { for: 'sign-in', detail: 'ChatGPT needs a key or a sign-in. Add it under Models.' } },
     { ...building, id: 'limit', name: 'Over the limit', running: false, costUsd: 20.03, waiting: { for: 'limit', detail: 'This app has cost $20.03, and you set $20 as the limit.' } },
     { ...building, id: 'no-cost', name: 'A limit that can’t work', running: false, costUsd: null, waiting: { for: 'no-cost', detail: 'You set a limit of $20.00, but ChatGPT doesn’t say what its work costs, so Studio can’t keep to it. Everything finished is saved. Continue to go on without the limit for this model, or choose another model first.' } },
     { ...building, id: 'problem', name: 'No internet', running: false, waiting: { for: 'problem', detail: 'DeepSeek can’t be reached, and there’s no other model on your list for building.' } },

@@ -1,6 +1,7 @@
 // Shows the page without any agent: `node packages/page/demo/main.ts`, with `states` or `empty` behind it for more.
 import { servePage } from '../src/index.ts'
 import { everyState, usualApps } from './apps.ts'
+import { UNCHOSEN } from './content.ts'
 import { demoSetup } from './setup.ts'
 import { serveSites } from './site.ts'
 import { demoStudio } from './studio.ts'
@@ -13,7 +14,7 @@ if (!apps) {
   process.exit(2)
 }
 const setup = demoSetup({ isFresh: which === 'empty' })
-const studio = demoStudio({ apps: apps(), site: sites.url, models: setup.models })
+const studio = demoStudio({ apps: apps(), site: sites.url, models: setup.models, ...(which === 'empty' && { defaults: UNCHOSEN }) })
 const page = await servePage(studio, { setup, onNewAddress: (url) => console.log(`\nIf your browser doesn't know Studio any more, open this instead:\n${url}`) })
 console.log(`Open this in your browser. It works once:\n${page.url}\n\nPress Ctrl+C to stop.`)
 

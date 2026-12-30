@@ -3,7 +3,8 @@
 // It runs in the background, starts no real agent, and opens nothing outside. With --built, it takes the app as it is.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtempDisposable } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -41,18 +42,19 @@ function computer(name: string) {
   // The agent notes which Node runs it, and goes on until it's stopped.
   // It also ends when this script says so, or has removed its folder.
   const loop = 'while [ ! -e "$HOME/enough" ] && echo x >> "$HOME/beat"; do sleep 0.1; done'
-  const agent = fakeAgent('codex-acp', [{ run: ['node', '-e', 'require("node:fs").writeFileSync(process.env.HOME + "/node", process.execPath)'] }, { run: ['sh', '-c', `(npm --version > "$HOME/npm" 2>&1; ${loop}) >/dev/null 2>&1 &`] }, { waitForCancel: true }])
+  const agent = fakeAgent('codex-acp', [{ run: ['node', '-e', 'require("node:fs").writeFileSync(process.env.HOME + "/node", process.execPath)'] }, { run: ['sh', '-c', `(npm --version > "$HOME/npm" 2>&1; printenv OPENAI_API_KEY > "$HOME/key"; ${loop}) >/dev/null 2>&1 &`] }, { waitForCancel: true }])
   for (const [file, script] of Object.entries(agent)) put(join(bin, file), typeof script === 'string' ? script : script(bin))
   for (const browser of ['open', 'xdg-open']) put(join(bin, browser), `echo "$@" >> '${own}/opened'`)
   put(join(own, 'shell'), `export PATH='${bin}':$PATH\neval "$2"`)
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: homedir(), TMPDIR: process.env.TMPDIR, SHELL: join(own, 'shell'), STUDIO_HOME: home, STUDIO_APPS: apps, OPENAI_API_KEY: 'sk-test-1',
     // None of these may change what the app is.
     ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require=/no/such/file',
     ...(!isMac && { DISPLAY: process.env.DISPLAY, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR }),
   }
   const start = (...args: string[]) => {
-    const running = startWatched(program, ['--background', ...args], env, '/')
+    // With the system's key store, it would write into the real one and could ask the user for a password.
+    const running = startWatched(program, ['--background', '--no-keychain', ...args], env, '/')
     started.push(running)
     return running
   }
@@ -68,6 +70,7 @@ const text = (page: Page) => page.read<string>('document.body.innerText')
 
 try {
   await realStudio()
+  await setUpByClicking()
   await madeUpApps()
 } finally {
   for (const { child } of started) child.kill('SIGKILL')
@@ -81,16 +84,16 @@ async function realStudio(): Promise<void> {
   const studio = start()
   const page = await studio.page(await studio.target(isStudio, 'Studio\'s page'))
   await until(async () => assert.match(await text(page), /What do you want to build\?/))
-  await picture(page, 'start')
+  await picture(page, 'real')
   done('The window shows the start page')
 
-  assert.deepEqual(await page.read('[typeof require, typeof process, typeof module, Object.keys(window.studioApp).sort().join()]'), ['undefined', 'undefined', 'undefined', 'openReport,showFolder'])
+  assert.deepEqual(await page.read('[typeof require, typeof process, typeof module, Object.keys(window.studioApp).sort().join()]'), ['undefined', 'undefined', 'undefined', 'openReport,removeKey,saveKey,showFolder'])
   assert.match(await page.read('window.studioApp.showFolder("x").then(() => "done", String)'), /Studio doesn't do this/)
   assert.ok(!existsSync(join(home, 'address.json')))
   assert.ok(!stillRunning().some((line) => line.includes('key=')), 'the address is in the list of processes')
   done('The page has nothing of Node, and nobody else learns its address')
 
-  const second = spawnSync(program, ['--background'], { env, cwd: '/', timeout: 20_000 })
+  const second = spawnSync(program, ['--background', '--no-keychain'], { env, cwd: '/', timeout: 20_000 })
   assert.equal(second.status, 0, String(second.stderr))
   assert.equal(studio.child.exitCode, null)
   done('A second start leads to the one that is running')
@@ -139,12 +142,80 @@ async function realStudio(): Promise<void> {
   done('No address was opened in a browser')
 }
 
+/** From a new computer to a model at work, without a terminal. What would download something is a stand-in. */
+async function setUpByClicking(): Promise<void> {
+  const { own, home, apps, env, start } = computer('setup')
+  const KEY = `sk-made-up-${randomUUID()}`
+  env.PLAYWRIGHT_BROWSERS_PATH = join(own, 'browsers')
+  const bin = join(resources, 'node/bin')
+  const [npm, npx] = ['npm', 'npx'].map((name) => join(bin, name)) as [string, string]
+  for (const file of [npm, npx]) renameSync(file, `${file}.real`)
+  const standIn = (file: string, script: string) => writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  standIn(npm, 'echo "npm $*" > asked; mkdir -p node_modules/.bin; printf "#!/bin/sh\\n" > node_modules/.bin/claude-agent-acp; chmod +x node_modules/.bin/claude-agent-acp')
+  standIn(npx, `echo "npx $*" > '${own}/asked'; mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1260"; touch "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1260/INSTALLATION_COMPLETE"`)
+  try {
+    const studio = start()
+    const page = await studio.page(await studio.target(isStudio, 'Studio\'s page'))
+    const says = (words: RegExp) => until(async () => assert.match(await text(page), words))
+    await says(/Three steps before your first app/)
+    await page.read('location.hash = "#/setup/tools"')
+    await says(/Runs\s+npx --yes playwright@/)
+    assert.ok(!existsSync(join(own, 'asked')) && !existsSync(join(home, 'programs')), 'something started before a click')
+    await page.click('[aria-label="Install A browser for the checks"]')
+    await says(/Opens your website and tests it\. It's on this computer/)
+    assert.match(readFileSync(join(own, 'asked'), 'utf8'), /^npx --yes playwright@\d+\.\d+\.\d+ install chromium-headless-shell$/m)
+
+    await page.read('location.hash = "#/setup/claude"')
+    await until(async () => assert.ok(await page.read('!!document.querySelector(".set-up")')))
+    // Whoever works on Studio may have it already.
+    if (!/Claude Code is on this computer/.test(await text(page))) {
+      await page.click('[aria-label="Install Claude Code"]')
+      await says(/Claude Code is on this computer/)
+      assert.equal(readFileSync(join(home, 'programs/claude-0.120.1/asked'), 'utf8').trim(), 'npm ci --no-audit --no-fund')
+    }
+    done('The browser and an agent get installed with a click, into their own folders')
+
+    await page.read('location.hash = "#/setup/chatgpt"')
+    await until(async () => assert.match(await page.read('document.querySelector(".set-up")?.ariaLabel ?? ""'), /ChatGPT/))
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    assert.match(await page.read(`window.studioApp.saveKey('chatgpt', '${'x'.repeat(30)}').then(() => 'done', String)`), /Studio doesn't do this/, 'a key was saved without a click')
+    await page.read('document.querySelector("input[type=password]").focus()')
+    await page.send('Input.insertText', { text: KEY })
+    await page.click('.key button[type="submit"]')
+    await says(/Kept until you quit Studio/)
+    const shows = await page.read<string>('document.documentElement.outerHTML + [...document.querySelectorAll("input")].map(({ value }) => value).join() + JSON.stringify({ ...localStorage, ...sessionStorage })')
+    assert.ok(!shows.includes(KEY), 'the page still has the key')
+    assert.ok(!execFileSync('ps', ['-axo', 'command=']).toString().includes(KEY), 'the key is in the list of processes')
+
+    await page.click('.test button')
+    const agentHome = join(home, 'agents/chatgpt')
+    await until(() => assert.ok(existsSync(join(agentHome, 'beat')), readFileSync(join(home, 'app.log'), 'utf8')), 60_000)
+    assert.equal(readFileSync(join(agentHome, 'key'), 'utf8').trim(), KEY, 'the agent got another key')
+    rmSync(join(agentHome, 'key')) // The agent wrote it there itself.
+    await says(/ChatGPT is at work/)
+    await page.click('[role="status"] .quiet')
+    await until(() => assertStopped(join(agentHome, 'beat')))
+    assert.equal(spawnSync('grep', ['-rl', KEY, home, apps]).stdout.toString(), '', 'the key is in a file')
+    assert.ok(!existsSync(join(home, 'keys.json')))
+    done('A key goes from the page to its agent, and stays nowhere else')
+
+    await page.click('.set-up .buttons .quiet:last-child')
+    await until(async () => assert.ok(await page.read('!!document.querySelector("input[type=password]")')))
+    studio.child.kill('SIGTERM')
+    assert.equal(await studio.ended, 0, studio.says.all)
+    assert.ok(!existsSync(join(own, 'opened')))
+  } finally {
+    for (const file of [npm, npx]) renameSync(`${file}.real`, file)
+  }
+}
+
 /** Windows for sites, reports and pictures, with apps that are made up. Nothing here is Studio's engine. */
 async function madeUpApps(): Promise<void> {
-  const { own, apps, start } = computer('demo')
+  const { own, apps, env, start } = computer('demo')
   const engine = join(resources, 'studio/node_modules/@studio/app/src/engine.js')
   cpSync(engine, `${engine}.real`)
   writeFileSync(engine, `import ${JSON.stringify(join(ROOT, 'packages/app/test/demo-engine.ts'))}\n`)
+  if (pictures) await firstStart(start, env)
   const studio = start()
   const page = await studio.page(await studio.target(isStudio, 'Studio\'s page'))
   await until(async () => assert.match(await text(page), /Your apps/))
@@ -160,6 +231,11 @@ async function madeUpApps(): Promise<void> {
   })
   assert.equal(await (await studio.page(frame)).read('typeof window.studioApp + document.cookie'), 'undefined')
   await picture(page, 'building')
+  await page.read('location.hash = "#/apps/choir-rota/look"')
+  await until(async () => assert.ok(await page.read('!!document.querySelector(".directions")')))
+  await picture(page, 'look')
+  await page.read('location.hash = "#/apps/twosome/preview"')
+  await until(async () => assert.match(await text(page), /Open site/))
   await page.click('.facts .button.dark')
   const site = await studio.page(await studio.target(({ url }) => url.startsWith('http://localhost:'), 'the site'))
   await until(async () => assert.match(await text(site), /Today, for both of you/))
@@ -204,4 +280,26 @@ async function madeUpApps(): Promise<void> {
   assert.equal(await studio.ended, 0, studio.says.all)
   cpSync(`${engine}.real`, engine)
   assert.ok(!existsSync(join(own, 'opened')))
+}
+
+/** Only for pictures: a made-up computer on which nothing is set up yet. */
+async function firstStart(start: ReturnType<typeof computer>['start'], env: NodeJS.ProcessEnv): Promise<void> {
+  env.STUDIO_DEMO = 'fresh'
+  const studio = start()
+  delete env.STUDIO_DEMO
+  const page = await studio.page(await studio.target(isStudio, 'Studio\'s page'))
+  await until(async () => assert.match(await text(page), /Three steps before your first app/))
+  await picture(page, 'start')
+  await page.read('location.hash = "#/setup/claude"')
+  await until(async () => assert.ok(await page.read('!!document.querySelector(".set-up")')))
+  await picture(page, 'install')
+  await page.click('[aria-label="Install Claude Code"]')
+  await until(async () => assert.match(await text(page), /Claude Code is on this computer/))
+  await page.read('document.querySelector("main").scrollTo(0, 0)')
+  await picture(page, 'setup')
+  await page.read('location.hash = "#/setup/chatgpt"')
+  await until(async () => assert.match(await text(page), /Sign in with ChatGPT/))
+  await picture(page, 'plan', 420, 900)
+  studio.child.kill('SIGTERM')
+  assert.equal(await studio.ended, 0, studio.says.all)
 }

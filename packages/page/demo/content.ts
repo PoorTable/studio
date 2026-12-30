@@ -14,6 +14,9 @@ export const SETTINGS: Settings = {
   limits: { costUsd: 20, minutes: 360, attempts: 3 },
 }
 
+/** A new Studio, where nobody has chosen a model. */
+export const UNCHOSEN: Settings = { ...SETTINGS, models: { questions: [], design: [], planning: [], tests: [], building: [] } }
+
 export const oneModel = (model: string): Settings => ({
   ...SETTINGS,
   localOnly: model === 'local',

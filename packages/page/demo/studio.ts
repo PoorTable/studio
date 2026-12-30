@@ -16,6 +16,7 @@ export interface DemoOptions {
   paceMs?: number
   /** From the made-up setup, so that both say the same. */
   models?: Studio['models']
+  defaults?: Settings
 }
 
 export const projectFolder = (name: string) => fileURLToPath(new URL(name, import.meta.url))
@@ -25,12 +26,11 @@ export function companiesOf(settings: Settings): string[] {
   return settings.localOnly ? [] : MODELS.filter(({ id, company }) => company && used.includes(id)).map(({ company }) => company!)
 }
 
-export function demoStudio({ apps, site, paceMs = 900, models = async () => MODELS }: DemoOptions): Studio {
+export function demoStudio({ apps, site, paceMs = 900, models = async () => MODELS, defaults = SETTINGS }: DemoOptions): Studio {
   const all = new Map(apps.map((app) => [app.id, app]))
   const listeners = new Set<(id: string) => void>()
   const waits = new Map<string, (given: Given) => void>()
   const ending = new AbortController()
-  let defaults = SETTINGS
   let lessons = LESSONS
 
   const app = (id: string) => all.get(id)!

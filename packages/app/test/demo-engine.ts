@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { usualApps } from '../../page/demo/apps.ts'
+import { UNCHOSEN } from '../../page/demo/content.ts'
 import { demoSetup } from '../../page/demo/setup.ts'
 import { serveSites, SITE_PAGES } from '../../page/demo/site.ts'
 import { demoStudio } from '../../page/demo/studio.ts'
@@ -27,6 +28,7 @@ const isFresh = process.env.STUDIO_DEMO === 'fresh'
 const setup = demoSetup({ isFresh })
 const studio = demoStudio({
   models: setup.models,
+  ...(isFresh && { defaults: UNCHOSEN }),
   site: sites.url,
   apps: isFresh ? [] : await Promise.all(usualApps(sites.url).map(async (app) => {
     const folder = join(apps, app.id)
