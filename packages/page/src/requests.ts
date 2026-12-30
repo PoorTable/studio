@@ -1,5 +1,5 @@
 // The form of everything the page may send. What doesn't fit never reaches Studio.
-import { Brief, MOST_TRIES, STAGES, type Action, type Settings } from '@studio/project'
+import { Brief, MOST_TRIES, STAGES, type Action, type Settings, type SetupAction } from '@studio/project'
 import { z } from 'zod'
 
 const text = z.string().trim().min(1).max(20_000)
@@ -27,6 +27,16 @@ export const SettingsBody = z.strictObject({
 export const NewAppBody = z.strictObject({ idea: text, settings: SettingsBody.optional() })
 
 export const LessonBody = z.strictObject({ title: z.string().trim().min(1).max(200), text })
+
+const id = z.string().regex(/^[a-z][a-z0-9-]{0,49}$/)
+
+/** No key has a place here. In the app, a key goes from the window to the app and never through this address. */
+export const SetupBody = z.discriminatedUnion('do', [
+  z.strictObject({ do: z.literal('install'), need: id }),
+  z.strictObject({ do: z.literal('sign-in'), model: id }),
+  z.strictObject({ do: z.literal('test'), model: id, test: z.enum(['fit', 'escape']), localModel: z.string().trim().min(1).max(200).nullable() }),
+  z.strictObject({ do: z.literal('stop'), what: z.enum(['install', 'sign-in', 'test']), of: id }),
+]) satisfies z.ZodType<SetupAction>
 
 export const ActionBody = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('answer'), answer: text.nullable() }),

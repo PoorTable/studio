@@ -1,4 +1,4 @@
-import type { Action, AppState, Settings, Studio } from '@studio/project'
+import type { Action, AppState, Settings, Setup, Studio } from '@studio/project'
 import { request, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http'
 import { servePage } from '../src/index.ts'
 
@@ -70,9 +70,9 @@ export const secretIn = ({ text }: Answer) => /<meta name="studio-secret" conten
 export const cookieIn = ({ headers }: Answer) => headers['set-cookie']?.[0]?.split(';')[0] ?? ''
 
 /** Serves the page for one test. `get` and `put` come from the page itself, in a browser that opened it properly. */
-export async function openPage(t: Cleanup, fake = fakeStudio()) {
+export async function openPage(t: Cleanup, fake = fakeStudio(), setup?: Setup) {
   const newAddresses: string[] = []
-  const page = await servePage(fake.studio, { onNewAddress: (url) => newAddresses.push(url) })
+  const page = await servePage(fake.studio, { setup, onNewAddress: (url) => newAddresses.push(url) })
   t.after(() => page.close())
   const address = new URL(page.url)
   const port = Number(address.port)

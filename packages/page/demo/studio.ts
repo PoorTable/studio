@@ -14,6 +14,8 @@ export interface DemoOptions {
   site: string
   /** How long one small step of the pretended work takes. */
   paceMs?: number
+  /** From the made-up setup, so that both say the same. */
+  models?: Studio['models']
 }
 
 export const projectFolder = (name: string) => fileURLToPath(new URL(name, import.meta.url))
@@ -23,7 +25,7 @@ export function companiesOf(settings: Settings): string[] {
   return settings.localOnly ? [] : MODELS.filter(({ id, company }) => company && used.includes(id)).map(({ company }) => company!)
 }
 
-export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
+export function demoStudio({ apps, site, paceMs = 900, models = async () => MODELS }: DemoOptions): Studio {
   const all = new Map(apps.map((app) => [app.id, app]))
   const listeners = new Set<(id: string) => void>()
   const waits = new Map<string, (given: Given) => void>()
@@ -181,7 +183,7 @@ export function demoStudio({ apps, site, paceMs = 900 }: DemoOptions): Studio {
   return {
     apps: () => [...all.values()].map(({ id, name, step, running, needsYou, changed }) => ({ id, name, step, running, needsYou, changed })),
     app: (id) => all.get(id),
-    models: async () => MODELS,
+    models,
     defaults: () => defaults,
     setDefaults: async (settings) => { defaults = settings },
     create: async (idea, settings = defaults) => {

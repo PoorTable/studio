@@ -23,9 +23,9 @@ export const oneModel = (model: string): Settings => ({
 const every = ['questions', 'design', 'planning', 'tests', 'building'] as const
 export const MODELS: ModelInfo[] = [
   { id: 'claude', label: 'Claude', company: 'Anthropic', problem: null, suggestedEnv: 'ANTHROPIC_API_KEY', suits: [...every] },
-  { id: 'chatgpt', label: 'ChatGPT', company: 'OpenAI', problem: 'Needs a program that isn\'t installed yet. Install it with: npm install -g @openai/codex', suggestedEnv: 'OPENAI_API_KEY', suits: null },
+  { id: 'chatgpt', label: 'ChatGPT', company: 'OpenAI', problem: 'ChatGPT needs Codex, which isn\'t installed yet.', suggestedEnv: 'OPENAI_API_KEY', suits: null },
   { id: 'deepseek', label: 'DeepSeek', company: 'DeepSeek', problem: null, suggestedEnv: 'DEEPSEEK_API_KEY', suits: [...every] },
-  { id: 'local', label: 'Local model', company: null, problem: null, suggestedEnv: null, suits: ['questions', 'design'], notes: ['Context is 8,192 tokens. Building needs at least 64,000. Restart Ollama with: OLLAMA_CONTEXT_LENGTH=64000 ollama serve'] },
+  { id: 'local', label: 'Local model', company: null, problem: null, suggestedEnv: null, suits: ['questions', 'design'], notes: ['Context is 8,192 tokens. Building needs at least 64,000. Raise the context length in Ollama\'s settings, or restart it with: OLLAMA_CONTEXT_LENGTH=64000 ollama serve'] },
 ]
 
 export const IDEA = 'A habit tracker for couples, so we can see each other’s week at a glance'

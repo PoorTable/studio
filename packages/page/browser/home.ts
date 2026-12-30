@@ -2,10 +2,11 @@ import type { TargetedEvent } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Picture } from './art.ts'
 import { choiceOf, changeChoices, isChosen, localId, localNames, onlyModel, theModel, whereItGoes } from './choices.ts'
-import { tell, type Overview, useModels } from './connection.ts'
+import { tell, type Overview, type SetupAnswer, useSetup } from './connection.ts'
 import { html } from './html.ts'
 import { Heading, Icon, Said, sendOnEnter } from './pieces.ts'
-import { appLink } from './route.ts'
+import { appLink, setupLink } from './route.ts'
+import { FirstSteps, progress } from './setup.ts'
 import type { Card } from './types.ts'
 import { need, standing, toCheck } from './words.ts'
 
@@ -13,15 +14,20 @@ const MIXED = 'as-set'
 let draft = ''
 
 export function Home({ home, fresh }: { home: Overview; fresh: boolean }) {
+  const answer = useSetup()
+  const { setup, models } = answer
+  const now = setup && models && progress(setup, models)
+  const mustSetUp = now && !(now.model && now.hasTools)
   return html`
     <main id="work" class="home">
-      <${NewApp} home=${home} fresh=${fresh} />
-      ${home.apps.length > 0 ? html`<${Apps} apps=${home.apps} />` : html`<${FirstTime} />`}
+      <${NewApp} home=${home} fresh=${fresh} answer=${answer} />
+      ${home.apps.length === 0 && now && !(now.model && now.hasTools && now.isTried) && html`<${FirstSteps} setup=${setup} models=${models} />`}
+      ${home.apps.length > 0 ? html`<${Apps} apps=${home.apps} />` : !mustSetUp && html`<${FirstTime} />`}
     </main>`
 }
 
-function NewApp({ home, fresh }: { home: Overview; fresh: boolean }) {
-  const { value: models, problem: noModels } = useModels(null)
+function NewApp({ home, fresh, answer }: { home: Overview; fresh: boolean; answer: SetupAnswer }) {
+  const { setup, models, problem: noModels } = answer
   const [idea, setIdea] = useState(draft)
   const [picked, setPicked] = useState<string | null>(null)
   const [localOnly, setLocalOnly] = useState(home.defaults.localOnly)
@@ -82,7 +88,7 @@ function NewApp({ home, fresh }: { home: Overview; fresh: boolean }) {
       </form>
       <div class="where">
         <span role="status">${models ? whereItGoes(settings, models) : (noModels ?? 'Looking for your models')}</span>
-        ${missing && html`<${Said} as="span" class="warn">${missing}<//>`}
+        ${missing && html`<${Said} as="span" class="warn">${missing}${setup && html` <a href=${setupLink(model)}>Set it up</a>`}<//>`}
         ${problem && html`<${Said} as="span" class="warn"><span role="alert">${problem}</span><//>`}
       </div>
     </section>`
