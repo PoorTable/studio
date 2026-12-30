@@ -133,6 +133,22 @@ test('what comes from the page is only called and expected, whatever way around 
     "await expect(expect(page).toHaveTitle('x')).rejects.toThrow()", 'with (page) { url() }', 'const tag = String.raw`${page}`',
     'const look = (undefined: object) => Object.entries(undefined)\n  look(page)', 'const look = (JSON: object) => JSON\n  look(page)', 'const helper = (it: object) => Object.entries(it)\n  helper.call(null, page)',
   ]) around(body)
+  // Plain data that is made to hold a function would hide what the function gets.
+  const reach = "(shown: any) => shown.evaluate('1')"
+  for (const body of [
+    `const steps: any[] = []\n  steps.push(${reach})\n  page.on('load', steps[0])`, `const steps: any[] = []\n  steps.unshift(${reach})\n  page.on('load', steps[0])`, `const steps: any = [1].concat((${reach}) as never)\n  page.on('load', steps.at(-1))`,
+    `const steps: any = new Array(1).fill(${reach})\n  page.on('load', steps[0])`, `const steps = new Map()\n  steps.set('a', ${reach})\n  page.on('load', steps.get('a'))`, `const steps: any = new Set()\n  steps.add(${reach})\n  for (const each of steps) page.on('load', each)`,
+    `const steps: any[] = [1]\n  steps.splice(0, 1, ${reach})\n  page.on('load', steps[0])`, `const steps: any = [1].with(0, (${reach}) as never)\n  page.on('load', steps[0])`, `const step: any = [1].reduce((all: any) => all, ${reach})\n  page.on('load', step)`,
+    `const step: any = [1].reduceRight((all: any) => all, (${reach}) as never)\n  page.on('load', step)`, `const steps: any[] = []\n  steps.push([${reach}])\n  page.on('load', steps[0][0])`, `const steps: any[] = []\n  steps.push({ a: ${reach} })\n  page.on('load', steps[0].a)`,
+    `const box: any = {}\n  box.step = ${reach}\n  page.on('load', box.step)`, `const box: any = Object.assign({}, { step: ${reach} })\n  page.on('load', box.step)`, `let step: any = 1\n  const set = () => { step = ${reach} }\n  set()\n  page.on('load', step)`,
+    `const [step = ${reach}] = [1].slice(1) as any[]\n  page.on('load', step)`, `const { step = ${reach} } = JSON.parse('{}')\n  page.on('load', step)`, `const steps: any = Object.values({ a: ${reach} })\n  page.on('load', steps[0])`, `const steps: any = Object.fromEntries([['a', ${reach}]])\n  page.on('load', steps.a)`,
+    `const step: any = [1].map(() => ${reach})\n  page.on('load', step.at(0)!)`, `const step: any = [1].flatMap(() => [${reach}])\n  page.on('load', step[0])`, `const steps: any = Array.from([1], () => ${reach})\n  page.on('load', steps[0])`, `const steps: any = Array.of(${reach})\n  page.on('load', steps[0])`,
+    `const steps: any[] = []\n  steps.push(() => 5)\n  await expect.poll(steps[0]).toBe(5)`, `const [step] = await Promise.all([${reach}])\n  page.on('load', step)`, `const step: any = [${reach}].find(Boolean)\n  page.on('load', step)`,
+    // Methods of JavaScript itself hold on to what others give them.
+    'const box: any = { length: 0, asymmetricMatch: [].push }\n  expect(page).toEqual(box)\n  Object.entries(box[0])', 'const { push } = [] as any\n  const box: any = { length: 0, asymmetricMatch: push }\n  expect(page).toEqual(box)', "const box: any = new Set()\n  box.asymmetricMatch = box.add\n  expect(page).toEqual(box)",
+    "const box: any = { length: 0, then: [].push }\n  await box", "const box: any = { length: 0, asymmetricMatch: [][\"push\"] }\n  expect(page).toEqual(box)", 'const box = { page }\n  const { valueOf: give } = box as any', "const box: any = { asymmetricMatch: Array.of }\n  expect(page).toEqual(box)",
+    "const box: any = [{ push: 1 }, []]\n  page.on('load', box[1].push)", "let box: any = { push: 1 }\n  box = []\n  page.on('load', box.push)",
+  ]) refuses(t, `${HEAD}test('R1.1: a', async ({ page }) => {\n  ${body}\n})\n`, /would keep this function|also a method of lists|can't be followed|Give each name|is a function\. Call it|Use \w+(?:\.\w+)? directly|two things to do|Of Object, tests use only|from the inside|only for … of/)
   around('Object.entries(kept!)', 'let kept: object | undefined\ntest.beforeEach(async ({ page }) => { kept = page })\n')
   around("await test.step('x', async (step) => { step.skip() })")
 })
@@ -264,6 +280,39 @@ test('R1.2: b', async ({ page }) => {
 })
 ` })
   assert.deepEqual(readTests(join(folder, 'now'), join(folder, 'before'), ['R1.1']).tests.map(({ positives }) => positives), [[3, 8], []])
+})
+
+test('only what the page shows counts, and neither the clock nor chance', (t) => {
+  const positives = (body: string, start = '') => {
+    const folder = tempFolder(t)
+    write(folder, { 'now/R1.spec.ts': `${HEAD}${start}test('R1.4: a', async ({ page }) => {\n  await page.goto('/')\n  ${body}\n})\n` })
+    const { tests, problems: found } = readTests(join(folder, 'now'), join(folder, 'before'), [])
+    assert.deepEqual(found, [], body)
+    return tests[0]!.positives.length
+  }
+  const late = 'Date.now() > 1798000000000'
+  for (const body of [
+    'expect(Date.now()).toBeGreaterThan(1798000000000)', 'expect(Math.random()).toBeGreaterThan(0.5)', 'expect(new Date().getTime()).toBeGreaterThan(5)', `expect(${late}).toBe(true)`, 'expect(1).toBe(1)', 'await expect.poll(() => Date.now()).toBeGreaterThan(5)', 'expect(Date()).toContain("2027")',
+    "expect(new Intl.DateTimeFormat('en').format()).toContain('2027')", "expect(['x'].map(Date)[0]).toContain('2027')", 'const now = () => Date.now()\n  expect(now()).toBeGreaterThan(5)', 'const all: number[] = []\n  all.push(Date.now())\n  expect(all[0]).toBeGreaterThan(5)', 'expect({ at: Date.now() }).toEqual({ at: 5 })',
+    "const all = [await page.title()]\n  all.push(String(Date.now()))\n  expect(all.at(-1)).toContain('17')", 'expect(Date.now() + (await page.title()).length).toBeGreaterThan(5)', "expect(Date.parse((await page.goto('/'))!.headers().date!)).toBeGreaterThan(5)", 'let isLate = false\n  if (Date.now() > 5) isLate = true\n  expect(isLate).toBe(true)',
+    // The page is real, and the clock decides what is looked for or whether.
+    `await expect(page.getByText(${late} ? 'Home' : 'zzz')).toBeVisible()`, `const name = ${late} ? 'Home' : 'zzz'\n  await expect(page.getByText(name)).toBeVisible()`, `await expect(page.getByRole('heading')).toHaveText(${late} ? 'Home' : 'zzz')`, `if (${late}) await expect(page.getByText('Home')).toBeVisible()`,
+    `if (Date.now() < 5) throw new Error('x')\n  await expect(page.getByText('Home')).toBeVisible()`.replace("new Error('x')", "'x'"), `if (${late}) return\n  await expect(page.getByText('zzz')).toBeVisible()`, `${late} && await expect(page.getByText('Home')).toBeVisible()`, "await expect(page.getByText(['zzz', 'Home'].at(Math.round(Math.random()))!)).toBeVisible()",
+    'expect(await page.getByRole("link").count()).toBeGreaterThan(1798000000000 - Date.now())', 'await expect(page.getByRole("link")).toHaveCount(Math.max(1, 1798000000000 - Date.now()))', 'await expect(page.getByRole("link").nth(Math.round(Math.random()))).toBeVisible()',
+    'await expect(page.getByText("Home")).toBeVisible({ timeout: Date.now() - 1798000000000 })',
+    `await page.getByRole('link', { name: ${late} ? 'About' : 'Home' }).click()\n  await expect(page.getByText('About us')).toBeVisible()`, `await page.goto(\`/\${${late} ? 'about' : ''}\`)\n  await expect(page.getByText('About us')).toBeVisible()`,
+    `const pick = () => { if (${late}) return 'Home'; return 'zzz' }\n  await expect(page.getByText(pick())).toBeVisible()`, `await open(page)\n  await expect(page.getByText('About us')).toBeVisible()`,
+  ]) assert.equal(positives(body, `const open = async (page) => { await page.goto(\`/\${${late} ? 'about' : ''}\`) }\n`), 0, body)
+  for (const body of [
+    // Made up by the clock and by chance, and then seen on the page.
+    "const name = `Read ${Date.now()}`\n  await page.getByLabel('Name').fill(name)\n  await expect(page.getByText(name)).toBeVisible()", "const name = 'Read ' + Math.floor(Math.random() * 1000)\n  await expect(page.getByRole('listitem')).toHaveText(name)",
+    "const today = new Date().toISOString().slice(0, 10)\n  expect(await page.getByRole('main').textContent()).toContain(today)", "const today = new Date().toLocaleDateString('en')\n  expect((await page.getByRole('main').innerText()).includes(today)).toBe(true)", "expect(await page.getByLabel('Year').inputValue()).toBe(String(new Date().getFullYear()))",
+    "expect(Number((await page.getByTestId('total').textContent())!.replace('€', ''))).toBe(3)", 'expect(await page.getByRole("listitem").count()).toBeGreaterThan(0)', 'expect(await page.getByRole("listitem").all()).toHaveLength(2)', 'await expect.poll(async () => (await page.getByRole("listitem").allTextContents()).length).toBe(2)',
+    'await expect.poll(() => page.getByRole("listitem").count()).toBe(2)', "let asked = ''\n  page.on('dialog', async (dialog) => { asked = dialog.message(); await dialog.accept() })\n  expect(asked).toBe('Sure?')", 'let isOpen = false\n  page.on("popup", () => { isOpen = true })\n  expect(isOpen).toBe(true)',
+    "const said: string[] = []\n  page.on('dialog', (dialog) => { said.push(dialog.message()) })\n  expect(said).toContain('Sure?')", 'let seen = 0\n  for (const row of await page.getByRole("listitem").all()) { if (await row.isVisible()) seen += 1 }\n  expect(seen).toBe(2)', 'let seen = 0\n  if (await page.getByText("x").isVisible()) seen++\n  expect(seen).toBe(1)',
+    "const texts = await page.getByRole('listitem').allTextContents()\n  expect(texts.map((each) => each.trim()).toSorted()).toEqual(['a', 'b'])", "const labels = { add: 'Add', delete: 'Delete', map: 'Map' }\n  const { map } = labels\n  await expect(page.getByText(labels.add).or(page.getByText(map))).toBeVisible()",
+    "const sizes = ['1.4', '2.6'].map(Number).map(Math.round)\n  await expect(page.getByText(String(sizes.reduce((sum, each) => sum + each, 0)))).toBeVisible()", "const day = new Date()\n  if (day.getDay() === 0) day.setDate(day.getDate() + 1)\n  await page.getByLabel('Day').fill('x')\n  await expect(page.getByText('Booked')).toBeVisible()",
+  ]) assert.equal(positives(body), 1, body)
 })
 
 test('a test that only says what is missing is refused, if this task writes it', (t) => {

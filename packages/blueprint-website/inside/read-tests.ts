@@ -25,7 +25,7 @@ const FOLDER = 'tests/acceptance'
 const FROM_SUPPORT = ['expect', 'followMenu', 'test']
 const FIXTURES = ['page', 'context', 'browser']
 const CALLS = ['describe', 'beforeEach', 'step']
-const ONLY_MISSING = "expects only that something is missing or what the address is, and a broken page passes that too. Add what a visitor sees once the criterion is true, such as await expect(page.getByText('…')).toBeVisible()."
+const ONLY_MISSING = "expects only that something is missing or what the address is, which is true on a broken page too, or something that depends on the clock, on chance or on the test itself. Add what a visitor sees once the criterion is true, such as await expect(page.getByText('…')).toBeVisible()."
 const LATER = 'Use await, and let the test fail.'
 
 /** The tests in `now`, and why some can't count. `before` has the files as they were, and `own` the criteria that this task may write tests for. */
