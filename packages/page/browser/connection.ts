@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { eventsIn } from './read-events.ts'
 import { isSecret, withSecret } from './secret.ts'
-import type { Card, Lesson, ModelInfo, PageApp, Settings } from './types.ts'
+import type { Card, Lesson, ModelInfo, PageApp, Settings, SetupState } from './types.ts'
 
 export interface Overview { apps: Card[]; defaults: Settings }
 /** `lost`: trying again by itself. `ended`: Studio doesn't know this page any more, and wants a new address. */
@@ -97,3 +97,29 @@ export function useAnswer<T>(path: string, again: unknown = null): { value: T | 
 
 export const useModels = (again: unknown) => useAnswer<ModelInfo[]>('/api/models', again)
 export const useLessons = () => useAnswer<{ lessons: Lesson[]; problem: string | null }>('/api/lessons')
+
+export interface SetupAnswer { setup: SetupState | null; models: ModelInfo[] | null; problem: string | null; reload(): Promise<void> }
+
+/** The models and what they still need. Asks each second while something runs, and again when the user comes back from elsewhere. */
+export function useSetup(): SetupAnswer {
+  const models = useAnswer<ModelInfo[]>('/api/models')
+  // Null for good when Studio was started without it.
+  const setup = useAnswer<SetupState>('/api/setup')
+  const reload = async () => { await Promise.all([setup.reload(), models.reload()]) }
+  const work = [...setup.value?.needs.map((need) => need.work) ?? [], ...setup.value?.models.map(({ plan }) => plan?.work ?? null) ?? []]
+  const isBusy = work.some((each) => each?.is === 'running' || each?.is === 'elsewhere') || Boolean(setup.value?.models.some(({ tests }) => tests.fit?.isRunning || tests.escape?.isRunning))
+  useEffect(() => {
+    if (!isBusy) return
+    const timer = setInterval(() => void setup.reload(), 1000)
+    return () => {
+      clearInterval(timer)
+      void models.reload() // Whatever ended may have made a model ready.
+    }
+  }, [isBusy])
+  useEffect(() => {
+    const back = () => void reload()
+    addEventListener('focus', back)
+    return () => removeEventListener('focus', back)
+  }, [])
+  return { setup: setup.value, models: models.value, problem: models.problem, reload }
+}

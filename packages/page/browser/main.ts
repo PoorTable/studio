@@ -28,7 +28,7 @@ function Studio() {
   const screen = () => {
     if (route.page === 'home') return html`<${Home} home=${home} fresh=${route.fresh} />`
     if (route.page === 'lessons') return html`<${LessonsScreen} home=${home} />`
-    if (route.page === 'models' && route.id === null) return html`<${ModelsScreen} key="" home=${home} app=${null} />`
+    if (route.page === 'models' && route.id === null) return html`<${ModelsScreen} key="" home=${home} app=${null} setup=${route.setup} />`
     if (app === undefined) return html`<p class="opening" role="status">Opening the app</p>`
     if (app === null) return html`<main id="work" class="home"><section class="start"><${Heading} class="title">This app isn't here<//><p>It may have been moved or removed. <a href="#/">See all your apps</a></p></section></main>`
     if (route.page === 'models') return html`<${ModelsScreen} key=${app.id} home=${home} app=${app} />`

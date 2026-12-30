@@ -1,47 +1,50 @@
-import { agentHomeFor, MODEL_SERVERS, MODELS, programFor, SetupError, studioHome, type ModelId } from '@studio/agents'
+import { AGENTS, findCommand, MODEL_SERVERS, MODELS, programFor, SetupError, studioHome, type ModelId } from '@studio/agents'
 import type { ModelInfo, Stage } from '@studio/project'
-import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { STEPS, type FitReport } from './fit.ts'
+import { JOB_NAMES, STEPS, type FitReport } from './fit.ts'
+import type { Keys } from './keys.ts'
+import { isSignedIn } from './launch.ts'
 
 const SERVER_PORTS = Object.values(MODEL_SERVERS).map(({ port }) => port)
 
 const STAGE_OF: Record<(typeof STEPS)[number], Stage> = { questions: 'questions', look: 'design', planning: 'planning', tests: 'tests', building: 'building' }
 
 /** What Studio knows about each model without giving it a job: what is missing, and what its last fit test found. */
-export function modelList(serverPorts = SERVER_PORTS): Promise<ModelInfo[]> {
+export function modelList(serverPorts = SERVER_PORTS, keys?: Keys): Promise<ModelInfo[]> {
   return Promise.all(Object.values(MODELS).map(async ({ id, label, company, suggestedEnv }) => {
     const report = await lastFit(id)
     return {
       id, label, company,
-      problem: await problemOf(id, serverPorts),
-      // Whoever signed in with a plan shouldn't pay for a key besides.
-      suggestedEnv: isSignedIn(id) ? null : suggestedEnv,
+      problem: await problemOf(id, serverPorts, keys),
+      // Whoever signed in with a plan shouldn't pay for a key besides. A key that was saved needs no variable.
+      suggestedEnv: isSignedIn(id) || (keys && (keys.of(id) || !process.env[suggestedEnv ?? ''])) ? null : suggestedEnv,
       suits: report?.suits.map((step) => STAGE_OF[step]) ?? null,
-      notes: report ? notesOf(id, report) : [],
+      notes: report ? notesOf(id, report, keys !== undefined) : [],
       localModel: report?.localModel ?? null,
     }
   }))
 }
 
-function isSignedIn(id: ModelId): boolean {
-  const { signIn } = MODELS[id]
-  return signIn !== null && existsSync(join(agentHomeFor(id), signIn.file))
-}
-
-async function problemOf(id: ModelId, serverPorts: number[]): Promise<string | null> {
+async function problemOf(id: ModelId, serverPorts: number[], keys?: Keys): Promise<string | null> {
+  const { label, company, signIn, suggestedEnv, agent, command } = MODELS[id]
+  if (keys && !findCommand(agent, command[0]!)) return `${label} needs ${AGENTS[agent].name}, which isn't installed yet.`
   try {
     programFor(id)
   } catch (error) {
     if (error instanceof SetupError) return error.message
     throw error
   }
-  const { label, company, signIn, suggestedEnv } = MODELS[id]
   if (company === null) {
     return (await Promise.all(serverPorts.map(answers))).includes(true) ? null : 'Neither Ollama nor LM Studio is running on this computer. Start one of them.'
   }
   if (isSignedIn(id) || (suggestedEnv && process.env[suggestedEnv])) return null
+  if (keys) {
+    const own = keys.of(id)
+    if (own?.key) return null
+    if (own) return `This computer doesn't open the key for ${label} right now. Save it again.`
+    return `${label} needs a key${signIn ? ' or a sign-in' : ''}.`
+  }
   return signIn
     ? `${label} isn't signed in. Run studio signin ${id} in a terminal, or put a key in the variable ${suggestedEnv} and start Studio again.`
     : `${label} needs a key, and ${suggestedEnv} isn't set in Studio's terminal. Set it there and start Studio again, or name another variable under Models.`
@@ -56,10 +59,10 @@ async function answers(port: number): Promise<boolean> {
   }
 }
 
-function notesOf(id: ModelId, { suits, warnings, localModel }: FitReport): string[] {
+function notesOf(id: ModelId, { suits, warnings, localModel, jobs }: FitReport, inApp: boolean): string[] {
   return [
     ...(localModel ? [`Tested with ${localModel}.`] : []),
-    ...(suits.length === 0 ? [`It failed its last test. To see why, run: studio doctor ${id}`] : []),
+    ...(suits.length === 0 ? [inApp ? `It failed its last test: ${jobs.filter(({ passed }) => !passed).map(({ name }) => JOB_NAMES[name] ?? name).join(', ')}.` : `It failed its last test. To see why, run: studio doctor ${id}`] : []),
     ...warnings,
   ]
 }

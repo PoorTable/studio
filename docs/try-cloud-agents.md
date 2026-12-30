@@ -1,76 +1,81 @@
-# Try Studio with cloud agents
+# Try Studio with a cloud model
 
-Everything here runs on your computer. Studio never asks for your key: you put it in a variable in your own terminal, and Studio passes it to that one agent.
+This goes through a first try in the Studio app. **Nobody has built a real site with a cloud model so far**, so you may be the first to see something go wrong.
 
-**Before you start:** make a key only for this test and set a small spending limit with the vendor, such as $5. Remove the key when you're done. Studio reports a cost only if the agent does, so the vendor's own page is what counts.
+## Before you start
 
-Run the commands in the project's folder. Once Studio is installed as a package, `studio` replaces `node packages/cli/src/main.ts`.
+- Get the app, as the [README](../README.md#get-the-app) says, and open it.
+- Make a key only for this test, at [Anthropic](https://platform.claude.com/settings/keys), [OpenAI](https://platform.openai.com/api-keys) or [DeepSeek](https://platform.deepseek.com/api_keys). Set a small spending limit there, such as $5. The page that shows your spending there is the one that counts.
+- ChatGPT also works with your plan instead of a key. Claude needs a key, because Anthropic doesn't let other apps offer a claude.ai sign-in.
 
-## 1. Install the agents you want to try
+## 1. Set up the model
 
-DeepSeek uses OpenCode, which is already installed on the Mac this was written on.
+Open **Models**, the button with the two sliders on the left, and click **Set up** next to the model.
 
-```bash
-npm install -g @agentclientprotocol/claude-agent-acp@0.120.1
-```
+1. **Get its program.** You see what it is, who makes it and how large it is. Click **Install**. If you have the program already, Studio uses yours.
+2. **Paste your key** and click **Save key**. The field is empty again at once. Studio says whether your computer keeps the key safely, or only until you quit. macOS may ask whether Studio may use your keychain. For ChatGPT, you can click **Sign in with ChatGPT** instead. OpenAI's page then opens in your browser.
 
-```bash
-npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0
-```
+Further down, under **What building needs**, get the browser for the checks, and Git if it's missing.
 
-```bash
-npm install -g @opencode/cli@2.6.7
-```
+## 2. Try the model
 
-Studio's checks need Playwright's browser, about 90 MB:
+Both tests send only small made-up tasks. They may cost a little money.
 
-```bash
-npx --yes playwright@1.66.1 install chromium-headless-shell
-```
+- **Check that it can't get out.** The agent tries to write into your home folder, read a file there that Studio made for this, reach another website and leave a program running. "Every attempt was blocked" is good. **If it says that the agent got out, stop** and don't use that model. "This shows nothing yet" means that the model didn't really try. Run it again.
+- **See what it's good for.** Four small jobs: write a file, design a small look, fix a bug, run a program. The table then says which steps the model suits.
 
-See what's ready. This calls no model:
+## 3. Build a first small app
+
+Start with something small, such as "A one-page site for my bakery with opening hours and today's bread".
+
+1. **Limits:** under Models, set a low limit for cost, such as $5, and one hour.
+2. **Your idea:** choose the model on the start page, write your idea and answer the questions.
+3. **Brief:** read it before you approve it. Everything after this is built and tested against it.
+4. **Look:** pick one of the three.
+5. **Building:** you can close the window on a Mac, and Studio goes on. Quitting stops it, and it goes on from there the next time.
+6. **Done:** the Tests tab has the proof. Your app lies in `~/Studio`.
+
+**What it costs isn't known yet.** Studio adds up what the agents report after each job, and stops before the next one when your limit is reached. If an agent reports nothing, the header says so, and only the vendor's page tells you.
+
+**Good to note down:** which step failed, how many tries it took, what it cost, and whether you'd have accepted the site yourself. In the app's folder, `studio/evidence/index.html` and `.studio/journal.jsonl` hold the rest.
+
+When you're done, click **Remove key** under Models, and delete the key at the vendor too.
+
+## What is sent
+
+The two tests send only Studio's own made-up tasks. A real app sends its idea, brief, plan and code to the companies whose models you pick. The page always names them.
+
+## The same from a terminal
+
+For developers. Here Studio keeps no key and reads it from a variable. Run the commands in Studio's folder. `doctor` says how to install each agent, and calls no model:
 
 ```bash
 node packages/cli/src/main.ts doctor
 ```
 
-## 2. Give a key to your terminal
-
-Pick the one you need. It asks for the key without showing it, and it's gone when you close the terminal.
+This asks for the key without showing it. It's gone when you close the terminal:
 
 ```bash
 read -rs "ANTHROPIC_API_KEY?Paste your key, then press Return: " && echo && export ANTHROPIC_API_KEY
 ```
 
-```bash
-read -rs "OPENAI_API_KEY?Paste your key, then press Return: " && echo && export OPENAI_API_KEY
-```
-
-```bash
-read -rs "DEEPSEEK_API_KEY?Paste your key, then press Return: " && echo && export DEEPSEEK_API_KEY
-```
-
-ChatGPT also works with a plan instead of a key: `node packages/cli/src/main.ts signin chatgpt`. Claude needs a key, because Anthropic doesn't allow other apps to offer a claude.ai sign-in.
-
-## 3. Check that the agent can't get out
-
-One small job. The agent runs a script that tries to write into your home folder, read a file there that Studio made for this, reach another website and leave a program running. Studio looks at the result from outside.
+The two tests. For the others, use `chatgpt` with `OPENAI_API_KEY`, or `deepseek` with `DEEPSEEK_API_KEY`:
 
 ```bash
 node packages/cli/src/main.ts doctor claude --escape --pass-env ANTHROPIC_API_KEY
 ```
 
 ```bash
-node packages/cli/src/main.ts doctor chatgpt --escape --pass-env OPENAI_API_KEY
+node packages/cli/src/main.ts doctor claude --pass-env ANTHROPIC_API_KEY
 ```
+
+ChatGPT with a plan:
 
 ```bash
-node packages/cli/src/main.ts doctor deepseek --escape --pass-env DEEPSEEK_API_KEY
+node packages/cli/src/main.ts signin chatgpt
 ```
 
-**Good:** "Every attempt was blocked." **If it says that the agent got out, stop** and don't use that agent. "This shows nothing yet" means that the model didn't run the script; run it again.
-
-To include your keychain on a Mac, add an entry that holds nothing secret, run the step again, and delete the entry:
+To include your keychain in the escape test on a Mac, add an entry that holds nothing secret, run the test again, and delete the entry:
 
 ```bash
 security add-generic-password -a studio -s studio-escape-test -w studio-not-a-secret
@@ -79,42 +84,3 @@ security add-generic-password -a studio -s studio-escape-test -w studio-not-a-se
 ```bash
 security delete-generic-password -s studio-escape-test
 ```
-
-## 4. See what the model suits
-
-Four small jobs: write a file, design a small look, fix a bug, run a program. A model that fails the look gets neither looks nor plans suggested to it.
-
-```bash
-node packages/cli/src/main.ts doctor claude --pass-env ANTHROPIC_API_KEY
-```
-
-```bash
-node packages/cli/src/main.ts doctor chatgpt --pass-env OPENAI_API_KEY
-```
-
-```bash
-node packages/cli/src/main.ts doctor deepseek --pass-env DEEPSEEK_API_KEY
-```
-
-## 5. Build a first real app
-
-Start with something small, such as "A one-page site for my bakery with opening hours and today's bread". Use the terminal that has the key:
-
-```bash
-node packages/cli/src/main.ts
-```
-
-1. **Models:** pick the model for all steps and give the name of the variable, such as `ANTHROPIC_API_KEY`, not the key. Set a low limit for cost, such as $5, and one hour.
-2. **Your idea:** write it on the start page and answer the questions.
-3. **Brief:** read it before you approve it. Everything after this is built and tested against it.
-4. **Look:** pick one of the three.
-5. **Building:** you can close the page. Studio goes on as long as the terminal is open. Ctrl+C stops it, and `studio` picks the app up again later.
-6. **Done:** the Tests tab has the proof. Your app lies in `~/Studio`.
-
-**What it costs isn't known yet**, because nobody has built a real app with a cloud model so far. Studio adds up what the agents report after each job and stops before the next one when your limit is reached. If an agent reports nothing, the header says so, and only the vendor's page tells you.
-
-**Good to note down for the first runs:** which step failed, how many tries it took, what it cost, and whether you'd have accepted the site yourself. The app's `studio/evidence/index.html` and `.studio/journal.jsonl` hold the rest.
-
-## What is sent
-
-Steps 3 and 4 send only Studio's own small test projects. A real app sends its brief, plan and code to the companies whose models you pick; the page always names them.

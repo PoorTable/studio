@@ -1,4 +1,4 @@
-import { ActionError, type Studio } from '@studio/project'
+import { ActionError, type Setup, type Studio } from '@studio/project'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -9,7 +9,7 @@ import { sendEvidence } from './evidence.ts'
 import { loadPageFiles } from './files.ts'
 import { guardFor } from './guard.ts'
 import { refusalPage, STYLE_HASH } from './refusal-page.ts'
-import { ActionBody, LessonBody, NewAppBody, SettingsBody } from './requests.ts'
+import { ActionBody, LessonBody, NewAppBody, SettingsBody, SetupBody } from './requests.ts'
 
 const HEADERS = {
   'content-security-policy': [
@@ -27,6 +27,8 @@ const HEADERS = {
 }
 
 export interface PageOptions {
+  /** What the page may install, sign in to and test. Without it, the page offers none of that. */
+  setup?: Setup
   port?: number
   /** Gets the next address each time one was used, for a user whose browser lost its way in. */
   onNewAddress?(url: string): void
@@ -64,6 +66,7 @@ export async function servePage(studio: Studio, options: PageOptions = {}): Prom
       if (area === 'api' && rest.length === 0) {
         if (name === 'events') return events.follow(response, new URLSearchParams(query).get('app'))
         if (name === 'models') return sendJson(response, 200, await studio.models())
+        if (name === 'setup' && options.setup) return sendJson(response, 200, await options.setup.state())
         if (name === 'lessons') return sendJson(response, 200, studio.lessons())
       }
       throw notFound()
@@ -76,6 +79,10 @@ export async function servePage(studio: Studio, options: PageOptions = {}): Prom
     if (method === 'POST' && name === 'apps' && rest.length === 2 && rest[1] === 'act') {
       const { id } = existing(rest[0]!)
       await studio.act(id, await readBody(request, ActionBody))
+      return done()
+    }
+    if (method === 'POST' && name === 'setup' && rest.length === 0 && options.setup) {
+      await options.setup.act(await readBody(request, SetupBody))
       return done()
     }
     if (method === 'PUT' && name === 'defaults' && rest.length === 0) {

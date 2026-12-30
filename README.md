@@ -26,15 +26,16 @@ What has been tried so far, and what hasn't:
 | | |
 |---|---|
 | The whole way from one sentence to a finished site | Tested with a scripted agent, not yet with a cloud model |
-| Claude, ChatGPT and DeepSeek | The connection is built and tested with stand-ins. No real run yet |
+| Claude, ChatGPT and DeepSeek | The connection is built and tested with stand-ins. **No cloud model has built a real site with Studio yet** |
+| Setting up by clicking | Tested with made-up keys and stand-ins for the downloads. Not yet with a real key |
 | A small local model (qwen3:8b on a Mac with 16 GB) | Writes a good brief. Too weak for the later steps |
 | macOS | Developed and tested here |
 | Linux (Ubuntu) | Tested with every change, without a real agent |
 | Windows | Doesn't work |
 
-## Install the app
+## Get the app
 
-Studio is an app with a window of its own, for macOS and Linux. It brings its own Node, so you only need Git. There is no download yet, so build it once, with [Node](https://nodejs.org) 24.5 or newer:
+Studio is an app with a window of its own, for macOS and Linux. There is no download yet, so someone has to build it once. That takes [Git](https://git-scm.com), [Node](https://nodejs.org) 24.5 or newer, and these two commands:
 
 ```bash
 git clone https://github.com/PoorTable/studio.git
@@ -48,62 +49,38 @@ Then open the `.dmg` in `build` and drag Studio into your Applications. On Linux
 
 A copy that you build is signed only for your own computer. On another Mac, macOS refuses to open it at first.
 
-## Install for the command line
+## Set it up
 
-For developers and build servers. You need [Node](https://nodejs.org) 24.5 or newer, Git, and macOS or Linux. On Linux, also follow [docs/linux.md](docs/linux.md).
+From here on, you only click. The first start shows three steps:
 
-```bash
-git clone https://github.com/PoorTable/studio.git
-```
+![The start page with the three steps](docs/pictures/start.png)
 
-```bash
-cd studio && npm ci
-```
+1. **Set up a model.** Pick one, install its program with a click, and paste your key.
+2. **Get what building needs.** That is a browser for the checks, about 90 MB, and Git if you don't have it.
+3. **Try the model**, if you like. A short test shows what it's good for, and another checks that it can't get out of its limits.
 
-```bash
-npx --yes playwright@1.66.1 install chromium-headless-shell
-```
+Before each click, Studio shows what it gets, from whom and how large it is. Before a test, it says who receives something and that it may cost money.
 
-The app needs this one too. It gets the browser that runs the checks, about 90 MB.
+![Setting up Claude: its program is there, and the field for the key is still empty](docs/pictures/setup.png)
 
-Then see what is ready on your computer. This calls no model:
+| | Its program | Download | You pay with | Your project's text goes to |
+|---|---|---|---|---|
+| Claude | Claude Code | 170 to 180 MB | Your Anthropic key | Anthropic |
+| ChatGPT | Codex | 150 to 170 MB | Your OpenAI key or your ChatGPT plan | OpenAI |
+| DeepSeek | OpenCode | 110 to 520 MB, by system | Your DeepSeek key | DeepSeek |
+| Local model | OpenCode, with Ollama or LM Studio | the same, and the model | Nothing | Nobody |
 
-```bash
-node packages/cli/src/main.ts doctor
-```
-
-## Choose a model
-
-Studio works through agents that you install yourself. `doctor` shows the command for each.
-
-| | Agent | Costs | Your project's text goes to |
-|---|---|---|---|
-| Claude | Claude Code, through `claude-agent-acp` | Your Anthropic API key | Anthropic |
-| ChatGPT | Codex, through `codex-acp` | Your OpenAI API key or your plan | OpenAI |
-| DeepSeek | OpenCode | Your DeepSeek API key | DeepSeek |
-| Local model | OpenCode with Ollama or LM Studio | Nothing | Nobody |
-
-Studio never asks for a key and never saves one. You put it in a variable in the terminal that starts Studio, and Studio passes it only to the agent that needs it. [docs/try-cloud-agents.md](docs/try-cloud-agents.md) goes through it step by step, with a test of what each model is good at.
+**Your key** is encrypted with your computer's own key store. If there is none, Studio keeps the key only until you quit, and says so. It gives the key only to the program of that model and never shows it again. Make a key just for Studio, and set a small spending limit with the vendor.
 
 A local model needs a window of at least 64,000 tokens to build. Smaller ones can still do the questions and the brief, and you can choose a different model for each step.
 
-## Start
+[docs/try-cloud-agents.md](docs/try-cloud-agents.md) goes through a first try with a cloud model.
 
-Open the app. Closing its window on a Mac leaves Studio working, and quitting stops every job first. From the command line, Studio opens in your browser instead:
+## Use it
 
-```bash
-node packages/cli/src/main.ts
-```
-
-Your apps lie in `~/Studio`, Studio's own files in `~/.studio`.
+Describe your idea on the start page. Closing the window on a Mac leaves Studio working, and quitting stops every job first. Your apps lie in `~/Studio`, Studio's own files in `~/.studio`.
 
 You set a limit for cost and time per app. Agents report their cost only after each job, so a job that is running can go over it. The spending limit in your account with the vendor is the one that counts.
-
-To check a finished app without any AI, run this in its folder:
-
-```bash
-node /path/to/studio/packages/cli/src/main.ts check
-```
 
 ## How it works
 
@@ -118,7 +95,27 @@ node /path/to/studio/packages/cli/src/main.ts check
 
 ## What leaves your computer
 
-Only what an agent sends to the company whose model you picked: the idea, the brief, the plan and the code of that app. The page always names these companies. With "local only", nothing does. Studio itself has no telemetry and no account. Building downloads the website's packages from npm.
+Only what an agent sends to the company whose model you picked: the idea, the brief, the plan and the code of that app. The page always names these companies. With "local only", nothing does. Studio itself has no telemetry and no account. Installing a program and building get packages from npm, and the browser for the checks comes from Playwright.
+
+## For developers
+
+Studio also runs from a terminal, and then opens in your browser. There it keeps no key: it takes one from a variable of the terminal.
+
+```bash
+node packages/cli/src/main.ts
+```
+
+This shows what is ready on your computer, and calls no model:
+
+```bash
+node packages/cli/src/main.ts doctor
+```
+
+To check a finished app without any AI, run this in its folder:
+
+```bash
+node /path/to/studio/packages/cli/src/main.ts check
+```
 
 ## Read more
 

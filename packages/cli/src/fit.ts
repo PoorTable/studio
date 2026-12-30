@@ -26,10 +26,12 @@ export interface FitReport {
   costUsd: number | null
 }
 
+export const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', look: 'Design a small look', edit: 'Fix a bug', run: 'Run a program' }
+
 const JOB_LIMIT_MS = 5 * 60_000
 
 /** Gives a model a few small jobs and says which of Studio's steps it suits. Studio looks at the files, not at what the agent says. */
-export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, onJob?: (job: FitJob) => void): Promise<FitReport> {
+export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, onJob?: (job: FitJob) => void, inApp = false): Promise<FitReport> {
   const jobs: FitJob[] = []
   const refused = refusalList()
   let costUsd: number | null = null
@@ -40,7 +42,7 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
     if (!cannotStart) {
       const { result, problem } = await inFreshCopy(trial.files, async (copy) => {
         const result = await runJob({ workingCopy: copy, prompt: trial.prompt, timeLimitMs: JOB_LIMIT_MS, allowPackages: false, signal }, launch)
-        return { result, problem: result.outcome === 'finished' ? await trial.judge(copy) : explain(id, result) }
+        return { result, problem: result.outcome === 'finished' ? await trial.judge(copy) : explain(id, result, inApp) }
       })
       job = { name: trial.name, passed: problem === '', reason: redact(problem, launch.secrets), ms: result.ms }
       cannotStart = ['needs-sign-in', 'model-not-offered', 'cancelled'].includes(result.outcome)
@@ -66,9 +68,10 @@ export async function runFit(id: ModelId, launch: Launch, signal?: AbortSignal, 
   return { model: id, jobs, suits, localModel: server ? nameOf(server) : null, warnings, refusals: refused.all(), costUsd }
 }
 
-export function explain(id: ModelId, { outcome, detail }: JobResult): string {
+export function explain(id: ModelId, { outcome, detail }: JobResult, inApp = false): string {
   if (outcome !== 'needs-sign-in') return detail
   const { label, signIn, suggestedEnv } = MODELS[id]
+  if (inApp) return `${label} didn't take the ${signIn ? 'sign-in or the key' : 'key'}. Look at it again under Models. ${detail}`
   const ways = [signIn && `run: studio signin ${id}`, suggestedEnv && `pass a key that works with --pass-env ${suggestedEnv}`].filter(Boolean)
   return `${label} isn't signed in. To fix it, ${ways.join(', or ')}. ${detail}`
 }

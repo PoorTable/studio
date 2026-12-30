@@ -18,7 +18,7 @@ The tests take one to two minutes and need no AI account and no key. On Linux, f
 STUDIO_SLOW=1 npm test
 ```
 
-To see the page with made-up apps:
+To see the page with made-up apps, or with `empty` behind it a first start:
 
 ```bash
 node packages/page/demo/main.ts
@@ -49,6 +49,14 @@ The [rules for every change](docs/tickets/README.md#rules-for-every-ticket) are 
 
 Write down decisions in [docs/decisions.md](docs/decisions.md), with the reason.
 
+## New versions of the agents
+
+`packages/agents/programs` has a `package.json` and a `package-lock.json` for each agent, and `packages/agents/src/programs.ts` its name, commands and size. To change a version, change it in all three. This writes the list of packages and installs nothing:
+
+```bash
+npm install --package-lock-only --prefix packages/agents/programs/codex
+```
+
 ## The npm package
 
 Node doesn't run TypeScript inside `node_modules`, so the published package holds JavaScript. This builds it, installs it into an empty folder and tries it there:
@@ -65,12 +73,16 @@ This builds `build/Studio.app` and a `.dmg` on macOS, or a folder and a `.tar.gz
 npm run build-app
 ```
 
-This builds it without the file to pass on, and tries it in the background with folders of its own. It starts no real agent and opens nothing in your browser:
+This builds it without the file to pass on, and tries it in the background with folders of its own. It starts no real agent, installs nothing, and opens nothing in your browser:
 
 ```bash
 npm run try-app
 ```
 
 `npm test` needs neither Electron nor a screen. `node scripts/try-app.ts --built --pictures FOLDER` takes the app that is there already, and keeps pictures of its windows.
+
+`try-app` starts the app with `--no-keychain`. Keys then last only until Studio quits, and the system's key store is never touched. Use it too when you try something with a made-up key. The tests use a stand-in for the key store, in `packages/app/test/keys.test.ts`.
+
+The pictures in the README come from there as well: `start`, `setup`, `building` and `look`. Keep each below 400 KB.
 
 The window runs `main.ts` in Electron. The engine runs `engine.ts` in the Node inside the app, because Electron can't stand in for Node any more: that is one of the things `build-app` switches off. The two only exchange the messages in `channel.ts`.

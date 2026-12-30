@@ -11,6 +11,8 @@ export type { Direction } from '../../project/src/look.ts'
 export type { Lesson } from '../../project/src/parts.ts'
 export type { Action, AppState, Message, ModelChoice, ModelInfo, Settings, Stage, TaskState, Waiting } from '../../project/src/studio.ts'
 
+export type { ModelSetup, Need, SetupAction, SetupState, TestKind, TestRun, Work } from '../../project/src/setup.ts'
+
 /** One app on Home and in the strip. */
 export interface Card extends AppSummary {
   waitingFor: Waiting['for'] | null

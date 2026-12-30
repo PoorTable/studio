@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, mock } from 'node:test'
-import { ActionError, type Action, type Brief } from '@studio/project'
+import { ActionError, type Action, type Brief, type Setup, type SetupAction } from '@studio/project'
 import { fakeStudio, openPage, settings } from './fixture.ts'
 
 const brief: Brief = {
@@ -113,4 +113,32 @@ test('passes on what Studio says about an action, and keeps other errors to itse
   assert.doesNotMatch(unknown.text, /secret/)
   assert.match(String(print.mock.calls[0]!.arguments[0]), /\/secret\/path/)
   assert.doesNotMatch(String(print.mock.calls[0]!.arguments[0]), /\u001b/)
+})
+
+test('sets things up only as the page offers it, and has no place for a key', async (t) => {
+  const asked: SetupAction[] = []
+  const setup: Setup = { state: async () => ({ needs: [], models: [] }), act: async (action) => void asked.push(action), close: async () => {} }
+  const { get, put } = await openPage(t, fakeStudio(), setup)
+  assert.deepEqual(JSON.parse((await get('/api/setup')).text), { needs: [], models: [] })
+  const actions: SetupAction[] = [
+    { do: 'install', need: 'opencode' }, { do: 'sign-in', model: 'chatgpt' }, { do: 'test', model: 'local', test: 'fit', localModel: 'qwen3:8b' },
+    { do: 'test', model: 'claude', test: 'escape', localModel: null }, { do: 'stop', what: 'test', of: 'claude' },
+  ]
+  for (const action of actions) assert.equal((await put('POST', '/api/setup', action)).status, 204)
+  assert.deepEqual(asked, actions)
+  for (const wrong of [
+    { do: 'install', need: '../x' }, { do: 'install', need: 'opencode', command: 'rm' }, { do: 'save-key', model: 'claude', key: 'sk-made-up-1' },
+    { do: 'sign-in', model: 'chatgpt', key: 'sk-made-up-1' }, { do: 'test', model: 'claude', test: 'other', localModel: null },
+  ]) {
+    const { status, text } = await put('POST', '/api/setup', wrong)
+    assert.equal(status, 422, JSON.stringify(wrong))
+    assert.doesNotMatch(text, /sk-made-up/)
+  }
+  assert.equal(asked.length, actions.length)
+})
+
+test('a Studio without a setup offers none', async (t) => {
+  const { get, put } = await openPage(t)
+  assert.equal((await get('/api/setup')).status, 404)
+  assert.equal((await put('POST', '/api/setup', { do: 'install', need: 'opencode' })).status, 404)
 })

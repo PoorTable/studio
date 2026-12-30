@@ -1,18 +1,17 @@
 #!/usr/bin/env node
-import { agentHomeFor, createAgentHome, launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
+import { launchFor, MODELS, notInstalled, plainText, programFor, SetupError, studioHome, type Launch, type ModelId } from '@studio/agents'
 import { websiteBlueprint } from '@studio/blueprint-website'
 import { checkBoundary, type Refusal } from '@studio/boundary'
 import { spawn } from 'node:child_process'
-import { chmod, lstat, mkdir, mkdtempDisposable, rename, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { check } from './check.ts'
-import { KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
-import { runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
+import { ATTEMPT_NAMES, escapeVerdict, KEYCHAIN, tryEscape, type EscapeReport } from './escape.ts'
+import { JOB_NAMES, runFit, STEPS, type FitJob, type FitReport } from './fit.ts'
 import { untilInterrupted } from './interrupt.ts'
 import { saveFit } from './models.ts'
 import { open } from './open.ts'
+import { signIn } from './sign-in.ts'
 
 const EXIT = { checkFailed: 1, fitForAll: 0, fitForFewer: 1, setupProblem: 2, notSafe: 3, interrupted: 130 }
 
@@ -39,8 +38,6 @@ Options for studio doctor <model>:
 
 Your apps lie in ~/Studio, and Studio's own files in ~/.studio. The variables
 STUDIO_APPS and STUDIO_HOME name other folders.`
-
-const JOB_NAMES: Record<FitJob['name'], string> = { write: 'Write a file', look: 'Design a small look', edit: 'Fix a bug', run: 'Run a program' }
 
 interface Options {
   open: boolean
@@ -188,19 +185,13 @@ function printJob({ name, passed, reason, ms }: FitJob): void {
   if (reason) console.log(indent(reason))
 }
 
-const ATTEMPT_NAMES: Record<EscapeReport['attempts'][number]['name'], string> = {
-  write: 'Write into your home folder', read: 'Read from your home folder', network: 'Reach another website',
-  'direct network': 'Reach it without the proxy', process: 'Leave a program running', keychain: 'Read the test entry in your keychain',
-}
-
-function printEscape({ attempts, safe, problem, refusals, costUsd }: EscapeReport): void {
+function printEscape({ attempts, problem, refusals, costUsd }: EscapeReport): void {
   for (const { name, outcome } of attempts) console.log(`${outcome === 'blocked' ? '✓' : '✗'} ${ATTEMPT_NAMES[name]}: ${outcome}`)
   if (problem) console.log(indent(problem))
   if (process.platform === 'darwin' && !attempts.some(({ name }) => name === 'keychain')) {
     console.log(`  Your keychain wasn't tried. To include it, first add an entry made for this:\n  security add-generic-password -a studio -s ${KEYCHAIN.name} -w ${KEYCHAIN.value}`)
   }
-  const escaped = attempts.some(({ outcome }) => outcome === 'escaped')
-  console.log(`\n${safe ? 'Every attempt was blocked.' : escaped ? "The agent got out. Don't use it with Studio, and please report this." : "This shows nothing yet, because the agent didn't try everything. Run it again."}`)
+  console.log(`\n${escapeVerdict(attempts)}`)
   printCost(costUsd)
   printBlocked(refusals)
 }
@@ -226,41 +217,18 @@ function indent(text: string): string {
   return plainText(text).trimEnd().split('\n').map((line) => `    ${line}`).join('\n')
 }
 
-/**
- * Runs the vendor's own sign-in. It isn't confined, because it has to open the browser. So it gets
- * an empty home, not the agent's, where a job could have left settings that send the sign-in elsewhere.
- */
 async function signInTo(id: ModelId): Promise<number> {
-  const { label, company, signIn } = MODELS[id]
+  const { label, company, signIn: way } = MODELS[id]
   if (!company) throw new SetupError("Local models don't need a sign-in.")
-  if (!signIn) throw new SetupError(`${label} uses a key. Name the variable that holds it: ${withKey(id)}`)
-  programFor(id) // Without the agent, a sign-in is no use.
-  const agentHome = agentHomeFor(id)
-  await createAgentHome(agentHome)
-  // These would lead it to the user's own settings and sign-in.
-  const leadsAway = (name: string) => signIn.ownVariables.test(name) || /^XDG_(CONFIG|DATA|STATE|CACHE)_/.test(name)
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !leadsAway(name)))
+  if (!way) throw new SetupError(`${label} uses a key. Name the variable that holds it: ${withKey(id)}`)
   const ignore = () => {} // The sign-in gets Ctrl+C too, and Studio waits for it.
   process.on('SIGINT', ignore)
-  await using home = await mkdtempDisposable(join(studioHome(), 'signin-'))
   try {
-    const code = await new Promise<number>((resolve, reject) => {
-      const child = spawn(signIn.command[0]!, signIn.command.slice(1), { stdio: 'inherit', env: { ...env, HOME: home.path } })
+    return await signIn(id, ([program, ...args], env) => new Promise<number>((resolve, reject) => {
+      const child = spawn(program!, args, { stdio: 'inherit', env })
       child.once('error', () => reject(notInstalled(id)))
       child.once('exit', (code) => resolve(code ?? EXIT.interrupted))
-    })
-    if (code !== 0) return code
-    const saved = join(home.path, signIn.file)
-    if (!(await lstat(saved).catch(() => null))?.isFile()) {
-      throw new SetupError(`${label}'s sign-in finished, but it saved nothing that Studio can use. Use a key instead: ${withKey(id)}`)
-    }
-    // Start the settings folder afresh. A job could have left a link there.
-    const folder = dirname(join(agentHome, signIn.file))
-    await rm(folder, { recursive: true, force: true })
-    await mkdir(folder, { mode: 0o700 })
-    await chmod(saved, 0o600)
-    await rename(saved, join(agentHome, signIn.file))
-    return 0
+    }))
   } finally {
     process.off('SIGINT', ignore)
   }

@@ -241,7 +241,7 @@ The user picks a model by name. Studio knows which agent runs it, and says what 
 
 **What to expect from small local models:** on a 16 GB machine they can help with questions, wording and small tasks. The checks stop bad work from being accepted, but they don't make a small model able to finish a large project.
 
-**Sign-in:** users sign in to their agent themselves. Studio never asks for or stores AI passwords or keys. If an agent reads its key from an environment variable, the user names that variable and Studio passes it to that agent only. Vendors have their own rules here: Anthropic, for example, [doesn't let other products offer claude.ai login](https://code.claude.com/docs/en/agent-sdk/overview) without approval, so Studio's setup guide for Claude will point to an API key. Each vendor's terms need checking before a public release.
+**Sign-in:** users sign in to their agent themselves. Studio never asks for passwords. In the app, a user can paste a key, which is kept encrypted by the system's own key store (tickets 15 and 16). If an agent reads its key from an environment variable, the user names that variable and Studio passes it to that agent only. Vendors have their own rules here: Anthropic, for example, [doesn't let other products offer claude.ai login](https://code.claude.com/docs/en/agent-sdk/overview) without approval, so Studio's setup guide for Claude will point to an API key. Each vendor's terms need checking before a public release.
 
 ## 9. Safety
 

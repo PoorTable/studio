@@ -5,7 +5,7 @@ import { html } from './html.ts'
 import { Directions } from './look.ts'
 import { Composer, Doing, LongSaid, Said } from './pieces.ts'
 import { Parts } from './parts.ts'
-import { appLink, modelsLink, type Tab } from './route.ts'
+import { appLink, modelsLink, setupLink, type Tab } from './route.ts'
 import { Outcome } from './tests.ts'
 import type { Message, PageApp, Waiting } from './types.ts'
 import { CHANGED, count, ended, list, partsOf, TOPICS } from './words.ts'
@@ -167,7 +167,7 @@ const STOPS = {
 
 function StopCard({ id, waiting, act, busy }: { id: string; waiting: Stop; act: Act; busy: boolean }) {
   const { title, next } = STOPS[waiting.for]
-  const go = html`<button type="button" class=${waiting.for === 'limit' || waiting.for === 'no-cost' ? 'light' : 'dark'} aria-disabled=${busy} onClick=${() => busy || act({ do: 'continue' })}>${next}</button>`
+  const go = html`<button type="button" class=${waiting.for === 'problem' ? 'dark' : 'light'} aria-disabled=${busy} onClick=${() => busy || act({ do: 'continue' })}>${next}</button>`
   return html`
     <div class="card ask">
       <h2>${title}</h2>
@@ -175,6 +175,7 @@ function StopCard({ id, waiting, act, busy }: { id: string; waiting: Stop; act: 
       <div class="buttons">
         ${waiting.for === 'limit' && html`<a class="button dark" href=${modelsLink(id)}>Change the limits</a>`}
         ${waiting.for === 'no-cost' && html`<a class="button dark" href=${modelsLink(id)}>Choose another model</a>`}
+        ${waiting.for === 'sign-in' && html`<a class="button dark" href=${setupLink()}>Go to Models</a>`}
         ${go}
         ${waiting.for === 'problem' && html`<a class="button light" href=${modelsLink(id)}>Choose another model</a>`}
       </div>

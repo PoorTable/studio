@@ -1,13 +1,14 @@
 import { SetupError, studioHome } from '@studio/agents'
 import { AlreadyRunning, type Engine } from '@studio/engine'
-import { servePage, type ServedPage } from '@studio/page'
-import type { Studio } from '@studio/project'
+import { servePage, type PageOptions, type ServedPage } from '@studio/page'
+import type { Setup, Studio } from '@studio/project'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { forgetAddress, keepAddress, runningAddress } from './address.ts'
 import { openInBrowser } from './browser.ts'
 import { untilInterrupted } from './interrupt.ts'
+import { openSetup } from './setup.ts'
 import { openRealStudio } from './together.ts'
 
 /** Away from the ports of previews and of agents. Always the same, because the browser keeps drafts for each port. */
@@ -33,12 +34,13 @@ export async function open(options: OpenOptions): Promise<number> {
       throw error
     }
     let page: ServedPage | undefined
+    const setup = openSetup()
     try {
-      page = await show(studio, home, projects, options, signal)
+      page = await show(studio, setup, home, projects, options, signal)
       if (!signal.aborted) await new Promise((stop) => signal.addEventListener('abort', stop, { once: true }))
     } finally {
       forgetAddress(home) // First, because another Studio may start as soon as this one lets go of the folder.
-      await studio.close()
+      await Promise.all([setup.close(), studio.close()])
       await page?.close()
     }
   }
@@ -47,14 +49,14 @@ export async function open(options: OpenOptions): Promise<number> {
 }
 
 /** Serves the page, leads the user there and says where things lie. */
-async function show(studio: Studio, home: string, projects: string, { port, browser }: OpenOptions, signal: AbortSignal): Promise<ServedPage> {
+async function show(studio: Studio, setup: Setup, home: string, projects: string, { port, browser }: OpenOptions, signal: AbortSignal): Promise<ServedPage> {
   const used = Promise.withResolvers<boolean>()
   let isIntroduced = false
   const page = await serveAt(port === undefined ? USUAL_PORTS : [port], studio, (url) => {
     keepAddress(home, url)
     used.resolve(true)
     if (isIntroduced) console.log(LOST(url))
-  })
+  }, { setup })
   keepAddress(home, page.url)
   const isOpen = browser && await openInBrowser(page.url) && await Promise.race([used.promise, wait(10_000, false, { signal }).catch(() => false)])
   console.log(isOpen ? `Studio is open in your browser.\n${LOST(page.url)}` : OPEN_THIS(page.url))
@@ -67,13 +69,13 @@ const LOST = (url: string) => `If your browser loses its way, open this address.
 const OPEN_THIS = (url: string) => `Open this address in your browser. It works once:\n  ${url}`
 
 /** Serves the page at the first of these ports that is free. */
-export async function serveAt([port, ...others]: number[], studio: Studio, onNewAddress: (url: string) => void, detailsIn?: string): Promise<ServedPage> {
+export async function serveAt([port, ...others]: number[], studio: Studio, onNewAddress: (url: string) => void, more: Pick<PageOptions, 'setup' | 'detailsIn'> = {}): Promise<ServedPage> {
   try {
-    return await servePage(studio, { port, onNewAddress, detailsIn })
+    return await servePage(studio, { port, onNewAddress, ...more })
   } catch (error) {
     if (((error as Error).cause as NodeJS.ErrnoException | undefined)?.code !== 'EADDRINUSE') throw error
     if (others.length === 0) throw new SetupError((error as Error).message)
-    return serveAt(others, studio, onNewAddress, detailsIn)
+    return serveAt(others, studio, onNewAddress, more)
   }
 }
 

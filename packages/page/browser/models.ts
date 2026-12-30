@@ -1,12 +1,14 @@
 import type { TargetedEvent } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { changeChoices, choiceOf, localId, localNames, onlyModel, STAGE_IDS, TRIES } from './choices.ts'
-import { tell, type Overview, Unsure, useModels } from './connection.ts'
+import { tell, type Overview, type SetupAnswer, Unsure, useSetup } from './connection.ts'
 import { html } from './html.ts'
 import { Heading, Icon, Said, Switch } from './pieces.ts'
-import { modelsLink } from './route.ts'
+import { modelsLink, setupLink } from './route.ts'
+import { ModelSetupPanel, Tools } from './setup.ts'
 import { read, write } from './stored.ts'
 import type { ModelInfo, PageApp, Settings, Stage } from './types.ts'
+import { studioApp } from './window.ts'
 import { companies, count, duration, list, modelName, STAGES } from './words.ts'
 
 const NOBODY = ''
@@ -19,8 +21,11 @@ type Part = { settings: Settings; models: ModelInfo[]; save: Save; wrong: Wrong 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** Models and settings: of one app, or of all new ones. */
-export function ModelsScreen({ home, app }: { home: Overview; app: PageApp | null }) {
-  const { value: models, problem: noModels } = useModels(null)
+export function ModelsScreen({ home, app, setup: asked = null }: { home: Overview; app: PageApp | null; setup?: string | null }) {
+  const answered = useSetup()
+  const { models, setup, reload } = answered
+  const isThere = Boolean(models && setup)
+  useEffect(() => { if (isThere && asked === 'tools') document.getElementById('tools')?.scrollIntoView() }, [isThere, asked])
   const saved = app ? app.settings : home.defaults
   // What the user chose shows at once, but only for as long as it's on its way. After that, only what Studio has counts.
   const [sending, setSending] = useState<Settings | null>(null)
@@ -67,7 +72,8 @@ export function ModelsScreen({ home, app }: { home: Overview; app: PageApp | nul
           </select>
         </div>
       </div>
-      <${ModelTable} models=${models} problem=${noModels} />
+      <${ModelTable} answer=${answered} asked=${asked} />
+      ${setup && html`<${Tools} setup=${setup} reload=${reload} />`}
       ${models && html`
         <div class="settings">
           <${Work} ...${part} models=${models} name=${name} />
@@ -80,8 +86,19 @@ function NotKept({ wrong, at }: { wrong: Wrong | null; at: string }) {
   return wrong?.at === at && html`<${Said} class="warn not-kept"><span role="alert">${wrong.text}</span><//>`
 }
 
-function ModelTable({ models, problem }: { models: ModelInfo[] | null; problem: string | null }) {
+const ABOUT_KEYS = studioApp
+  ? html`Studio encrypts your keys with this computer's own key store. Each one goes only to the program of its model.`
+  : html`Without the Studio app, each program reads its key from a variable in your terminal, and Studio keeps none.`
+
+function ModelTable({ answer: { models, setup, problem, reload }, asked }: { answer: SetupAnswer; asked: string | null }) {
+  const [open, setOpen] = useState(asked)
+  useEffect(() => { if (asked) setOpen(asked) }, [asked])
   const suited = ({ suits }: ModelInfo) => (suits === null ? 'Not tested yet' : suits.length === STAGE_IDS.length ? 'Every step' : suits.length === 0 ? 'No step so far' : sentence(list(suits.flatMap((stage) => STAGES[stage].toLowerCase().split(' and ')))))
+  // An address that leads to one model shouldn't open it again after the user closed it.
+  const toggle = (id: string) => {
+    if (asked) history.replaceState(null, '', setupLink())
+    setOpen(open === id ? null : id)
+  }
   return html`
     <section class="box table">
       ${models ? html`
@@ -92,12 +109,14 @@ function ModelTable({ models, problem }: { models: ModelInfo[] | null; problem: 
               <tr key=${model.id} role="row">
                 <th role="rowheader" scope="row">${model.label}</th>
                 <td role="cell" data-label="Your work goes to">${model.company ?? 'Nobody, it runs here'}</td>
-                <td role="cell" data-label="Access">${model.problem ? html`<${Said} class="warn">${model.problem}<//>` : 'Ready'}</td>
+                <td role="cell" data-label="Access">${model.problem ? html`<${Said} class="warn">${model.problem}<//>` : 'Ready'}
+                  ${setup && html`<button type="button" class="quiet open-setup" aria-expanded=${open === model.id} aria-label=${`${open === model.id ? 'Close' : model.problem ? 'Set up' : 'Change'} ${model.label}`} onClick=${() => toggle(model.id)}>${open === model.id ? 'Close' : model.problem ? 'Set up' : 'Change'}</button>`}</td>
                 <td role="cell" data-label="Good for">${suited(model)}${model.notes?.map((note) => html`<${Said} class="note">${note}<//>`)}</td>
-              </tr>`)}
+              </tr>
+              ${setup && open === model.id && html`<tr key=${`${model.id}-setup`} role="row" class="opened"><td role="cell" colspan="4"><${ModelSetupPanel} model=${model} setup=${setup} reload=${reload} /></td></tr>`}`)}
           </tbody>
         </table>` : html`<p class="muted" role="status">${problem ?? 'Looking for your models'}</p>`}
-      <span class="muted">You sign in to each agent yourself. Studio never asks for or stores your keys. Run <code>studio doctor</code> in your terminal to see what each model is good for.</span>
+      <span class="muted">${ABOUT_KEYS}</span>
     </section>`
 }
 
@@ -140,16 +159,17 @@ function Work({ settings, models, name, save, wrong, refuse }: Part & { name: st
             <${NotKept} wrong=${wrong} at=${stage} />
           </div>`
       })}
-      <${Setup} settings=${settings} models=${models} local=${local} save=${save} wrong=${wrong} refuse=${refuse} />
+      <${Names} settings=${settings} models=${models} local=${local} save=${save} wrong=${wrong} refuse=${refuse} />
     </section>`
 }
 
 /** What some models need besides being chosen: the name of a local one, or of the variable with a key. */
-function Setup({ settings, models, local, save, wrong, refuse }: Part & { local: string | null }) {
+function Names({ settings, models, local, save, wrong, refuse }: Part & { local: string | null }) {
   const used = [...new Set(Object.values(settings.models).flat().map(({ model }) => model))]
   const names = localNames(settings, local)
   const usesLocal = local !== null && used.includes(local)
-  const cloud = used.filter((id) => id !== local && models.some((model) => model.id === id))
+  // The app keeps keys itself, so there a variable is only for someone who uses one already.
+  const cloud = used.filter((id) => id !== local && models.some((model) => model.id === id) && (!studioApp || choiceOf(id, settings, models).passEnv.length > 0))
   if (!usesLocal && (cloud.length === 0 || settings.localOnly)) return null
   return html`
     <div class="setup">

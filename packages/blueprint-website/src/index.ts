@@ -12,7 +12,7 @@ import { lookProblems } from './look/problems.ts'
 import { serve } from './serve.ts'
 import { STARTER } from './starter.ts'
 
-export { browserProblem } from './checks/browser.ts'
+export { browserProblem, GET_BROWSER } from './checks/browser.ts'
 
 /** Websites with Next.js. `home` is Studio's own folder, where npm's cache goes. */
 export function websiteBlueprint({ home }: { home: string }): Blueprint {

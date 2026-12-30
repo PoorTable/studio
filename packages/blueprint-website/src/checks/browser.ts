@@ -61,8 +61,16 @@ export async function assertBrowser(copy: string): Promise<void> {
   if (problem) throw new Error(problem)
 }
 
+/** Gets the browser from Playwright's own site into Playwright's own folder, where other projects find it as well. */
+export const GET_BROWSER = {
+  command: ['npx', '--yes', `playwright@${VERSION}`, 'install', 'chromium-headless-shell'],
+  folder: BROWSERS,
+  /** In millions of bytes: to download, and on the disk. */
+  size: [90, 210],
+}
+
 /** Why the checks can't use a browser on this computer, and what to do about it. Without a revision, for new projects. */
 export function browserProblem(revision = REVISION): string | null {
   if (/^\d+$/.test(revision) && existsSync(join(BROWSERS, `chromium_headless_shell-${revision}`, 'INSTALLATION_COMPLETE'))) return null
-  return `The checks need Playwright's own browser, a download of about 90 MB, and this computer doesn't have the right version. Run npx playwright@${VERSION} install chromium-headless-shell, then try again.`
+  return `The checks need Playwright's own browser, a download of about 90 MB, and this computer doesn't have the right version. Install it under Models in Studio, or run ${GET_BROWSER.command.join(' ')}. Then try again.`
 }

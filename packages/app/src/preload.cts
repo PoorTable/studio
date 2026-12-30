@@ -2,8 +2,13 @@
 // Runs in Chromium's sandbox, where only this older way to load Electron works.
 const { contextBridge, ipcRenderer, webFrame } = require('electron') as typeof import('electron')
 
-const call = (name: (typeof import('./calls.ts').CALLS)[number]) => (app: string): Promise<void> => ipcRenderer.invoke(name, app)
-contextBridge.exposeInMainWorld('studioApp', { showFolder: call('show-folder'), openReport: call('open-report') })
+type Call = (typeof import('./calls.ts').CALLS)[number]
+const call = (name: Call) => (...given: string[]): Promise<any> => ipcRenderer.invoke(name, ...given)
+contextBridge.exposeInMainWorld('studioApp', {
+  showFolder: call('show-folder'), openReport: call('open-report'),
+  // A key goes only this way, straight to the app. Nothing here can read one.
+  saveKey: call('save-key'), removeKey: call('remove-key'),
+})
 
 // The page goes up to the window's upper edge on a Mac, so its buttons get a place, and one can move the window by the page's empty parts.
 if (process.platform === 'darwin') webFrame.insertCSS(`

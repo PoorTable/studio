@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ownTempFolder } from '../../agents/test/own-temp.ts'
@@ -57,6 +58,29 @@ test('the engine tells only the window its address, finds the user\'s agents, an
   await assertStopped(beat)
   assert.deepEqual(studioFolders(), [])
   assert.deepEqual(await engine.apps(), [], 'nobody waits for an engine that has ended')
+})
+
+test('a key goes to the agent of its model, and the page only hears that it\'s there', async (t) => {
+  const KEY = `sk-made-up-${randomUUID()}`
+  const { home, log, start } = desktop(t, fakeAgent('codex-acp', [{ run: ['sh', '-c', 'printenv OPENAI_API_KEY > "$HOME/key"; mkdir -p "$HOME/.codex"; echo "{\\"OPENAI_API_KEY\\":\\"$OPENAI_API_KEY\\"}" > "$HOME/.codex/auth.json"; echo x > "$HOME/ready"'] }, { waitForCancel: true }]))
+  const own = join(home, 'agents/chatgpt')
+  const left = join(own, '.codex/auth.json')
+  mkdirSync(join(left, '..'), { recursive: true, mode: 0o700 })
+  writeFileSync(left, JSON.stringify({ OPENAI_API_KEY: KEY })) // As after a crash.
+  const engine = start()
+  await engine.isOpen()
+  assert.ok(!existsSync(left), 'the key of a killed job is still there')
+  const page = await visit(engine.addresses[0]!)
+  await engine.useKeys({ chatgpt: { key: KEY, state: 'until-quit' } })
+  const heard = await page.get('/api/setup')
+  assert.equal(heard.models.find(({ model }: { model: string }) => model === 'chatgpt').key.state, 'until-quit')
+  assert.equal((await page.post('/api/apps', { idea: 'A page about my cat' })).status, 201)
+  await t.waitFor(() => assert.ok(existsSync(join(own, 'ready')), 'the agent never started'), { timeout: 20_000 })
+  assert.equal(readFileSync(join(own, 'key'), 'utf8').trim(), KEY)
+  assert.ok(!JSON.stringify([heard, await page.get('/api/models')]).includes(KEY))
+  await engine.stop()
+  assert.ok(!existsSync(left), 'the agent kept the key as its sign-in')
+  assert.ok(!readFileSync(log, 'utf8').includes(KEY))
 })
 
 test('when the window\'s process is killed, the engine stops by itself', async (t) => {
