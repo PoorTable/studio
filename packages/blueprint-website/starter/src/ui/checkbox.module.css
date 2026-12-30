@@ -1,0 +1,10 @@
+.label {
+  min-height: var(--height-control);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.box { composes: box from './tick.module.css'; appearance: none; cursor: pointer; }
+.error { display: block;  color: var(--color-danger); font-weight: var(--weight-strong); }

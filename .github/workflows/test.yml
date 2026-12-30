@@ -1,0 +1,69 @@
+name: test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the older run pointless.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The slow ones build real websites. They run when the commit's message says [slow].
+        tests: ${{ fromJSON(contains(github.event.head_commit.message, '[slow]') && '["usual", "slow"]' || '["usual"]') }}
+    name: linux (${{ matrix.tests }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.5.0 # The oldest that Studio supports.
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Install what the sandbox needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap socat ripgrep
+      - name: Studio says so when Ubuntu keeps the sandbox from starting
+        run: |
+          code=0; node packages/cli/src/main.ts doctor 2> problems.txt || code=$?
+          cat problems.txt
+          test $code -eq 2 && grep -q docs/linux.md problems.txt
+          rm problems.txt
+      - name: Allow the sandbox, as docs/linux.md says
+        run: |
+          sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+          sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          sudo cp packages/boundary/linux/studio-bwrap /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/studio-bwrap
+          node packages/cli/src/main.ts doctor
+      - name: Install the browser that the checks use
+        run: npx --yes playwright@1.66.1 install --with-deps chromium-headless-shell
+      - run: npm test
+        if: matrix.tests == 'usual'
+      - name: Run the slow tests
+        if: matrix.tests == 'slow'
+        run: node --test --test-concurrency=1 "packages/*/test/slow*.test.ts"
+        env:
+          STUDIO_SLOW: 1
+      - name: Install Studio as a user would, and try it
+        run: npm run try-package
+      - name: Undo it, as docs/linux.md says
+        run: |
+          sudo apparmor_parser -R /etc/apparmor.d/studio-bwrap
+          sudo rm /etc/apparmor.d/studio-bwrap /etc/apparmor.d/disable/bwrap-userns-restrict
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          code=0; node packages/cli/src/main.ts doctor || code=$?
+          test $code -eq 2

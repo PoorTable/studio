@@ -1,0 +1,17 @@
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# The site's own data
+data/
+
+# What the browser checks and Studio leave behind
+test-results/
+.studio/
+
+# Keys and passwords
+.env*
+!.env.example
+
+.DS_Store

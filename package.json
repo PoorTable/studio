@@ -1,0 +1,20 @@
+{
+  "name": "studio",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=24.5" },
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "node --test \"packages/*/test/**/*.test.ts\"",
+    "typecheck": "tsc && tsc -p packages/page/browser",
+    "build-package": "node scripts/build-package.ts",
+    "try-package": "node scripts/try-package.ts",
+    "build-app": "node scripts/build-app.ts",
+    "try-app": "node scripts/try-app.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "typescript": "7.1.2"
+  }
+}

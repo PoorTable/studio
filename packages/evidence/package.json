@@ -1,0 +1,11 @@
+{
+  "name": "@studio/evidence",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@studio/project": "0.0.0"
+  }
+}

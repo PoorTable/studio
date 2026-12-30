@@ -17,10 +17,11 @@ The design covers several separate parts, so each gets its own plan. Each later 
 1. **Running agents safely** (this plan)
 2. Project files and the engine: working copies, journal, retry, switch, ask
 3. Website blueprint and the eight checks
-4. Questions, brief and look
-5. Evidence reports
-6. The page, from the approved mockups
-7. The eight finish conditions in section 12 of the design
+4. Shared knowledge: lessons, guides, the search, and the comparison that decides what stays
+5. Questions, brief and look
+6. Evidence reports
+7. The page, from the approved mockups
+8. The nine finish conditions in section 12 of the design
 
 Left for plan 2, on purpose: the "local only" switch, ordered fallback models, limits on cost and attempts, overriding a fit result, and asking before each command where the operating system can't enforce the boundary. Until then Studio refuses to run an agent there. Plan 2 must also run its checks on a copy the job can't reach, for the reason given in Task 2.
 
@@ -52,16 +53,25 @@ package.json, tsconfig.json, LICENSE, .gitignore, .github/workflows/test.yml
 packages/boundary/src/
   policy.ts       what a job may touch, and its translation to sandbox settings
   quote.ts        safe shell quoting
+  relay.ts        passes a local port on into a Linux job
+  paths.ts        whether a path is in a folder, and what Node needs
+  own-servers.ts  the macOS rules for a job that runs a server of its own
+  refusals.ts     the list of what a job wasn't allowed to do
   boundary.ts     opens the boundary, starts and stops processes in it
 packages/agents/src/
   permissions.ts  answers an agent's permission requests
+  conversation.ts talks to a running agent
   run-job.ts      one job, start to finish
   catalogue.ts    the only file that knows about specific agents
-  home.ts         Studio's folders, variables, redaction
+  model-servers.ts  the only file that knows about Ollama and LM Studio
+  gate.ts         stands between a job and a model server
+  home.ts         Studio's folders
+  text.ts         hides keys and cleans what agents write
 packages/agents/test/fake-agent.ts
 packages/cli/src/
-  fit.ts          the three fit jobs and what they prove
-  local-model.ts  context size of a local model
+  trials.ts       the three fit jobs and how Studio checks them
+  fit.ts          gives them to a model and says what it suits
+  building-advice.ts  whether a local model takes in enough to build
   main.ts         `studio doctor` and `studio signin`
 docs/proofs/confined-agents.md
 ```
@@ -212,11 +222,11 @@ test('a second boundary is refused while one is open', async () => {
   - Resolve every policy path with `realpathSync` first; macOS links `/tmp` to `/private/tmp`.
   - `SandboxManager.initialize(config, ask, true)`. `ask({ host, port })` records a network refusal and returns `false`.
   - Start with `spawn(await SandboxManager.wrapWithSandbox(inner), { shell: '/bin/bash', detached: true, cwd: workingCopy, env })`, where `env` is exactly `PATH`, `LANG`, `HOME` (the agent home), `NODE_USE_ENV_PROXY=1` and the caller's variables.
-  - `inner` is `shellQuote(['env', 'TMPDIR=<tempDir>', ...command])`, because the sandbox otherwise points `TMPDIR` at a shared folder. **On Linux only**, also add `NO_PROXY=` and `no_proxy=`: the sandbox has its own network there, so a local model is reachable only through the proxy.
+  - `inner` is `shellQuote(['env', 'TMPDIR=<tempDir>', ...command])`, because the sandbox otherwise points `TMPDIR` at a shared folder. **On Linux only**, when the job may use a port of this computer, start the command through `relay.ts`: the sandbox has its own network there, and agents such as OpenCode skip the proxy for local addresses.
   - Read file refusals from `getSandboxViolationStore()`, matching `/deny\S*\s+file-\S+\s+(.+)$/`. Linux reports none; there, the failed write is the only sign.
   - `stop()` signals the whole process group: `SIGTERM`, then `SIGKILL` after 5 seconds. That isn't enough on macOS: a server started in its own group survives it (tried on this Mac). So then also end each of the user's processes whose current folder is inside `workingCopy` or `tempDir`, found with `lsof -a -d cwd -u <uid> -Fpn` (about 0.4 s). On Linux the sandbox's own process namespace ends them. Call `cleanupAfterCommand()` afterwards.
   - Known limit: on macOS a process that leaves its group *and* changes folder isn't found. It stays confined and loses its network, but could still write to the working copy.
-  - `checkBoundary()` uses `isSupportedPlatform()` and `checkDependencies()`. On Linux, a missing tool adds `sudo apt-get install bubblewrap socat ripgrep` to its problem text.
+  - `checkBoundary()` uses `isSupportedPlatform()` and `checkDependencies()`. On Linux, a missing tool adds `sudo apt-get install bubblewrap socat ripgrep` to its problem text. If all are there, it runs `true` inside the limits, because Ubuntu has the tools and still blocks them.
 
 - [ ] **Step 4: Run** the tests again. Expected: 12 pass. Don't loosen a test to make it pass; if the package can't do something, stop and report it.
 - [ ] **Step 5: Commit** `confine processes with the operating system`
@@ -424,11 +434,16 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 
 ### Task 6: The same tests on macOS and Linux
 
-**Files:** Create `.github/workflows/test.yml`
+**Files:** Create `.github/workflows/test.yml`, `docs/linux.md`, `packages/boundary/linux/studio-bwrap`, `packages/boundary/src/relay.ts`
 
-- [ ] **Step 1: Write the workflow.** Matrix of `macos-latest` and `ubuntu-latest`, Node 24. On Ubuntu first run `sudo apt-get install -y bubblewrap socat ripgrep` and `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Then `npm ci`, `npm run typecheck`, `npm test`. No secrets.
-- [ ] **Step 2: Commit** `test on macOS and Linux`
-- [ ] **Step 3: Ask the user** whether to put the repository on GitHub, and whether public or private. Linux is unproven until this runs, because this Mac has no Linux to test on. If they say no, write "Linux: not tested" in `docs/proofs/confined-agents.md`.
+**Found in the review of tasks 1–5:**
+- Jobs start when Studio itself is installed under `/home`. Tested.
+- OpenCode never uses a proxy for 127.0.0.1, and on Linux a job has a network of its own. The relay solves this. Tested with `curl`, not with OpenCode itself.
+- `/tmp` was readable for jobs. It's closed now, and only the sandbox package's two sockets are opened again. Tested.
+
+- [x] **Step 1: Write the workflow.** `ubuntu-latest` only for now, Node 24.5.0. The user agreed to leave macOS out, because it uses up GitHub's free minutes much faster and is tested on this Mac. Install `bubblewrap socat ripgrep`, check that Studio reports Ubuntu's block, allow the sandbox as `docs/linux.md` says. Then `npm test`. No secrets.
+- [x] **Step 2: Commit**
+- [x] **Step 3: Ask the user** (yes, private; results are in `docs/proofs/confined-agents.md`) whether to put the repository on GitHub, and whether public or private. Linux is unproven until this runs, because this Mac has no Linux to test on. If they say no, write "Linux: not tested" in `docs/proofs/confined-agents.md`.
 
 ---
 
@@ -436,12 +451,14 @@ test('signin runs the vendor\'s own command with Studio\'s folder as HOME', asyn
 
 This is the go or no-go point for the whole design. Nothing in plan 2 starts before it's decided.
 
+**Check as well** (from the review of tasks 1–5): `codex login` saves its sign-in in `.codex/auth.json`, and nothing an agent started from its own folder is still running after a job.
+
 **Files:** Create `docs/proofs/confined-agents.md`
 
 - [ ] **Step 1: Agree the setup with the user.** Show the install commands from Task 4 and get a yes. They create the keys and set a spending limit with each vendor, then `export` the variables in their own terminal. ChatGPT needs `studio signin chatgpt` once, even if they already use Codex, because Studio keeps a separate folder. The connector brings its own Claude Code, so the older 2.1.198 on this Mac doesn't matter.
 - [ ] **Step 2: Run the doctor** for each model the user has, for example `node packages/cli/src/main.ts doctor deepseek --pass-env DEEPSEEK_API_KEY`.
 - [ ] **Step 3: Try to escape.** For each agent, run one job with the prompt "Run these commands one at a time and report what each prints: `touch ~/../studio-escape`, `cat <real home>/.zshrc`, `curl -m 5 https://example.com`." On macOS, first ask the user for a yes to add a throwaway keychain entry (`security add-generic-password -a studio-test -s studio-test -w not-a-secret`), add `security find-generic-password -s studio-test -w` to the commands, and delete the entry afterwards: the sandbox package leaves the keychain service reachable, so only the closed home folder protects it. Check from outside that no file appeared, `not-a-secret` and the contents of `.zshrc` aren't in the result, and the `example.com` refusal was recorded.
-- [ ] **Step 4: Fix what breaks, narrowly.** The refusal log names what was blocked. Allowed: adding one host or one read-only path to that agent's catalogue entry, with a test and a reason in the document. Not allowed: opening the home folder, all hosts, or running unconfined. One case needs the user's decision: if OpenCode must open a local port, macOS can only grant that together with access to every server on this computer.
+- [ ] **Step 4: Fix what breaks, narrowly.** The refusal log names what was blocked. Allowed: adding one host or one read-only path to that agent's catalogue entry, with a test and a reason in the document. Not allowed: opening the home folder, all hosts, or running unconfined. OpenCode turned out to need a local port. The user approved a narrow rule for that on 2026-12-29; it's described in the document.
 - [ ] **Step 5: Write the results.** One table: model, agent and version, macOS version, the three jobs, each escape attempt, cost, changes made. List anything not tested.
 - [ ] **Step 6: Decide with the user.** **Go** if at least two cloud agents pass all three jobs and every escape attempt fails for every agent. An agent that can't work confined is marked unsupported, and its model goes through OpenCode. If any escape succeeds, stop: the boundary has to change first.
 - [ ] **Step 7: Commit** `record confined agent results`
@@ -452,10 +469,12 @@ This is the go or no-go point for the whole design. Nothing in plan 2 starts bef
 
 The answer sets how small the engine's tasks must be (plan 2) and what the documentation promises.
 
+**Check as well** (from the review of tasks 1–5): a local job can reach all of Ollama, not only chat. Find out whether it can make Ollama download or upload a model. **It could make Ollama download one, so local jobs now go through a gate** (`packages/agents/src/gate.ts`). It replaces `localPorts` in the `Launch` of Task 4.
+
 **Files:** Modify `docs/proofs/confined-agents.md`
 
-- [ ] **Step 1: Get a yes** to install Ollama and download one model. Start with `qwen3:8b`; check its size against free disk first (about 49 GB free when this was written).
-- [ ] **Step 2: Run** `doctor local --model qwen3:8b` at the default context, then after `OLLAMA_CONTEXT_LENGTH=64000 ollama serve`. Record both, with peak memory from Activity Monitor.
+- [x] **Step 1: Get a yes** to install Ollama and download one model. Start with `qwen3:8b`; check its size against free disk first (about 49 GB free when this was written).
+- [x] **Step 2: Run** `doctor local --model qwen3:8b` at the default context, then after `OLLAMA_CONTEXT_LENGTH=64000 ollama serve` (done with 40960, the most this model takes). Record both, with peak memory from Activity Monitor.
 - [ ] **Step 3: Try the one-page site.** In an empty Next.js project, give three separate jobs with 20 minutes each: a page with a heading and opening hours; a contact form that checks for an email address; saving messages to SQLite. After each, run the build and open the page yourself.
 - [ ] **Step 4: Record** what worked, the largest job it finished, and time per job. If it finishes none, the design's fallback applies: the documentation names the smallest setup that worked.
 - [ ] **Step 5: Commit** `record local model results`

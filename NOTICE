@@ -1,0 +1,41 @@
+Studio
+Copyright 2026 The Studio authors
+
+Licensed under the MIT License. See LICENSE.
+
+Studio comes with these fonts, each under the SIL Open Font License 1.1. The
+full licence lies next to each font, in packages/blueprint-website/fonts and
+packages/page/fonts (in the npm package: node_modules/@studio/...). A website
+that Studio builds gets a copy of the fonts it uses, with their licence.
+
+  Archivo                      Copyright 2020 The Archivo Project Authors
+  Atkinson Hyperlegible Next   Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors
+  Big Shoulders                Copyright 2019 The Big Shoulders Project Authors
+  Bitter                       Copyright 2011 The Bitter Project Authors
+  Bodoni Moda                  Copyright 2020 The Bodoni Moda Project Authors
+  Bricolage Grotesque          Copyright 2022 The Bricolage Grotesque Project Authors
+  DM Mono                      Copyright 2020 The DM Mono Project Authors
+  Fraunces                     Copyright 2018 The Fraunces Project Authors
+  Instrument Sans              Copyright 2022 The Instrument Sans Project Authors
+  Nunito                       Copyright 2014 The Nunito Project Authors
+  Outfit                       Copyright 2021 The Outfit Project Authors
+  Source Serif 4               Copyright 2014 The Source Serif 4 Project Authors
+
+Studio installs these packages from npm. They aren't part of this repository:
+
+  @agentclientprotocol/sdk        Apache-2.0
+  @anthropic-ai/sandbox-runtime   Apache-2.0
+  htm                             Apache-2.0
+  preact                          MIT
+  yaml                            ISC
+  zod                             MIT
+
+Claude is a trademark of Anthropic, ChatGPT of OpenAI, and DeepSeek of DeepSeek.
+Studio isn't made, endorsed or supported by any of them.
+
+The app also comes with these programs. Their licences lie in its Resources
+folder, in `licences` and `node`:
+
+  Electron                        MIT, with parts of Chromium under licences of their own
+  Node.js                         MIT, with parts under licences of their own
+  npm                             Artistic-2.0
