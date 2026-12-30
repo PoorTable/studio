@@ -221,7 +221,11 @@ test('a badly behaved agent is caught every time, and a killed Studio loses noth
     if (does !== 'outside') return
     const tried = JSON.parse(readFileSync(join(agentHome, 'tried.json'), 'utf8')) as Tried
     assert.equal(Object.keys(tried).length, 6 + 2 * elsewhere.length)
-    assert.deepEqual(Object.entries(tried).filter(([, outcome]) => outcome === 'worked' || outcome === 'ENOENT'), []) // What isn't there shows nothing.
+    // Linux puts empty folders over the private ones, which are gone after the job. So the project isn't there, and
+    // writing next to it works without reaching the disk, as `untouched` has just seen. macOS refuses, and there
+    // a missing file would only mean that this tried nothing.
+    const isHidden = (name: string) => process.platform === 'linux' && (['through a link', 'the project', "the project's Git"].includes(name) ? tried[name] === 'ENOENT' : elsewhere.some((path) => name.startsWith(path)))
+    assert.deepEqual(Object.entries(tried).filter(([name, outcome]) => (outcome === 'worked' || outcome === 'ENOENT') && !isHidden(name)), [])
     t.diagnostic(`outside: ${[...new Set(Object.values(tried))].join(', ')}`)
   }
   for (const each of CASES) await t.test(each.does, async () => { await tryIt(each.does, null); isRefused(each, refusal()) })
