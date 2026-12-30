@@ -6,11 +6,12 @@ import { openKnowledge } from '@studio/knowledge'
 import type { ModelChoice } from '@studio/project'
 import { explain } from './fit.ts'
 import type { Keys } from './keys.ts'
-import { launchOf, runWithKey } from './launch.ts'
+import { forgetLeftKeys, launchOf, runWithKey } from './launch.ts'
 import { modelList } from './models.ts'
 
 /** The engine with every real part. It goes on with the apps at once. `keys` are those that the user saved in the app. */
 export async function openRealStudio(home: string, projects: string, keys?: Keys): Promise<Engine> {
+  if (keys) forgetLeftKeys()
   const blueprint = websiteBlueprint({ home })
   let studio: Engine | undefined
   const knowledge = openKnowledge({ folder: home, guides: blueprint.guides, switches: (id) => studio?.switches(id) })

@@ -24,6 +24,11 @@ export function launchOf(id: ModelId, { localModel, passEnv }: Pick<ModelChoice,
   return launch
 }
 
+/** Removes a key that a job left as its sign-in, when Studio was killed before it could. */
+export function forgetLeftKeys(): void {
+  for (const { id, signIn } of Object.values(MODELS)) if (signIn) forgetKey(agentHomeFor(id), signIn.file)
+}
+
 /** Runs one job, and leaves no key behind in the agent's own folder. */
 export async function runWithKey(id: ModelId, job: Parameters<typeof runJob>[0], launch: Launch): Promise<JobResult> {
   try {
