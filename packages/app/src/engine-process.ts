@@ -1,7 +1,7 @@
 // The window's side of the engine.
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, statSync, truncateSync } from 'node:fs'
-import type { AppPlace, ToEngine, ToWindow } from './channel.ts'
+import type { AppPlace, SavedKeys, ToEngine, ToWindow } from './channel.ts'
 
 const LARGEST_LOG = 1_000_000
 
@@ -13,6 +13,7 @@ export interface EngineOptions {
   folder: string
   env: NodeJS.ProcessEnv
   log: string
+  keys?: SavedKeys
   onAddress(url: string): void
   /** `problem` is what the engine said about it, if anything. */
   onEnd(problem: string | null): void
@@ -23,11 +24,13 @@ export interface EngineOptions {
 export interface EngineProcess {
   pid: number | undefined
   apps(): Promise<AppPlace[]>
+  /** Resolves once every job from now on gets these instead. */
+  useKeys(keys: SavedKeys): Promise<void>
   /** Stops every job, then the engine. */
   stop(): Promise<void>
 }
 
-export function startEngine({ node, program, folder, env, log, onAddress, onEnd, stopLimitMs = 30_000 }: EngineOptions): EngineProcess {
+export function startEngine({ node, program, folder, env, log, keys = {}, onAddress, onEnd, stopLimitMs = 30_000 }: EngineOptions): EngineProcess {
   if (existsSync(log) && statSync(log).size > LARGEST_LOG) truncateSync(log)
   const file = openSync(log, 'a', 0o600)
   // It writes to the file itself, so it can still say something when the window is gone.
@@ -35,19 +38,25 @@ export function startEngine({ node, program, folder, env, log, onAddress, onEnd,
   closeSync(file)
 
   const asked = new Map<number, (apps: AppPlace[]) => void>()
+  const givenKeys = new Map<number, () => void>()
   let asks = 0
   let problem: string | null = null
   const ended = Promise.withResolvers<void>()
   const end = () => {
     for (const answer of asked.values()) answer([])
     asked.clear()
+    for (const answer of givenKeys.values()) answer()
+    givenKeys.clear()
     ended.resolve()
     onEnd(problem)
   }
   child.on('message', (message: ToWindow) => {
     if (message.is === 'address') onAddress(message.url)
     else if (message.is === 'problem') problem = message.text
-    else {
+    else if (message.is === 'keys-used') {
+      givenKeys.get(message.ask)?.()
+      givenKeys.delete(message.ask)
+    } else {
       asked.get(message.ask)?.(message.apps)
       asked.delete(message.ask)
     }
@@ -60,8 +69,16 @@ export function startEngine({ node, program, folder, env, log, onAddress, onEnd,
   })
   child.once('close', end) // After the last message, unlike 'exit'.
   const tell = (message: ToEngine) => void (child.connected && child.send(message, () => {}))
+  // Over the channel, because everyone on this computer can read the command and other programs of the user the variables.
+  const useKeys = (keys: SavedKeys) => new Promise<void>((resolve) => {
+    if (!child.connected) return resolve()
+    givenKeys.set(++asks, resolve)
+    tell({ do: 'use-keys', ask: asks, keys })
+  })
+  void useKeys(keys)
 
   return {
+    useKeys,
     pid: child.pid,
     apps: () => new Promise((resolve) => {
       if (!child.connected) return resolve([])

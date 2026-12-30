@@ -5,13 +5,15 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fromPage, mayFrame, staysInPage } from './addresses.ts'
 import type { AppPlace } from './channel.ts'
-import { appOf, CALLS, isAllowed } from './calls.ts'
+import { appOf, CALLS, isAllowed, keyOf } from './calls.ts'
 import { startEngine, type EngineProcess } from './engine-process.ts'
 import { guardEveryWindow, isClicked, limit, setRules } from './fence.ts'
+import { openKeys } from './keys.ts'
 import { setMenu } from './menu.ts'
 import { placeFor, SMALLEST_SIZE } from './place.ts'
 import { PROOF_SCHEME } from './proof-files.ts'
 import { AGAIN, STATUS, STATUS_HEADERS, STATUS_SCHEME, statusPage, type Status } from './status-page.ts'
+import { noVault, systemVault } from './vault.ts'
 import { openOutside, SAFE, viewsFor, type Views } from './views.ts'
 
 const home = resolve(process.env.STUDIO_HOME || join(homedir(), '.studio'))
@@ -31,6 +33,7 @@ protocol.registerSchemesAsPrivileged([
 ])
 guardEveryWindow()
 
+const keys = openKeys(join(home, 'keys.json'), process.argv.includes('--no-keychain') ? noVault : systemVault)
 let engine: EngineProcess | undefined
 let views: Views
 let window: BrowserWindow
@@ -92,7 +95,7 @@ function startStudio(): void {
   let wasOpen = false
   engine = startEngine({
     node: own('node/bin/node'), program: own('studio/node_modules/@studio/app/src/engine.js'), folder: home, log: LOG,
-    env: { ...process.env, STUDIO_HOME: home },
+    env: { ...process.env, STUDIO_HOME: home }, keys: keys.all(),
     onAddress(address) {
       if (leaving !== 'not') return
       page = { origin: new URL(address).origin, address }
@@ -164,12 +167,31 @@ const appCalled = async (id: string): Promise<AppPlace | null> => appOf([id], aw
 for (const call of CALLS) {
   ipcMain.handle(call, async ({ sender, senderFrame }, ...given: unknown[]) => {
     const caller = { url: senderFrame?.url ?? null, isWindow: sender === window.webContents, isMainFrame: senderFrame?.parent === null }
-    const called = isAllowed(caller, page?.origin ?? null) && isClicked(sender) ? appOf(given, await engine?.apps() ?? []) : null
+    const mayCall = isAllowed(caller, page?.origin ?? null) && isClicked(sender)
+    if (call === 'save-key' || call === 'remove-key') {
+      const about = mayCall ? keyOf(call, given) : null
+      if (!about) throw new Error('Studio doesn\'t do this.')
+      return about.key === null ? removeKey(about.model) : saveKey(about.model, about.key)
+    }
+    const called = mayCall ? appOf(given, await engine?.apps() ?? []) : null
     if (!called) throw new Error('Studio doesn\'t do this.')
     if (call === 'open-report') views.openProof(called, ['index.html'])
     // Shown in the folder around it, not opened. An agent could make the folder look like a program.
     else shell.showItemInFolder(called.folder)
   })
+}
+
+/** Returns what is wrong with it, or null. What it returns and throws goes to the page and into logs, so it never holds the key. */
+async function saveKey(model: string, key: string): Promise<string | null> {
+  const problem = await keys.save(model, key)
+  if (problem === null) await engine?.useKeys(keys.all())
+  return problem
+}
+
+async function removeKey(model: string): Promise<null> {
+  keys.remove(model)
+  await engine?.useKeys(keys.all())
+  return null
 }
 
 // Without waiting here: Electron gets ready only once this file has run to its end.
@@ -183,5 +205,7 @@ function start(): void {
   app.on('second-instance', bringForward)
   app.on('activate', bringForward)
   app.on('before-quit', leave)
-  startStudio()
+  say(status)
+  // The system may ask the user first whether Studio may open them.
+  void keys.open().then(() => leaving === 'not' && startStudio())
 }
