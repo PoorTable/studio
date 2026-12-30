@@ -17,6 +17,14 @@ const SETTINGS = {
   'fetch.recurseSubmodules': 'false', 'credential.helper': '', 'advice.detachedHead': 'false', 'protocol.version': '2', 'safe.bareRepository': 'explicit',
 }
 
+// Newer versions of Git also start hooks that the settings name, and `core.hooksPath` doesn't stop those. Older ones ignore this.
+const EVENTS = [
+  'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
+  'pre-rebase', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
+  'reference-transaction', 'push-to-checkout', 'pre-auto-gc', 'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman', 'post-index-change',
+]
+const NO_HOOKS = Object.fromEntries(EVENTS.map((event) => [`hook.${event}.enabled`, 'false']))
+
 /**
  * How Studio starts Git, everywhere. A project may be downloaded, and its `.git/config` can name programs. None
  * of them may start, and nothing of the computer's or the user's own settings counts. Two things are left to the
@@ -27,7 +35,7 @@ export function gitCommand(place: GitPlace, { settings = {}, mayCopy = false }: 
   const own = ['HOME', 'TMPDIR', 'DEVELOPER_DIR'].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))
   return {
     args: [
-      '--no-pager', ...Object.entries({ ...SETTINGS, ...settings }).flatMap(([name, value]) => ['-c', `${name}=${value}`]),
+      '--no-pager', ...Object.entries({ ...SETTINGS, ...NO_HOOKS, ...settings }).flatMap(([name, value]) => ['-c', `${name}=${value}`]),
       ...(place.gitDir ? [`--git-dir=${place.gitDir}`] : []), ...(place.workTree ? [`--work-tree=${place.workTree}`] : []),
     ],
     env: {

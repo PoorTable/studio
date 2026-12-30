@@ -11,7 +11,7 @@ import { untilInterrupted } from './interrupt.ts'
 import { openRealStudio } from './together.ts'
 
 /** Away from the ports of previews and of agents. Always the same, because the browser keeps drafts for each port. */
-const USUAL_PORTS = Array.from({ length: 10 }, (_, index) => 4280 + index)
+export const USUAL_PORTS = Array.from({ length: 10 }, (_, index) => 4280 + index)
 
 interface OpenOptions {
   /** Undefined for the usual one. */
@@ -67,13 +67,13 @@ const LOST = (url: string) => `If your browser loses its way, open this address.
 const OPEN_THIS = (url: string) => `Open this address in your browser. It works once:\n  ${url}`
 
 /** Serves the page at the first of these ports that is free. */
-export async function serveAt([port, ...others]: number[], studio: Studio, onNewAddress: (url: string) => void): Promise<ServedPage> {
+export async function serveAt([port, ...others]: number[], studio: Studio, onNewAddress: (url: string) => void, detailsIn?: string): Promise<ServedPage> {
   try {
-    return await servePage(studio, { port, onNewAddress })
+    return await servePage(studio, { port, onNewAddress, detailsIn })
   } catch (error) {
     if (((error as Error).cause as NodeJS.ErrnoException | undefined)?.code !== 'EADDRINUSE') throw error
     if (others.length === 0) throw new SetupError((error as Error).message)
-    return serveAt(others, studio, onNewAddress)
+    return serveAt(others, studio, onNewAddress, detailsIn)
   }
 }
 

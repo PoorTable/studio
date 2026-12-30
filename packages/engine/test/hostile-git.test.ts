@@ -61,8 +61,9 @@ const TRAPS: Record<string, (project: Project) => void> = {
   },
   'hooks in the settings, as newer versions of Git have them': ({ set, trap }) => {
     for (const event of ['pre-commit', 'reference-transaction', 'post-index-change']) {
-      set(`hook.${event}.event`, event)
-      set(`hook.${event}.command`, trap)
+      set(`hook.my-${event}.event`, event)
+      set(`hook.my-${event}.command`, trap)
+      set(`hook.my-${event}.enabled`, 'true')
     }
   },
   'core.pager': ({ set, trap }) => { set('core.pager', trap); set('pager.diff', trap); set('pager.status', trap) },

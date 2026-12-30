@@ -1,20 +1,24 @@
-// Ends a job when the process that started it is gone without a word, as after `kill -9`. Nothing
-// else could then: the job is out of reach of Ctrl+C, and its limits don't end with Studio.
-import { endLostJob } from './mac-jobs.ts'
-import { signal } from './signal.ts'
+import { fork } from 'node:child_process'
+import { beside } from './beside.ts'
 
-export interface Watched {
-  /** The unique name of what was started. */
-  job: string
-  /** Its process group, once there is one. */
-  group?: number
+const WATCHER = beside('watcher')
+
+export interface Watch {
+  /** The process group of what was started. */
+  over(group: number): void
+  /** The job has ended. */
+  done(): void
 }
 
-let watched: Watched | undefined
-process.on('message', (message: Watched) => { watched = message })
-process.on('disconnect', async () => {
-  if (watched && process.platform === 'darwin') await endLostJob(watched.job).catch(() => {}) // Nobody is left to hear of it.
-  // On Linux the sandbox ends with this group.
-  else if (watched?.group) signal(-watched.group, 'SIGKILL')
-  process.exit()
-})
+/** Has a process of its own end this job in case this one is killed. */
+export function watchOver(job: string): Watch {
+  // Out of reach of Ctrl+C, and in no folder that a job can write to.
+  const watcher = fork(WATCHER, [job], { detached: true, cwd: import.meta.dirname, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  watcher.on('error', () => {}) // Without it, a job still ends in every usual way.
+  watcher.unref()
+  watcher.channel?.unref()
+  return {
+    over: (group) => { if (watcher.connected) watcher.send(group, () => {}) },
+    done: () => { watcher.kill('SIGKILL') },
+  }
+}

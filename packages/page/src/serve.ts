@@ -30,6 +30,8 @@ export interface PageOptions {
   port?: number
   /** Gets the next address each time one was used, for a user whose browser lost its way in. */
   onNewAddress?(url: string): void
+  /** Where Studio writes what went wrong, for a sentence that ends in "says more". */
+  detailsIn?: string
 }
 
 export interface ServedPage {
@@ -108,7 +110,7 @@ export async function servePage(studio: Studio, options: PageOptions = {}): Prom
       if (verdict.secret === null) await handle(request, response)
       else response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(entryPage(verdict.secret))
     } catch (error) {
-      refuse(request, response, error)
+      refuse(request, response, error, options.detailsIn)
     }
   })
 
@@ -142,12 +144,12 @@ function partsOf(path: string): string[] {
   }
 }
 
-function refuse(request: IncomingMessage, response: ServerResponse, error: unknown): void {
+function refuse(request: IncomingMessage, response: ServerResponse, error: unknown, detailsIn = 'Its terminal'): void {
   if (response.headersSent) return void response.destroy()
   const known = error instanceof Refusal ? error : error instanceof ActionError ? new Refusal(409, error.message) : null
   // The message can hold text from an agent, which mustn't move the cursor or recolor the terminal.
   if (!known) console.error(`Studio's page ran into a problem: ${String((error as Error)?.stack ?? error).replace(/[^\P{Cc}\n]/gu, ' ')}`)
-  const { status, message } = known ?? new Refusal(500, 'Something went wrong in Studio. Its terminal says more.')
+  const { status, message } = known ?? new Refusal(500, `Something went wrong in Studio. ${detailsIn} says more.`)
   // The rest of a body that's too large isn't worth reading.
   if (!request.complete) response.setHeader('connection', 'close')
   if (request.headers.accept?.includes('text/html')) response.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(refusalPage(message))

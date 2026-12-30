@@ -116,3 +116,19 @@ test('stop ends one program of a boundary and leaves the others', async (t) => {
   second.stdin.end()
   assert.equal((await second.exited).code, 0)
 })
+
+test('what a job started ends when the program that opened its boundary is killed', async (t) => {
+  const { copy, policy } = pretendHome(t)
+  const beat = join(copy, 'beat')
+  const script = `
+    import { openBoundary } from ${JSON.stringify(join(import.meta.dirname, '../src/index.ts'))}
+    const boundary = await openBoundary(JSON.parse(process.argv[1]))
+    await boundary.start(['sh', '-c', process.argv[2]], {})`
+  // In the background and with a time limit of its own, so that nothing stays if this fails.
+  const loop = '(for i in $(seq 200); do echo x >> beat; sleep 0.1; done) </dev/null >/dev/null 2>&1 & cat'
+  const studio = spawn(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(policy), loop], { stdio: ['ignore', 'ignore', 'inherit'] })
+  t.after(() => studio.kill('SIGKILL'))
+  await t.waitFor(() => assert.ok(existsSync(beat)), { timeout: 15_000 })
+  studio.kill('SIGKILL')
+  await t.waitFor(() => assertStopped(beat), { timeout: 8000 })
+})

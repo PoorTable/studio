@@ -26,6 +26,9 @@ export interface GitOptions {
 
 const STUDIO = { GIT_AUTHOR_NAME: 'Studio', GIT_AUTHOR_EMAIL: 'studio@localhost', GIT_COMMITTER_NAME: 'Studio', GIT_COMMITTER_EMAIL: 'studio@localhost' }
 
+/** These can start a hook without reading any file of the project. */
+const CHANGES_REFS = new Set(['fast-import', 'update-ref'])
+
 /** How long a stopped Git may take to tidy up. */
 const PATIENCE_MS = 2000
 
@@ -35,7 +38,7 @@ const PATIENCE_MS = 2000
  */
 export async function git(place: Place, args: string[], options: GitOptions = {}): Promise<Buffer> {
   const { signal, index, mayCopy } = options
-  const command = gitCommand(place, { mayCopy, settings: place.gitDir && place.workTree ? await programsOff(place) : {} })
+  const command = gitCommand(place, { mayCopy, settings: place.gitDir && (place.workTree || CHANGES_REFS.has(args[0]!)) ? await programsOff(place) : {} })
   const program = await programIn(command.env)
   if (signal?.aborted) throw new GitError('Git was stopped.')
   const child = spawn(program, [...command.args, ...args], {

@@ -4,5 +4,5 @@ if (major < 24 || (major === 24 && minor < 5)) {
   console.error(`Studio needs Node 24.5 or newer. This is ${process.versions.node}.`)
   process.exitCode = 2
 } else {
-  await import('@studio/cli/src/main.js')
+  await import('@studio/cli/main')
 }

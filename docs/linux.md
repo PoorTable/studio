@@ -28,3 +28,13 @@ sudo apparmor_parser -R /etc/apparmor.d/studio-bwrap
 sudo rm /etc/apparmor.d/studio-bwrap /etc/apparmor.d/disable/bwrap-userns-restrict
 sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 ```
+
+## The app doesn't open on Ubuntu
+
+The window has a sandbox of its own, which Ubuntu's rules stop as well. Then `studio` ends at once with a message about the "SUID sandbox helper". Give the helper in the app's folder the rights that it asks for:
+
+```bash
+sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox
+```
+
+Don't start the app with `--no-sandbox`. Generated websites run in its windows. This hasn't been tried on a real Linux desktop yet.
