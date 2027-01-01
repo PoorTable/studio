@@ -29,7 +29,9 @@ const PARTS = join(BUILD, 'app-parts')
 const [engine, window] = [join(PARTS, 'studio'), join(PARTS, 'window')]
 const { devDependencies } = JSON.parse(await readFile(join(ROOT, 'packages/app/package.json'), 'utf8')) as { devDependencies: Record<string, string> }
 
-await rm(PARTS, { recursive: true, force: true })
+// Finder writes into folders that it shows, also while they are being removed.
+const removeParts = () => rm(PARTS, { recursive: true, force: true, maxRetries: 5 })
+await removeParts()
 await compileInto(join(engine, 'node_modules'), version)
 await copyLocked(join(engine, 'node_modules'))
 
@@ -70,7 +72,7 @@ const [packed] = await packager({
 if (!packed) throw new Error('The packager made nothing.')
 
 const [result, download] = isMac ? await forMac(packed) : await forLinux(packed)
-await rm(PARTS, { recursive: true })
+await removeParts()
 console.log(`Studio is in ${result}`)
 if (download) console.log(`To pass on: ${download} (${Math.round((await stat(download)).size / 1e6)} MB)`)
 
