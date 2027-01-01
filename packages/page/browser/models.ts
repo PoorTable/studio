@@ -141,6 +141,10 @@ function Work({ settings, models, name, save, wrong, refuse }: Part & { name: st
           <div key=${stage} class="stage" role="group" aria-label=${STAGES[stage]}>
             <strong>${STAGES[stage]}</strong>
             <div class="order">
+              ${choices.length === 0 && html`
+                <select key="first" aria-label=${`${STAGES[stage]}, choice 1`} value=${NOBODY} disabled=${settings.localOnly} onChange=${(event: TargetedEvent<HTMLSelectElement>) => add(stage, event.currentTarget.value)}>
+                  <option value=${NOBODY} disabled>Choose a model</option>${models.map(({ id, label }) => html`<option value=${id}>${label}</option>`)}
+                </select>`}
               ${choices.map(({ model }, place) => html`
                 ${place > 0 && html`<span class="muted">then</span>`}
                 <select key=${place} aria-label=${`${STAGES[stage]}, choice ${place + 1}`} value=${model} disabled=${settings.localOnly} onChange=${(event: TargetedEvent<HTMLSelectElement>) => set(stage, place, event.currentTarget.value)}>

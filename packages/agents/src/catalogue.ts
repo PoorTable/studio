@@ -33,6 +33,8 @@ export interface ModelEntry {
   keyPage: string | null
   /** The agent runs a server of its own on this computer, and can't start without it. */
   ownServers?: boolean
+  /** The agent's own variable for its temporary folder, if it doesn't go by TMPDIR. */
+  tempVariable?: string
 }
 
 const OPENCODE = { agent: 'opencode', command: ['opencode', 'acp'], ownServers: true } as const satisfies Partial<ModelEntry>
@@ -41,6 +43,7 @@ export const MODELS: Record<ModelId, ModelEntry> = {
   claude: {
     id: 'claude', label: 'Claude', company: 'Anthropic',
     agent: 'claude', command: ['claude-agent-acp'],
+    tempVariable: 'CLAUDE_CODE_TMPDIR', // On macOS it would use /tmp, which is closed to jobs.
     signIn: null, suggestedEnv: 'ANTHROPIC_API_KEY', keyPage: 'https://platform.claude.com/settings/keys',
   },
   chatgpt: {
@@ -63,7 +66,7 @@ export interface LaunchOptions {
 /** Works out how to start the agent for a model, or says what is missing. */
 export function launchFor(id: ModelId, options: LaunchOptions): Launch {
   const env = options.env ?? process.env
-  const { command: [, ...args], ownServers } = MODELS[id]
+  const { command: [, ...args], ownServers, tempVariable } = MODELS[id]
   const program = programFor(id, env) // First, because without it nothing else matters.
   const passed = Object.fromEntries(options.passEnv.map((variable) => {
     const value = env[variable]
@@ -83,6 +86,7 @@ export function launchFor(id: ModelId, options: LaunchOptions): Launch {
     secrets: Object.values(passed),
     readable: [programFolder(program)],
     ownServers,
+    tempVariable,
     agentHome: agentHomeFor(id),
   }
 }

@@ -21,6 +21,8 @@ export interface Launch {
   localModel?: LocalModel
   /** For an agent that needs a server of its own to work. See `Policy`. */
   ownServers?: boolean
+  /** The agent's own variable for its temporary folder, if it doesn't go by TMPDIR. */
+  tempVariable?: string
   agentHome: string
   /** As the agent names it: `deepseek/deepseek-v4-pro`. Leave out for the agent's default. */
   agentModel?: string
@@ -96,7 +98,11 @@ export async function runJob(job: Job, launch: Launch): Promise<JobResult> {
     })
     let ending: Ending
     try {
-      const child = await boundary.start(launch.command, { ...launch.env, ...(gate && localModel?.env(gate.url)) })
+      const child = await boundary.start(launch.command, {
+        ...launch.env,
+        ...(launch.tempVariable && { [launch.tempVariable]: tempDir }),
+        ...(gate && localModel?.env(gate.url)),
+      })
       ending = await talk(child, limits.reached, {
         prompt: job.prompt,
         workingCopy,

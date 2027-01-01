@@ -21,6 +21,12 @@ test('returns what the agent said and did', async (t) => {
   assert.ok(existsSync(join(copy, 'made.txt')))
 })
 
+test('an agent with a setting of its own for temporary files gets the job\'s folder there', async (t) => {
+  const { copy, job } = fakeJobs(t)
+  await job([{ run: ['sh', '-c', 'touch "$OWN_TEMP/file" && [ "$OWN_TEMP" = "$TMPDIR" ] && touch made.txt'] }], { tempVariable: 'OWN_TEMP' })
+  assert.ok(existsSync(join(copy, 'made.txt')))
+})
+
 test('cost is null when the agent reports none', async (t) => {
   assert.equal((await fakeJobs(t).job([{ say: 'x' }])).costUsd, null)
 })

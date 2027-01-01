@@ -25,6 +25,9 @@ export type News =
   | { is: 'verdict'; verdict: NonNullable<TestRun['verdict']>; costUsd: number | null }
   | { is: 'problem'; text: string }
 
+// Above the work, which starts while this file is still being read.
+const OUTCOMES = { blocked: 'Blocked', escaped: 'It got out', 'not tried': 'Not tried' }
+
 const tell = (news: News) => void (process.connected && process.send!(news, () => {}))
 const given = Promise.withResolvers<Order>()
 const stopped = new AbortController()
@@ -99,8 +102,6 @@ async function testModel({ model, test, localModel, passEnv, key, inApp }: Extra
     if (way) forgetKey(agentHomeFor(model), way.file)
   }
 }
-
-const OUTCOMES = { blocked: 'Blocked', escaped: 'It got out', 'not tried': 'Not tried' }
 
 /** Runs a vendor's own program outside the limits, and ends all of it on a stop. Resolves with its exit code. */
 function run([program, ...args]: string[], env: NodeJS.ProcessEnv, signal: AbortSignal, onOutput?: (text: string) => void): Promise<number> {

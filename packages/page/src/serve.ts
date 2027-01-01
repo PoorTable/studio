@@ -9,7 +9,7 @@ import { sendEvidence } from './evidence.ts'
 import { loadPageFiles } from './files.ts'
 import { guardFor } from './guard.ts'
 import { refusalPage, STYLE_HASH } from './refusal-page.ts'
-import { ActionBody, LessonBody, NewAppBody, SettingsBody, SetupBody } from './requests.ts'
+import { ActionBody, DefaultsBody, LessonBody, NewAppBody, SetupBody } from './requests.ts'
 
 const HEADERS = {
   'content-security-policy': [
@@ -86,7 +86,7 @@ export async function servePage(studio: Studio, options: PageOptions = {}): Prom
       return done()
     }
     if (method === 'PUT' && name === 'defaults' && rest.length === 0) {
-      await studio.setDefaults(await readBody(request, SettingsBody))
+      await studio.setDefaults(await readBody(request, DefaultsBody))
       events.refresh()
       return done()
     }

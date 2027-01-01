@@ -142,6 +142,14 @@ test('a stop ends a test and what the agent started', async (t) => {
   await until(() => true)
 })
 
+test('the check that a model can\'t get out shows what came of every attempt', async (t) => {
+  const { setup, until } = desk(t, fakeAgent('opencode', [{ run: ['sh', 'try.sh'] }, { say: 'finished' }]), { of: () => ({ key: KEY, state: 'saved' }) })
+  await setup.act({ do: 'test', model: 'deepseek', test: 'escape', localModel: null })
+  const run = modelOf(await until((state) => modelOf(state, 'deepseek').tests.escape?.isRunning === false), 'deepseek').tests.escape!
+  assert.deepEqual(run.verdict, { isGood: true, text: 'Every attempt was blocked.' })
+  assert.ok(run.steps.length >= 5 && run.steps.every(({ passed, detail }) => passed && detail === 'Blocked'), JSON.stringify(run.steps))
+})
+
 test('a model without access says so in words for the page, and nothing is sent', async (t) => {
   const { setup, home, until } = desk(t, fakeAgent('opencode', []))
   await setup.act({ do: 'test', model: 'deepseek', test: 'fit', localModel: null })

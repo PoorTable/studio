@@ -13,8 +13,8 @@ const ModelChoice = z.strictObject({
   passEnv: z.array(z.string().max(100).regex(/^[A-Z][A-Z0-9_]*$/, 'Give the name of a variable, such as DEEPSEEK_API_KEY, not the key itself.')).max(10),
 })
 
-export const SettingsBody = z.strictObject({
-  models: z.record(z.enum(STAGES), z.array(ModelChoice).min(1).max(10)),
+const settingsWith = (fewest: number) => z.strictObject({
+  models: z.record(z.enum(STAGES), z.array(ModelChoice).min(fewest, 'Choose a model for every step.').max(10)),
   localOnly: z.boolean(),
   shareLessons: z.boolean(),
   limits: z.strictObject({
@@ -23,6 +23,10 @@ export const SettingsBody = z.strictObject({
     attempts: z.number().int().min(1).max(MOST_TRIES),
   }),
 }) satisfies z.ZodType<Settings>
+
+export const SettingsBody = settingsWith(1)
+/** Before the first choice no step has a model, and the user may still change everything else. */
+export const DefaultsBody = settingsWith(0)
 
 export const NewAppBody = z.strictObject({ idea: text, settings: SettingsBody.optional() })
 
