@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { tempFolder } from '../../boundary/test/helpers.ts'
+import { setEnv, tempFolder } from '../../boundary/test/helpers.ts'
 import { launchFor, MODELS, studioHome } from '../src/index.ts'
 
 const PATH = tempFolder({ after })
@@ -39,6 +39,10 @@ test('local models get no internet at all, and their server only through a gate'
 test('only OpenCode may run servers of its own, because it needs one to start', () => {
   const may = (Object.keys(MODELS) as (keyof typeof MODELS)[]).filter((id) => launchFor(id, { ...ready, localModel: 'x' }).ownServers)
   assert.deepEqual(may, ['deepseek', 'local'])
+})
+
+test("Claude's program is told where its temporary files go, because on macOS it doesn't look at TMPDIR", () => {
+  assert.equal(launchFor('claude', ready).tempVariable, 'CLAUDE_CODE_TMPDIR')
 })
 
 test('cloud models reach their own provider and nothing else', () => {
@@ -79,7 +83,8 @@ test("something that isn't a variable's name is not repeated, because it may be 
     { name: 'SetupError', message: '--pass-env takes the name of a variable, such as DEEPSEEK_API_KEY, not the key itself.' })
 })
 
-test('a missing agent names the exact install command, also when the key is missing too', () => {
+test('a missing agent names the exact install command, also when the key is missing too', (t) => {
+  setEnv(t, { STUDIO_HOME: '/nowhere' }) // The computer that runs this may have Studio with its programs.
   assert.throws(() => launchFor('claude', { passEnv: ['ANTHROPIC_API_KEY'], env: { PATH: '/nowhere' } }), /needs a program that isn't installed/)
   assert.throws(() => launchFor('claude', { passEnv: [], env: { PATH: '/nowhere' } }),
     /npm install -g @agentclientprotocol\/claude-agent-acp@0\.120\.1/)
