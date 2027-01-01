@@ -39,6 +39,18 @@ describe('Studio', { concurrency: 2 }, () => {
     assert.deepEqual(new Set(Object.values(studio.defaults().models).flat().map(({ model }) => model)), new Set(['blue']))
   })
 
+  test('a step that was saved without a model gets the first one that is ready, and with "local only" never one in the cloud', async (t) => {
+    const studio = await opened(world(t))
+    const used = () => [...new Set(Object.values(studio.defaults().models).flat().map(({ model }) => model))]
+    const none = settings({ models: { questions: [], design: [], planning: [], tests: [], building: [] } })
+    await studio.setDefaults(none)
+    assert.deepEqual(used(), ['red'])
+    await studio.setDefaults({ ...none, models: { ...none.models, building: [choice('blue')] } })
+    assert.deepEqual([studio.defaults().models.building[0]!.model, studio.defaults().models.questions[0]!.model], ['blue', 'red'])
+    await studio.setDefaults({ ...none, localOnly: true })
+    assert.ok(!used().some((model) => model === 'red' || model === 'blue'), used().join())
+  })
+
   test('shows every look at an address of its own while the user picks, and not after that', async (t) => {
     const w = world(t)
     const studio = await opened(w)

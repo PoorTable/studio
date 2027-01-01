@@ -108,7 +108,7 @@ async function open(options: Options, unlock: () => void): Promise<Engine> {
   // The store asks what this function returns, so it gets an answer only after the caller has it.
   setImmediate(() => { if (!isClosing) updateLessons() })
 
-  const defaults = (): Settings => readJson<Settings | null>(defaultsFile, null) ?? firstReady(models)
+  const defaults = (): Settings => withFirstReady(readJson<Settings>(defaultsFile, UNCHOSEN), models)
 
   return {
     apps: () => [...apps.values()].map((app) => app.summary()),
@@ -172,16 +172,22 @@ function pick(ready: RunningApp[], last: RunningApp | undefined, turns: Map<Runn
   return ready.find((app) => app.next()?.do === 'note') ?? longestAgo(ready.filter((app) => app.isTalking())) ?? ready.find((app) => app === last) ?? longestAgo(ready)
 }
 
-/** Until the user has chosen: the first model that is ready, for everything. Only one, so nothing goes to a second company unasked. */
-function firstReady(models: ModelInfo[]): Settings {
-  const choiceFor = (stage: (typeof STAGES)[number]) => {
-    const model = models.find(({ problem, suits }) => problem === null && (suits === null || suits.includes(stage)))
+const UNCHOSEN: Settings = {
+  models: { questions: [], design: [], planning: [], tests: [], building: [] },
+  localOnly: false, shareLessons: true, limits: { costUsd: null, minutes: null, attempts: 3 },
+}
+
+/** For a step that the user has chosen nothing for: the first model that is ready. Only one, so nothing goes to a second company unasked. */
+function withFirstReady(settings: Settings, models: ModelInfo[]): Settings {
+  const choicesFor = (stage: (typeof STAGES)[number]) => {
+    if (settings.models[stage].length > 0) return settings.models[stage]
+    const model = models.find(({ problem, suits, company }) => problem === null && (suits === null || suits.includes(stage)) && !(settings.localOnly && company !== null))
     const variable = model?.suggestedEnv
     return model ? [{ model: model.id, localModel: model.localModel ?? null, passEnv: variable && process.env[variable] ? [variable] : [] }] : []
   }
   return {
-    models: { questions: choiceFor('questions'), design: choiceFor('design'), planning: choiceFor('planning'), tests: choiceFor('tests'), building: choiceFor('building') },
-    localOnly: false, shareLessons: true, limits: { costUsd: null, minutes: null, attempts: 3 },
+    ...settings,
+    models: { questions: choicesFor('questions'), design: choicesFor('design'), planning: choicesFor('planning'), tests: choicesFor('tests'), building: choicesFor('building') },
   }
 }
 

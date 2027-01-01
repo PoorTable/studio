@@ -45,6 +45,16 @@ test('changes the defaults and the lessons', async (t) => {
   assert.equal(JSON.parse((await get('/api/models')).text)[0].company, 'Anthropic')
 })
 
+test('the settings for new apps may leave steps without a model, as they are before the first choice, but an app may not', async (t) => {
+  const { put, calls } = await openPage(t)
+  const unchosen = { ...settings, models: { questions: [], design: [], planning: [], tests: [], building: [] } }
+  assert.equal((await put('PUT', '/api/defaults', unchosen)).status, 204)
+  assert.deepEqual(calls, [['setDefaults', unchosen]])
+  const answer = await put('POST', '/api/apps/twosome/act', { do: 'settings', settings: unchosen })
+  assert.equal(answer.status, 422)
+  assert.match(JSON.parse(answer.text).error, /Choose a model for every step\./)
+})
+
 test('refuses anything of the wrong form before it reaches Studio', async (t) => {
   const { put, calls } = await openPage(t)
   const cloudKey = { model: 'claude', localModel: null, passEnv: ['sk-ant-secret-value'] }
